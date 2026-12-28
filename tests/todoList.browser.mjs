@@ -81,13 +81,18 @@ try {
   await note.fill('');
   await note.press('Escape');
   const touch = await page.context().newCDPSession(page);
-  const drag = async (dx, dy, end = 'touchEnd', id = 2) => {
+  const drag = async (dx, dy, end = 'touchEnd', id = 2, path) => {
     const box = await row(id).boundingBox();
     const start = dx < 0 ? box.width - 64 : 86;
-    const send = (type, t) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: t === null ? [] :
-      [{ x: box.x + start + dx * t, y: box.y + 30 + dy * t }] });
-    await send('touchStart', 0);
-    for (let step = 1; step <= 8; step++) await send('touchMove', step / 8);
+    const send = (type, x, y) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] :
+      [{ x: box.x + start + x, y: box.y + 30 + y }] });
+    await send('touchStart', 0, 0);
+    if (path) {
+      for (const [x, y] of path) await send('touchMove', x, y);
+      await send('touchMove', dx, dy);
+    } else {
+      for (let step = 1; step <= 8; step++) await send('touchMove', dx * step / 8, dy * step / 8);
+    }
     if (dx > 120 && end === 'touchEnd') {
       const reveal = row(2).locator('.todo-reveal');
       assert.ok((await reveal.boundingBox()).width > 100);
@@ -99,10 +104,10 @@ try {
       if (id === 2) await page.screenshot({ path: '/private/tmp/terminal-swipe-delete.png' });
     }
     if (end === 'reverse') {
-      await send('touchMove', 0.3);
+      await send('touchMove', dx * 0.3, dy * 0.3);
       end = 'touchEnd';
     }
-    await send(end, null);
+    await send(end);
   };
   const sheet = page.getByRole('dialog', { name: 'Agent' });
   await drag(44, 2);
@@ -113,8 +118,32 @@ try {
   await drag(-55, 0);
   await drag(-150, 0, 'touchCancel');
   await drag(-150, 0, 'reverse');
+  await drag(-38, 100, 'touchEnd', 2, [[-24, 4], [-32, 65]]);
+  await drag(96, 8, 'touchEnd', 2, [[-85, 5], [-18, 4]]);
   assert.equal(await undoDelete.count(), 0);
   assert.equal(await page.getByRole('dialog').count(), 0);
+  // WebKit can take over even a mostly horizontal drag unless its native pan is stopped.
+  await page.evaluate(() => {
+    document.addEventListener('touchmove', event => { window.panBlocked = event.defaultPrevented; }, { once: true, passive: true });
+  });
+  // A thumb can start diagonally, arc away from the row or ease back on lift.
+  for (const [dx, dy, path] of [
+    [70, 12], [116, 13, [[6, 5], [50, 5]]], [116, 31, [[10, 3], [32, 25]]], [56, 8, [[22, 3], [64, 7]]],
+  ]) {
+    await drag(dx, dy, 'touchEnd', 2, path);
+    assert.ok(await sheet.count(), `right swipe (${dx}, ${dy}) should open Agent`);
+    await sheet.getByRole('button', { name: '閉じる', exact: true }).tap();
+    await sheet.waitFor({ state: 'detached' });
+  }
+  assert.equal(await page.evaluate(() => window.panBlocked), true);
+  for (const [dx, dy, path] of [
+    [-85, 14], [-116, 13, [[-6, 5], [-50, 5]]], [-68, 8, [[-30, 3], [-76, 7]]],
+  ]) {
+    await drag(dx, dy, 'touchEnd', 2, path);
+    assert.equal(await row(2).count(), 0, `left swipe (${dx}, ${dy}) should delete`);
+    await undoDelete.tap();
+    await row(2).waitFor();
+  }
   for (const id of [2, 0]) {
     await drag(-150, 1, 'touchEnd', id);
     await row(id).waitFor({ state: 'detached' });
@@ -229,8 +258,9 @@ try {
     for (let n = 1; n <= 24; n++) store.insertAfter(null, { text: '明細を確認する ' + n });
     scrollTo(0, 0);
   });
-  await drag(4, -148);
+  await drag(-82, -148);
   await page.waitForFunction(() => scrollY > 40);
+  assert.equal(await undoDelete.count(), 0);
   assert.equal(await page.getByRole('dialog').count(), 0);
   await page.evaluate(() => scrollTo(0, 0));
   await row(2).getByRole('button', { name: /Agentに依頼/ }).press('Enter');
