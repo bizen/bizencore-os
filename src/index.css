@@ -1,3 +1,6 @@
+@import './components/task/bot.css';
+@import './components/task/intent.css';
+
 :root {
   color-scheme: dark;
   --bg-color: #121620;
@@ -4043,7 +4046,7 @@ a.context-title:hover {
   display: flex;
   align-items: center;
   gap: 11px;
-  margin: 3px 4px 20px;
+  margin: 14px 4px 20px;
   font-size: 32px;
   line-height: 40px;
   font-weight: 700;
@@ -4068,7 +4071,7 @@ a.context-title:hover {
 }
 .todo-list { background: var(--todo-surface); border-radius: 26px 26px 0 0; list-style: none; overflow: hidden; }
 .todo-row { position: relative; overflow: hidden; scroll-margin-bottom: 100px; }
-.todo-track { position: relative; overflow: hidden; }
+.todo-track { position: relative; overflow: hidden; touch-action: pan-y pinch-zoom; }
 .todo-front {
   display: flex;
   position: relative;
@@ -4149,7 +4152,6 @@ a.context-title:hover {
   min-width: 0;
   padding: 14px 14px 14px 0;
   text-align: left;
-  touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -4237,8 +4239,8 @@ a.context-title:hover {
 .todo-composer .todo-compose-note {
   grid-area: 2 / 2;
   min-width: 0;
-  height: 40px;
-  padding: 2px 0 14px;
+  height: 44px;
+  padding: 2px 0 12px;
   cursor: text;
   outline: none;
   font-size: 16px;
@@ -4266,7 +4268,8 @@ a.context-title:hover {
   padding-top: 14px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .todo-compose-title { transition: min-height 220ms ease; }
+  .todo-compose-title .todo-ring { transition: transform 170ms ease-out; }
+  .todo-composer:focus-within .todo-ring { transform: scale(.9); }
   .todo-composer button, .todo-compose-note { animation: todo-count 180ms ease-out; }
   .todo-composer button { transition: opacity 150ms, transform 150ms; }
   .todo-composer button:active:not(:disabled) { transform: scale(.9); }
@@ -4356,8 +4359,8 @@ a.context-title:hover {
   }
   .todo :is(.todo-round, .todo-finish, .inspector-ai-btn):active,
   .todo-check:active .todo-ring { transform: scale(.88); }
-  .todo-row:not([data-pulling]) .todo-front { transition: transform 400ms cubic-bezier(.21,.85,.19,1); }
-  .todo-row:not([data-pulling]) .todo-reveal { transition: width 400ms cubic-bezier(.21,.85,.19,1); }
+  .todo-row:not([data-pulling]) .todo-front { transition: transform 265ms cubic-bezier(.21,.85,.19,1); }
+  .todo-row:not([data-pulling]) .todo-reveal { transition: width 265ms cubic-bezier(.21,.85,.19,1); }
   .todo-reveal > * { transition: opacity 120ms, transform 210ms cubic-bezier(.15,1,.35,1.7); }
   .todo-agent { transition: opacity 160ms; }
   .todo-row[data-state='done'] .todo-ring { animation: todo-pop 330ms ease-out; }
@@ -4370,13 +4373,13 @@ a.context-title:hover {
   .todo-digits i::before { content: attr(data-value); position: absolute; inset: 0; font-style: normal; transform: translateY(calc(-1 * var(--travel))); }
   .todo-sheet[open], .app-shell--todo .task-search-panel { animation: todo-rise 290ms cubic-bezier(.22,.88,.21,1); }
   .todo-sheet[open]::backdrop, .todo-scrim { animation: todo-fade 200ms ease-out; }
-  .todo-panel { animation: todo-expand 340ms cubic-bezier(.22,.85,.24,1); }
-  .todo-panel[data-closing] { animation: todo-collapse 200ms ease-in forwards; }
+  .todo-panel { animation: todo-expand 240ms cubic-bezier(.22,.85,.24,1); }
+  .todo-panel[data-closing] { animation: todo-collapse 155ms ease-in forwards; }
   .todo-panel .inspector-ai-btn { animation: todo-arrive 240ms 100ms ease-out backwards; }
   .todo-panel .inspector-ai-btn:nth-child(n+3) { animation-delay: 145ms; }
   .todo-panel .handoff-settings { animation: todo-arrive 220ms ease-out; }
   @media (max-width: 640px) {
-    .app-shell--todo .inspector, .todo-sheet[open] { animation: todo-slide 360ms cubic-bezier(.2,.85,.22,1); }
+    .app-shell--todo .inspector, .todo-sheet[open] { animation: todo-slide 275ms cubic-bezier(.2,.85,.22,1); }
   }
 }
 @keyframes todo-spin { to { transform: rotate(360deg); } }
@@ -4427,12 +4430,228 @@ a.context-title:hover {
 .bot-connect-inline { margin-top: 12px; }
 .todo .bot-copy-task { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--todo-muted); font-size: 14px; text-align: left; }
 .bot-connect-inline summary { padding: 12px 0; cursor: pointer; }
-.agent-draft .bot-line, .bot-choices { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.agent-draft .bot-line { justify-content: space-between; }
-.todo .bot-line button, .todo .bot-choices button { padding: 0 10px; background: rgba(var(--surface-rgb), .08); color: var(--todo-ink); }
+.bot-choices { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.todo .bot-choices button { padding: 0 10px; background: rgba(var(--surface-rgb), .08); color: var(--todo-ink); }
 .todo .bot-choices button[aria-pressed='true'] { background: transparent; box-shadow: inset 0 0 0 1px var(--action-stroke); }
-.bot-connections > div { border-top: 1px solid var(--todo-line); padding: 10px 0 0; }
-.bot-connections > div p { padding-top: 6px; }
-.bot-connections .dot-auto { display: grid; gap: 8px; margin-top: 12px; }
-.bot-connections .dot-auto p { padding-top: 0; }
-.bot-connections .dot-auto .bot-choices [role='status'] { order: 1; flex-basis: 100%; }
+
+.todo[data-batch] { padding-bottom: calc(98px + env(safe-area-inset-bottom)); }
+.todo[data-batch] .todo-list { border-radius: 26px; }
+.todo .batch-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  background: var(--todo-bg);
+  box-shadow: 0 -24px 0 0 var(--todo-bg), 0 8px 0 0 var(--todo-bg);
+}
+.todo .batch-header button {
+  min-height: 44px;
+  min-width: 56px;
+  justify-self: start;
+  font-size: 15px;
+  font-weight: 500;
+  padding: 0 4px;
+}
+.todo .batch-header .batch-exit {
+  justify-self: end;
+  padding: 0 16px;
+  background: var(--todo-surface);
+  font-weight: 600;
+  border-radius: 24px;
+}
+.batch-header strong { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.todo .todo-select {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 55px minmax(0, 1fr);
+  min-height: 72px;
+  padding: 14px 16px 14px 0;
+  text-align: left;
+  align-content: center;
+}
+.todo-select .todo-ring { margin-left: 17px; border-radius: 8px; }
+.todo-select:disabled .todo-ring { color: var(--todo-muted); border: 0; }
+.todo-select:disabled, .batch-header button:disabled { opacity: .62; cursor: default; }
+.todo-selection-copy { display: flex; flex-direction: column; }
+.todo-row[data-selecting]:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 55px;
+  height: 1px;
+  background: var(--todo-line);
+}
+.todo .todo-select[aria-checked=true] { background: rgba(var(--surface-rgb), .055); }
+.todo-select[aria-checked=true] .todo-ring { border-color: var(--action-stroke); color: var(--todo-ink); }
+.batch-bottom, .batch-receipt {
+  position: fixed;
+  inset: auto 0 max(14px, env(safe-area-inset-bottom));
+  width: min(640px, 100% - 32px);
+  margin: auto;
+  z-index: 6;
+  padding: 6px;
+  border-radius: 26px;
+  border: 1px solid rgba(var(--surface-rgb), .12);
+  background: color-mix(in srgb, var(--todo-surface) 95%, var(--todo-ink));
+  box-shadow: 0 6px 32px rgba(0,0,0,.24);
+}
+.batch-bottom p { padding: 8px 12px; font-size: 14px; color: var(--todo-wait); }
+.batch-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.todo .batch-bar button {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  min-height: 58px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 20px;
+}
+.batch-bar svg { width: 21px; height: 21px; }
+.todo .batch-bar button:disabled { color: var(--todo-muted); cursor: default; }
+.todo .batch-danger:not(:disabled) { color: #ff827d; }
+:root[data-theme='white'] .todo .batch-danger:not(:disabled) { color: #b02a26; }
+.batch-confirm h2 { font-size: 20px; line-height: 1.5; text-align: center; margin: 8px 0 16px; }
+.batch-confirm p { font-size: 15px; line-height: 1.55; margin: 0 0 14px; }
+.todo .batch-confirm button { border-radius: 16px; min-height: 48px; width: 100%; margin-top: 6px; background: rgba(var(--surface-rgb), .06); }
+.todo .batch-receipt { display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 16px; font-size: 14px; }
+.todo .batch-receipt button { display: flex; align-items: center; gap: 4px; min-height: 44px; margin-left: auto; font-weight: 600; }
+.todo .todo-row[data-state=done] .todo-title { color: color-mix(in srgb, var(--todo-muted) 75%, var(--todo-ink)); }
+.todo .todo-text:active, .todo .todo-select:active, .todo .batch-bar button:active:not(:disabled),
+.todo .todo-options nav > button:active, .todo-picker button:active { background: rgba(var(--surface-rgb), .06); }
+.todo-row[data-pulling] .todo-text:active { background: transparent; }
+.todo .todo-row[data-compact] :is(.todo-front, .todo-select) { min-height: 60px; }
+.todo .todo-row[data-selecting] { scroll-margin: 68px 0 110px; }
+@media (max-width: 380px) {
+  .app-shell--todo > .app-main { padding-inline: 12px; }
+  .todo .batch-header button { font-size: 14px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .batch-header, .batch-bottom, .batch-receipt { animation: todo-arrive 200ms cubic-bezier(.2,.85,.22,1); }
+  .todo-select, .todo-text, .batch-bar button { transition: background-color 130ms ease-out, color 150ms ease-out; }
+  .todo-row[data-selected] .todo-ring { animation: todo-pop 220ms ease-out; }
+  .todo-select[aria-checked=true] svg { stroke-dasharray: 22; animation: todo-tick 180ms ease-out; }
+  .todo-select:active .todo-ring { transform: scale(.89); }
+  .todo .todo-title { transition: color 160ms ease-out; }
+  .todo .batch-header button:active, .batch-bar button:active:not(:disabled) { transform: scale(.96); }
+  .todo .batch-header button, .batch-bar button { transition: transform 140ms ease-out, color 150ms ease-out; }
+}
+
+/* Keep the mobile hierarchy editor's tools above the rows. */
+.app-shell--todo .edit-lists { display: none; }
+@media (max-width: 640px) {
+  .app-shell--todo > .app-main:has(.todo[data-editing]) { padding-inline: 20px 14px; }
+  .app-shell--todo .todo[data-editing] .todo-header { gap: 6px; }
+  .app-shell--todo .todo[data-editing] .app-update-btn { width: 44px; height: 44px; border-radius: 50%; }
+  .app-shell--todo .todo .todo-finish { flex: none; padding: 0 12px; }
+  .app-shell--todo .todo .edit-lists {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    min-width: 44px;
+    font-size: 15px;
+    padding: 0 10px;
+    border-radius: 24px;
+    background: var(--todo-surface);
+  }
+  .app-shell--todo .edit-lists svg { flex: none; }
+  .app-shell--todo .edit-lists span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-shell--todo .label-index, .app-shell--todo .view-switch-btn--focus { display: none; }
+  .app-shell--todo .tasks-toolbar { padding: 0 0 8px; margin-bottom: 4px; gap: 4px; }
+  .app-shell--todo .view-switch {
+    flex: 1;
+    display: grid;
+    grid-template-columns: .8fr 1fr 1.1fr;
+    max-width: 320px;
+    padding: 0;
+    gap: 0;
+  }
+  .app-shell--todo .view-switch-btn {
+    min-height: 44px;
+    font-size: 14px;
+    text-transform: capitalize;
+    justify-content: center;
+    padding-inline: 0;
+    gap: 4px;
+  }
+  .app-shell--todo .tasks-toolbar .ghost-btn { flex-basis: 44px; width: 44px; height: 44px; }
+  .app-shell--todo .tasks-toolbar .mascot-container--handoff { position: relative; inset: auto; flex: none; }
+  .app-shell--todo .mascot-container--handoff .mascot-button { width: 44px; height: 44px; }
+  .app-shell--todo .mascot-container--handoff .mascot { width: 44px; }
+  .app-shell--todo .mascot-container--handoff .speech-bubble {
+    position: fixed;
+    inset: 136px 14px auto auto;
+    margin: 0;
+    max-height: calc(100dvh - 154px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--todo-surface);
+    border-radius: 20px;
+  }
+  .app-shell--todo .mascot-container--handoff .speech-bubble::before,
+  .app-shell--todo .mascot-container--handoff .speech-bubble::after { display: none; }
+  .app-shell--todo .mascot-thought { inset: calc(100% + 10px) 0 auto auto; border-radius: 16px 8px 16px 16px; }
+  .app-shell--todo .mascot-thought::before { inset: -7px 12px auto auto; }
+  .app-shell--todo .mascot-thought::after { inset: -13px 6px auto auto; }
+  .app-shell--todo .task-scroll-rail { width: 16px; padding-inline: 0; }
+  .app-shell--todo .task-scroll-mark::before { width: 3px; height: 1px; opacity: .35; }
+  .app-shell--todo .task-scroll-mark.is-current::before { width: 6px; height: 2px; opacity: .9; }
+  .app-shell--todo .row--section .row-main { margin-top: 6px; padding-block: 6px 0; border-color: var(--todo-line); }
+  .app-shell--todo .row-title--section { font-size: 17px; letter-spacing: -.3px; }
+  .app-shell--todo .label-actions-toggle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: none;
+    background: transparent;
+    color: var(--todo-muted);
+  }
+  .app-shell--todo .label-actions-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .app-shell--todo .label-actions-toggle[aria-expanded="false"] + .row-meta--section { display: none; }
+  .app-shell--todo .row-meta--section {
+    grid-area: 2 / 1 / auto / -1;
+    display: flex;
+    justify-content: space-evenly;
+    background: rgba(var(--surface-rgb), .05);
+    border-radius: 16px;
+    gap: 0;
+  }
+  .app-shell--todo .row-meta--section :is(.meta-grok, .meta-focus, .meta-remove, .label-color) {
+    width: 44px;
+    height: 44px;
+    justify-content: center;
+    opacity: 1;
+  }
+  .app-shell--todo .row-meta--section .color-dot {
+    width: 44px;
+    height: 44px;
+    padding: 14px;
+    border: none;
+    opacity: 1;
+    background: var(--swatch, var(--todo-muted)) content-box;
+  }
+  .app-shell--todo .row--task .row-meta .meta-inspect { width: 44px; height: 44px; margin-block: -10px; }
+  .app-shell--todo .row--task .row-main { min-height: 56px; padding-block: 15px; }
+  .app-shell--todo .row--task { --tree-anchor-y: 28px; --tree-step: 17px; }
+  .app-shell--todo .row--task .row-tree-stem { top: calc(var(--tree-anchor-y) + 11px); }
+  .app-shell--todo .row--task :is(.check, .row-lock-toggle)::after {
+    content: '';
+    position: absolute;
+    inset: calc(50% - 22px);
+    border-radius: 50%;
+    pointer-events: auto;
+  }
+  .app-shell--todo .row--task + .row--task::before { left: calc(42px + var(--indent)); }
+  @media (prefers-reduced-motion: no-preference) {
+    .app-shell--todo .label-actions-toggle svg { transition: transform 180ms ease-out; }
+    .app-shell--todo .row-meta--section { animation: todo-arrive 165ms ease-out; }
+  }
+}
+@media (max-width: 374px) {
+  .app-shell--todo .view-switch-count { display: none; }
+  .app-shell--todo .view-switch { grid-template-columns: repeat(3, minmax(44px, 1fr)); }
+  .app-shell--todo .view-switch-btn { font-size: 13px; }
+  .app-shell--todo .todo[data-editing] .todo-header:has(.app-update-btn) .edit-lists span { display: none; }
+}

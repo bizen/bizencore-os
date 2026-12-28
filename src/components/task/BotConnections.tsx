@@ -1,10 +1,10 @@
 import { useMutation } from 'convex/react';
-import { Check, Copy, Unplug } from 'lucide-react';
+import { Check, ChevronRight, CircleDot, Copy, Unplug } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../convex/_generated/api';
 import { convexUrl } from '../../lib/cloudConfig';
 import type { Item } from '../../lib/taskModel';
-import { useBeforeExpiry, type ConnectedBot, type TerminalAgent } from './useTerminalAgent';
+import { useBeforeExpiry, type TerminalAgent } from './useTerminalAgent';
 
 const names = ['ChatGPT Dots', 'OrcaBot', 'Grok Bot'] as const;
 type BotName = typeof names[number];
@@ -27,135 +27,170 @@ report_dot_job に同じ taskId と attempt、kind、headline（120字以内）�
 const subscribe = `Bizencoreプラグインの MCP Events で terminal.job.queued を購読してください。既存の購読は重複させないでください。スケジュールや定期実行は作らず、設定時には依頼の取得・実行をせず、購読できたかだけ教えてください。非対応なら何も実行せず、その旨を教えてください。
 今後このイベントが届いたときだけ、イベントごとに data.request_id を確認し、ない場合はその件をスキップしてください。あれば同じ値を request_id に指定して Bizencore の claim_dot_job を各IDにつき1回だけ呼んでください。${dotJob}`;
 
-export function CopyDotPrompt({ requestId }: { requestId?: string }) {
-  const [copied, setCopied] = useState<boolean>();
-  const prompt = requestId
-    ? `この依頼だけを受け取ってください。Bizencoreプラグインの claim_dot_job を ${JSON.stringify({ request_id: requestId })} で1回だけ呼んでください。request_id を指定できない場合は中止してください。${dotJob}`
-    : subscribe;
-  return <>
-    <button type="button" className="agent-primary" onClick={async () => {
-      try { await navigator.clipboard.writeText(prompt); setCopied(true); }
-      catch { setCopied(false); }
-    }}><Copy size={16} />{requestId ? 'この依頼の実行文をコピー' : '設定文をコピー'}</button>
-    {copied !== undefined && <div role="status">
-      <p>{copied ? 'コピーしました。' : '下の文をコピーしてください。'}Dotに貼り付けてください。</p>
-      {!copied && <textarea readOnly aria-label="Dotへの指示" value={prompt} onFocus={e => e.target.select()} />}
-    </div>}
-  </>;
+type CopyResult = { copied: true } | { copied: false; prompt: string };
+
+async function copyWhenReady(ready: Promise<string>): Promise<CopyResult> {
+  try {
+    // Safari needs clipboard.write during the tap, before the network round trip.
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+      const blob = ready.then(text => new Blob([text], { type: 'text/plain' }));
+      await Promise.all([blob, navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })])]);
+    } else {
+      await navigator.clipboard.writeText(await ready);
+    }
+    return { copied: true };
+  } catch {
+    return { copied: false, prompt: await ready };
+  }
 }
 
-function DotAutoSetup({ account, bot }: { account: string; bot: ConnectedBot }) {
-  const setAuto = useMutation(api.agent.setDotAuto);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(false);
-  const active = useBeforeExpiry(bot.autoUntil);
-  const pending = useBeforeExpiry(bot.autoPendingUntil);
-  async function update(enabled: boolean) {
-    setBusy(true);
-    setError(false);
-    try { await setAuto({ expectedUserId: account, enabled }); }
-    catch { setError(true); } finally { setBusy(false); }
-  }
-  return <div className="dot-auto" aria-busy={busy}>
-    {active && bot.autoUntil ? <div className="bot-line">
-      <p role="status">自動受取中<br />{new Date(bot.autoUntil).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' })} まで</p>
-      <button type="button" disabled={busy} onClick={() => update(false)}>自動受取を停止</button>
-    </div> : pending && bot.autoPendingUntil ? <>
-      <p role="status">設定待ち · {new Date(bot.autoPendingUntil).toLocaleTimeString('ja-JP')} までに設定文をDotに送ってください。</p>
-      <div className="bot-choices">
-        <CopyDotPrompt />
-        <button type="button" disabled={busy} onClick={() => update(false)}>許可を取り消す</button>
-      </div>
-    </> : <>
-      <p role="status">手動受取 · 自動受取を設定すると、依頼のたびにDotへ通知します。</p>
-      <p>必要に応じて、先にChatGPTの「Plugins → Bizencore → Refresh」で更新してください。</p>
-      <button type="button" className="agent-primary" disabled={busy} onClick={() => update(true)}>自動受取の設定を許可（10分間）</button>
-    </>}
-    {error && <p role="alert">自動受取の設定を変更できませんでした。もう一度お試しください。</p>}
+function CopyFeedback({ result, label }: { result?: CopyResult; label: string }) {
+  return result && !result.copied && <div className="bot-fallback">
+    <p role="status">下の文を選択してコピーしてください。</p>
+    <textarea aria-label={label} readOnly value={result.prompt} onFocus={e => e.target.select()} />
   </div>;
 }
 
-export function BotConnections({ agent }: { agent: TerminalAgent }) {
+export function CopyDotPrompt({ requestId, automatic }: { requestId: string; automatic: boolean }) {
+  const [result, setResult] = useState<CopyResult>();
+  const prompt = `この依頼だけを受け取ってください。Bizencoreプラグインの claim_dot_job を ${JSON.stringify({ request_id: requestId })} で1回だけ呼んでください。request_id を指定できない場合は中止してください。${dotJob}`;
+  return <>
+    <button type="button" className={automatic ? 'bot-secondary' : 'agent-primary'}
+      aria-label="この依頼の実行文をコピー" onClick={async () => setResult(await copyWhenReady(Promise.resolve(prompt)))}>
+      {result?.copied ? <Check size={16} /> : <Copy size={16} />}
+      <span role="status">{result?.copied ? 'コピーしました。Dotに貼り付けてください' : automatic ? '手動で受け取るための文をコピー' : 'この依頼の実行文をコピー'}</span>
+    </button>
+    <CopyFeedback result={result} label="Dotへの指示" />
+  </>;
+}
+
+const time = (stamp: number) => new Date(stamp).toLocaleTimeString('ja-JP');
+const date = (stamp: number) => new Date(stamp).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' });
+
+function BotSettings({ name, agent }: { name: BotName; agent: TerminalAgent }) {
   const prepare = useMutation(api.agent.prepare);
   const prepareDot = useMutation(api.agent.prepareDot);
+  const setAuto = useMutation(api.agent.setDotAuto);
   const disconnect = useMutation(api.agent.disconnect);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ name: BotName; prompt: string; copied: boolean }>();
+  const [feedback, setMessage] = useState<CopyResult>();
   const [error, setError] = useState(false);
+  const bot = agent.bots.find(bot => bot.name === name);
+  const dot = name === 'ChatGPT Dots';
+  const waiting = useBeforeExpiry(agent.dotPending?.expiresAt) && dot ? agent.dotPending : null;
+  const active = useBeforeExpiry(bot?.autoUntil);
+  const pending = useBeforeExpiry(bot?.autoPendingUntil);
+  const message = dot && !waiting && !pending ? undefined : feedback;
+  const account = agent.account;
+  if (!account) return null;
+  const owner = { expectedUserId: account };
 
-  const expiresAt = agent.dotPending?.expiresAt;
-  const pending = useBeforeExpiry(expiresAt) ? agent.dotPending : null;
+  async function connectionPrompt() {
+    if (dot) {
+      if (!waiting) await prepareDot(owner);
+      return dotConnect;
+    }
+    const code = hex(crypto.getRandomValues(new Uint8Array(32)));
+    const pairingHash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))));
+    await prepare({ ...owner, name, pairingHash });
+    return instructions(code);
+  }
 
-  async function connect(name: BotName) {
-    if (!agent.account || busy) return;
+  async function perform(action: 'connect' | 'enable' | 'disable' | 'disconnect') {
+    if (busy) return;
     setBusy(true);
     setError(false);
     setMessage(undefined);
     try {
-      let prompt = dotConnect;
-      if (name === 'ChatGPT Dots') {
-        if (!pending) await prepareDot({ expectedUserId: agent.account });
+      if (action === 'connect') {
+        setMessage(await copyWhenReady(connectionPrompt()));
+      } else if (action === 'enable') {
+        const ready = pending ? Promise.resolve(subscribe) : setAuto({ ...owner, enabled: true }).then(() => subscribe);
+        setMessage(await copyWhenReady(ready));
+      } else if (action === 'disable') {
+        await setAuto({ ...owner, enabled: false });
       } else {
-        const code = hex(crypto.getRandomValues(new Uint8Array(32)));
-        const pairingHash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code))));
-        await prepare({ expectedUserId: agent.account, name, pairingHash });
-        prompt = instructions(code);
-      }
-      try {
-        await navigator.clipboard.writeText(prompt);
-        setMessage({ name, prompt, copied: true });
-      } catch {
-        setMessage({ name, prompt, copied: false });
+        const target = bot ?? waiting;
+        if (!target) return;
+        await disconnect({ ...owner, botId: target.id });
+        if (agent.quick === target.id) agent.remember(null);
       }
     } catch { setError(true); } finally { setBusy(false); }
   }
 
+  const phase = !bot ? waiting ? 'pairing' : 'offline' : !bot.viaMcp ? 'connected'
+    : active ? 'automatic' : pending ? 'pending' : 'manual';
+  const status = {
+    offline: '未接続', pairing: '接続待ち', connected: '接続済み', automatic: '自動受取中', pending: '設定待ち', manual: '手動受取',
+  }[phase];
+
+  return <article className="bot-service" aria-busy={busy}>
+    <h3>
+      {dot && <CircleDot aria-hidden size={22} />}
+      {name}
+      <span role="status">{bot && !pending && <Check aria-hidden size={15} />}{status}</span>
+    </h3>
+    <div className="bot-step" key={phase}>
+      {!bot && <>
+        {dot ? waiting ? <p>{time(waiting.expiresAt)} まで接続待ちです。接続文をDotの非公開チャットに送ってください。</p> : <>
+          <p>ChatGPTで「Plugins → Bizencore → Refresh」を実行し、接続文をDotの非公開チャットに送ります。</p>
+          <p>同じChatGPTアカウントの別のチャットでも依頼を受け取れます。</p>
+        </> : <p>{message ? '10分以内に接続文を' + name + 'の非公開チャットに送ってください。'
+          : 'HTTPS通信と秘密情報の保存、定期実行が必要です。'}</p>}
+        <button type="button" className={dot && !message?.copied ? 'agent-primary' : 'bot-secondary'}
+          disabled={busy} onClick={() => perform('connect')} aria-label={name + 'の接続文をコピー'}>
+          {message?.copied ? <Check size={16} /> : <Copy size={16} />}
+          {busy ? '準備中…' : message?.copied ? 'コピー済み · もう一度コピー' : waiting ? '接続文をコピー' : '接続を許可してコピー'}
+        </button>
+        <CopyFeedback result={message} label="接続文" />
+        {waiting && <button type="button" disabled={busy} onClick={() => perform('disconnect')}>取り消す</button>}
+      </>}
+      {phase === 'manual' && <>
+        <p>接続済みです。今は実行文をDotに送ると、作業が始まります。</p>
+        <p><strong>初回のみ</strong>、設定文をDotに送ると次の依頼から自動で届きます。10分の制限はこの手続きだけです。</p>
+        <button type="button" className="agent-primary" disabled={busy} onClick={() => perform('enable')}>
+          <Copy size={16} />{busy ? '準備中…' : '自動受取を設定してコピー'}
+        </button>
+      </>}
+      {phase === 'pending' && bot?.autoPendingUntil && <>
+        <p role="status">{message?.copied && 'コピーしました。'}<strong>{time(bot.autoPendingUntil)} まで</strong>に設定文をDotの非公開チャットに送ってください。</p>
+        <p>設定中は手動受取です。すでに依頼したタスクは、設定後に行を開き「Dotに通知する」を押してください。</p>
+        <CopyFeedback result={message} label="Dotへの指示" />
+        <button type="button" className={message?.copied ? 'bot-secondary' : 'agent-primary'} aria-label="設定文をコピー"
+          disabled={busy} onClick={() => perform('enable')}><Copy size={16} />{message?.copied ? '設定文をもう一度コピー' : '設定文をコピー'}</button>
+        <button type="button" disabled={busy} onClick={() => perform('disable')}>許可を取り消す</button>
+      </>}
+      {phase === 'automatic' && <p>新しい依頼をDotへ通知します。設定は自動更新されるため、毎回の操作は不要です。</p>}
+    </div>
+    {bot && <details className="bot-disclosure">
+      <summary>接続を管理<ChevronRight aria-hidden size={18} /></summary>
+      {bot.lastSeen && <p>最終通信 {date(bot.lastSeen)}</p>}
+      {bot.viaMcp && !active && <p>設定できないときはChatGPTの「Plugins → Bizencore → Refresh」で更新してください。</p>}
+      {bot.viaMcp && <p>同じChatGPTアカウントの別のチャットでも依頼を受け取れます。</p>}
+      {active && bot.autoUntil && <>
+        <p>次の更新期限 {date(bot.autoUntil)}</p>
+        <button type="button" className="bot-secondary" disabled={busy} onClick={() => perform('disable')}>自動受取を停止</button>
+      </>}
+      <button type="button" aria-label={name + 'の接続を解除'} disabled={busy} onClick={() => {
+        if (window.confirm(name + 'との接続を解除し、進行中の依頼を取り消しますか？')) void perform('disconnect');
+      }}><Unplug size={16} />接続を解除</button>
+    </details>}
+    {error && <p role="alert">設定を変更できませんでした。もう一度お試しください。</p>}
+  </article>;
+}
+
+export function BotConnections({ agent }: { agent: TerminalAgent }) {
+  const connected = new Map(agent.bots.map(bot => [bot.name, bot.id]));
+  const options = names.filter(name => name !== 'ChatGPT Dots');
+  const others = options.filter(name => !connected.has(name));
+  const service = (name: BotName) => <BotSettings key={connected.get(name) ?? name} name={name} agent={agent} />;
   return <section className="agent-draft bot-connections">
-    <p>接続文をコピーして、自分のBotの非公開チャットに送ってください。</p>
-    {names.map(name => {
-      const bot = agent.bots.find(bot => bot.name === name);
-      const dot = name === 'ChatGPT Dots';
-      const waiting = dot && pending;
-      return <div key={name}>
-        <div className="bot-line">
-          <strong>{name}</strong>
-          {bot ? <button type="button" aria-label={name + 'の接続を解除'} disabled={busy} onClick={async () => {
-            if (!agent.account || !window.confirm(name + 'との接続を解除し、進行中の依頼を取り消しますか？')) return;
-            setBusy(true);
-            setMessage(undefined);
-            try {
-              await disconnect({ expectedUserId: agent.account, botId: bot.id });
-              if (agent.quick === bot.id) agent.remember(null);
-            } catch { setError(true); } finally { setBusy(false); }
-          }}><Unplug size={16} />解除</button> :
-            <button type="button" disabled={busy} onClick={() => connect(name)} aria-label={name + 'の接続文をコピー'}>
-              <Copy size={16} />{dot && !waiting ? '許可してコピー' : '接続文をコピー'}</button>}
-        </div>
-        {bot ? <>
-          <p role="status"><Check size={14} /> 接続済み · {bot.lastSeen ? '最終通信 ' + new Date(bot.lastSeen).toLocaleString('ja-JP') : '初回受取待ち'}</p>
-          {bot.viaMcp && agent.account && <DotAutoSetup key={bot.id} account={agent.account} bot={bot} />}
-        </> : <>
-          {dot ? <p>ChatGPTの「Plugins → Bizencore → Refresh」で更新してから接続してください。同じアカウントのほかのチャットでもDot宛ての依頼を受け取れます。</p>
-            : <p>HTTPS通信と秘密情報の保存、定期実行が必要です。</p>}
-          {waiting && <div className="bot-line">
-            <p role="status">{new Date(waiting.expiresAt).toLocaleTimeString('ja-JP')} まで接続待ち</p>
-            <button type="button" disabled={busy} onClick={async () => {
-              if (!agent.account) return;
-              setBusy(true);
-              setMessage(undefined);
-              try { await disconnect({ expectedUserId: agent.account, botId: waiting.id }); }
-              catch { setError(true); } finally { setBusy(false); }
-            }}>取り消す</button>
-          </div>}
-          {message?.name === name && (!dot || waiting) && <div role="status">
-            <p>{message.copied ? 'コピーしました。' : '下の文をコピーしてください。'}{dot ? '期限内にDotに送ってください。' : '10分以内に' + name + 'に送ってください。'}</p>
-            {!message.copied && <textarea aria-label="接続文" readOnly value={message.prompt} onFocus={e => e.target.select()} />}
-          </div>}
-          {dot && expiresAt && !waiting && <p role="status">期限が切れました。もう一度許可してください。</p>}
-        </>}
-      </div>;
-    })}
-    {error && <p role="alert">接続の設定に失敗しました。再度お試しください。</p>}
+    {service('ChatGPT Dots')}
+    {options.filter(name => connected.has(name)).map(service)}
+    {!!others.length && <details className="bot-disclosure">
+      <summary>ほかのBotを接続<ChevronRight aria-hidden size={18} /></summary>
+      {others.map(service)}
+    </details>}
   </section>;
 }
 

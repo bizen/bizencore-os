@@ -1,101 +1,8 @@
 import { enterTaskEditing } from './taskEditing.mjs';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { build } from 'esbuild';
+import { html } from './terminalFixture.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
-const { outputFiles } = await build({
-  stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
-    import { StrictMode } from 'react';
-    import { createRoot } from 'react-dom/client';
-    import { MemoryRouter } from 'react-router-dom';
-    import App from './src/App';
-    import { applyTheme } from './src/lib/theme';
-    import { taskStore } from './src/lib/taskStore';
-    applyTheme('black');
-    window.store = taskStore;
-    createRoot(document.getElementById('root')).render(<StrictMode><MemoryRouter><App /></MemoryRouter></StrictMode>);
-  ` },
-  bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', loader: { '.png': 'dataurl' },
-  define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': JSON.stringify({
-    VITE_CONVEX_URL: 'https://fixture.convex.cloud', VITE_CLERK_PUBLISHABLE_KEY: 'fixture',
-  }) },
-  plugins: [{ name: 'local-inbox', setup(builder) {
-    builder.onResolve({ filter: /^(@clerk\/clerk-react|convex\/react)$/ }, args => ({ path: args.path, namespace: 'test' }));
-    builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ resolveDir: process.cwd(), contents: `
-      import { getFunctionName } from 'convex/server';
-      import { useSyncExternalStore } from 'react';
-      const subscribe = cb => {
-        window.addEventListener('draftChanged', cb);
-        return () => window.removeEventListener('draftChanged', cb);
-      };
-      const drafts = () => localStorage.getItem('drafts');
-      window.updateDrafts = runs => {
-        localStorage.setItem('drafts', JSON.stringify(runs));
-        window.dispatchEvent(new Event('draftChanged'));
-      };
-      window.draftActions = [];
-      const submit = async args => {
-        window.draftActions.push(args);
-        if (window.notSynced) { window.notSynced = false; return 'sync'; }
-        const runs = JSON.parse(drafts()).filter(run => run.taskId !== args.taskId);
-        window.updateDrafts([...runs, { botName: 'OrcaBot', botId: 'orca', taskId: args.taskId, taskVersion: args.taskVersion,
-          state: args.command.kind === 'cancel' ? 'cancelled' : 'queued', attempt: args.expectedAttempt + 1, headline: '', answers: [] }]);
-        return 'ok';
-      };
-      const mutate = async () => ({});
-      mutate.withOptimisticUpdate = () => mutate;
-      window.botActions = [];
-      window.setDot = state => {
-        window.dot = state;
-        window.dispatchEvent(new Event('draftChanged'));
-      };
-      export const useMutation = ref => getFunctionName(ref) === 'agent:prepareDot' ? async args => {
-        window.dotArgs = args;
-        window.setDot({ id: 'dot', expiresAt: Date.now() + 600000 });
-      } : getFunctionName(ref) === 'agent:setDotAuto' ? async args => {
-        window.dotAutoArgs = args;
-        window.setDot({ ...window.dot, autoUntil: undefined, autoPendingUntil: args.enabled ? Date.now() + 600000 : undefined });
-      } : getFunctionName(ref) === 'agent:renotify' ? async args => {
-        window.renotifyArgs = args;
-        window.updateDrafts(JSON.parse(drafts()).map(run => run.taskId === args.taskId
-          ? { ...run, delivery: 'pending', renotifyAt: Date.now() + 30000 } : run));
-      } : getFunctionName(ref) === 'agent:disconnect' ? async () => window.setDot(null) : getFunctionName(ref) === 'agent:submit' ? submit : getFunctionName(ref).startsWith('grokBot:')
-        ? async args => window.botActions.push([getFunctionName(ref), args]) : mutate;
-      export const useAction = () => mutate;
-      export const useAuth = () => ({ userId: 'alice', isSignedIn: true, isLoaded: true });
-      export const useClerk = () => ({});
-      export const useConvexAuth = () => ({ isAuthenticated: true, isLoading: false });
-      export const SignedIn = ({ children }) => children, SignedOut = () => null;
-      export const SignInButton = ({ children }) => children, UserButton = () => null;
-      export function useQuery(query, args) {
-        const data = useSyncExternalStore(subscribe, drafts);
-        const dot = useSyncExternalStore(subscribe, () => window.dot);
-        if (args === 'skip') return;
-        switch (getFunctionName(query)) {
-          case 'agent:list': return { dotPending: dot?.expiresAt ? dot : null,
-            bots: data ? [dot ?? { id: 'dot', name: 'ChatGPT Dots' }, { id: 'orca', name: 'OrcaBot' }] : dot?.viaMcp ? [dot] : [], runs: JSON.parse(data || '[]') };
-          case 'agent:detail': return JSON.parse(data).find(run => run.taskId === args.taskId);
-          case 'accountDeletion:status': return { userId: 'alice', phase: 'active' };
-          case 'grokBot:inbox': return {
-            pending: [{ id: 'review-3', taskId: '3', status: 'review', headline: '署名と写真が必要です',
-              text: '申請書の内容を確認してください', title: 'パスポートを更新する', label: '生活', createdAt: 100 },
-              { id: 'second', taskId: '3', status: 'waiting', text: '次の確認事項', createdAt: 200 }],
-            answered: [
-              { id: 'older', taskId: '3', status: 'returned', wakeStatus: 'failed' },
-              { id: 'sent', taskId: '4', status: 'answered', wakeStatus: 'accepted', text: '月曜' },
-              { id: 'prior', taskId: '5', status: 'answered', wakeStatus: 'accepted' },
-              { id: 'failed', taskId: '5', status: 'answered', wakeStatus: 'failed', text: '宿を再検索', createdAt: 1 },
-            ], recentCompletions: [{ taskId: '0', headline: '土曜 19:30 · 6名' }],
-          };
-        }
-      }
-    ` }));
-  } }],
-});
-const css = await readFile('src/index.css', 'utf8');
-const html = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>
-  <div id="root"></div><script>${outputFiles[0].text.replaceAll('</script', '<\\/script')}</script>`;
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -351,13 +258,15 @@ try {
   await bots.getByRole('button', { name: 'ChatGPT Dotsの接続文をコピー' }).tap();
   await page.evaluate(() => window.setDot({ id: 'dot', viaMcp: true, name: 'ChatGPT Dots' }));
   await bots.getByText(/接続済み/).waitFor();
-  const enable = bots.getByRole('button', { name: /自動受取の設定を許可/ });
+  const enable = bots.getByRole('button', { name: /自動受取を設定してコピー/ });
   const setup = bots.getByRole('button', { name: '設定文をコピー' });
+  await bots.getByText('初回のみ').waitFor();
   await checkOutline(enable);
   assert.equal(await bots.getByRole('button', { name: /設定文をコピー|実行文をコピー|定期実行/ }).count(), 0);
   await enable.tap();
   await bots.getByText(/設定待ち/).waitFor();
   assert.deepEqual(await page.evaluate(() => window.dotAutoArgs), { expectedUserId: 'alice', enabled: true });
+  assert.ok(await page.evaluate(() => window.promptText.includes('terminal.job.queued')));
   await setup.tap();
   const subscription = await page.evaluate(() => window.promptText);
   for (const term of ['MCP Events', 'terminal.job.queued', 'data.request_id', 'claim_dot_job', 'report_dot_job']) assert.ok(subscription.includes(term));
@@ -376,22 +285,26 @@ try {
   await bots.getByText(/自動受取中/).waitFor();
   assert.equal(await setup.count(), 0);
   await page.screenshot({ path: '/private/tmp/terminal-dot-connected.png' });
+  await bots.getByText('接続を管理', { exact: true }).tap();
   await bots.getByRole('button', { name: '自動受取を停止' }).tap();
   await enable.waitFor();
   assert.deepEqual(await page.evaluate(() => window.dotAutoArgs), { expectedUserId: 'alice', enabled: false });
+  await bots.getByText('ほかのBotを接続', { exact: true }).tap();
   await bots.getByRole('button', { name: 'OrcaBotの接続文をコピー' }).tap();
   await bots.getByText(/10分以内/).waitFor();
   assert.ok(await page.evaluate(() => window.promptText.includes('https://fixture.convex.site/agent') && !window.promptText.includes('店舗で返品')));
   await bots.getByRole('button', { name: '閉じる' }).tap();
   await page.evaluate(() => window.updateDrafts([{ taskId: '2', taskVersion: window.store.getState().items['2'].updatedAt, attempt: 3,
     botName: 'ChatGPT Dots', botId: 'dot', state: 'queued', answers: [] }]));
-  await row(2).getByRole('button', { name: '受取待ちの内容を開く' }).tap();
+  await row(2).getByRole('button', { name: '再依頼が必要の内容を開く' }).tap();
   const manual = sheet.getByRole('button', { name: 'この依頼の実行文をコピー' });
   const resend = sheet.getByRole('button', { name: 'もう一度通知する' });
   const changeRun = patch => page.evaluate(patch => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0], ...patch }]), patch);
   await sheet.getByText(/以前の形式/).waitFor();
   assert.equal(await manual.count(), 0);
   await changeRun({ requestId: 'only-this-attempt' });
+  await row(2).getByText('実行文をDotに送る', { exact: true }).waitFor();
+  await sheet.getByText(/まだDotに届いていません/).waitFor();
   await page.evaluate(() => { window.clipboardBlocked = true; });
   await manual.tap();
   const fallback = await sheet.getByRole('textbox', { name: 'Dotへの指示' }).inputValue();
@@ -413,7 +326,7 @@ try {
   assert.equal(await resend.count(), 0);
   await changeRun({ delivery: 'sent', renotifyAt: Date.now() + 300 });
   await sheet.getByText(/通知を送りました/).waitFor();
-  await row(2).getByText('受取待ち', { exact: true }).waitFor();
+  await row(2).getByText('通知済み・受取待ち', { exact: true }).waitFor();
   await resend.waitFor();
   await manual.waitFor();
   await changeRun({ state: 'running' });

@@ -1,0 +1,87 @@
+.todo .agent-draft.bot-connections {
+  gap: 0;
+  padding: 4px 0 0;
+}
+.bot-connections .bot-service {
+  padding: 18px 0 14px;
+  min-width: 0;
+}
+.bot-connections .bot-service + .bot-service,
+.bot-connections > .bot-disclosure {
+  border-top: 1px solid var(--todo-line);
+}
+.bot-connections .bot-service h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.bot-service h3 [role='status'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--todo-muted);
+}
+.bot-service h3 [role='status'] svg { color: var(--todo-ink); }
+.bot-service .bot-step {
+  margin-top: 12px;
+  display: grid;
+  gap: 10px;
+}
+.bot-service .bot-step:empty { display: none; }
+.bot-service .bot-step p,
+.bot-service .bot-disclosure p {
+  font-size: 15px;
+  color: color-mix(in srgb, var(--todo-ink) 40%, var(--todo-muted));
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.bot-service .bot-step strong { color: var(--todo-ink); font-weight: 600; }
+.todo .agent-draft .bot-disclosure > summary {
+  min-height: 44px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  font-size: 15px;
+  cursor: pointer;
+  color: var(--todo-muted);
+}
+.todo .bot-connections > .bot-disclosure > summary {
+  min-height: 52px;
+  color: var(--todo-ink);
+}
+.bot-disclosure > summary::-webkit-details-marker { display: none; }
+.bot-disclosure[open] > summary svg { transform: rotate(90deg); }
+.bot-service .bot-disclosure { margin-top: 8px; }
+.bot-service .bot-disclosure p { font-size: 14px; margin-bottom: 8px; }
+.todo .bot-service .bot-disclosure button { width: 100%; }
+.todo .agent-draft button.bot-secondary {
+  background: rgba(var(--surface-rgb), .07);
+  color: var(--todo-ink);
+  font-size: 14px;
+  padding: 6px 10px;
+}
+.todo .agent-draft .bot-step button.agent-primary { min-height: 48px; margin-top: 4px; }
+.bot-service .bot-fallback textarea { min-height: 96px; margin-top: 8px; }
+.todo .agent-draft .bot-choices button { flex: auto; }
+.todo .agent-draft .agent-paper {
+  background: rgba(var(--surface-rgb), .05);
+  line-height: 1.65;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bot-disclosure > summary svg { transition: transform 180ms ease-out; }
+  .bot-service .bot-step, .bot-disclosure[open] > :not(summary), .bot-fallback {
+    animation: bot-step-in 180ms cubic-bezier(.2,.85,.22,1);
+  }
+}
+@keyframes bot-step-in {
+  from { opacity: 0; transform: translateY(4px); }
+}

@@ -206,6 +206,7 @@ export function TasksPage(props: TasksPageProps) {
 }
 
 function TasksPageContent({ openSettings }: TasksPageProps) {
+  const openAgentRef = useRef<(id: string) => void>(null);
   const [editing, setEditing] = useState(false);
   const listMode = !!openSettings && !editing;
   const pageRef = useRef<HTMLElement>(null);
@@ -1090,7 +1091,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
   return (
     <section ref={pageRef} className={`page${view === 'board' ? ' page--board' : ''}${indexLabels.length > 0 ? ' page--indexed' : ''}`}>
       {openSettings && (
-        <TodoList openSettings={openSettings} items={items} rows={activeRows} todayDate={todayDate}
+        <TodoList openAgentRef={openAgentRef} openSettings={openSettings} items={items} rows={activeRows} todayDate={todayDate}
           view={view} labels={allRows.filter(row => row.item.type === 'section').map(row => row.item)}
           editing={editing} onEdit={() => {
             if (view === 'board') setViewMode('all');
@@ -1108,7 +1109,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
             return true;
           } })} />
       )}
-      {editing && <><TaskScrollRail controls="task-scroll-content" /><Mascot handoff /></>}
+      {editing && <TaskScrollRail controls="task-scroll-content" />}
       {!listMode && <>
       <div className="tasks-toolbar">
         <div ref={viewSwitchRef} className="view-switch" role="tablist" aria-label="表示">
@@ -1183,6 +1184,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
         >
           ?
         </button>
+        {editing && <Mascot handoff />}
       </div>
       {focusSaveError ? <p className="focus-sync-error" role="alert">{focusSaveError}</p> : null}
       <PartnerWorkspace enabled={view === 'all'} side={partnerSide} onSideChange={setPartnerSide}>
@@ -1439,6 +1441,12 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       {showInspector ? (
         <TaskInspector
           key={inspected.id}
+          intent={listMode ? {
+            blocked: completionBlocked.has(inspected.id),
+            complete: () => { toggleDone(inspected.id); closeInspector(); },
+            delegate: !inspected.done && !inspected.locked && activeRows.some(row => row.item.id === inspected.id)
+              ? () => { closeInspector(); openAgentRef.current?.(inspected.id); } : undefined,
+          } : undefined}
           item={inspected}
           items={items}
           initialFocus={inspector?.focus ?? 'title'}

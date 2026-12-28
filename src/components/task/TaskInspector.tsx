@@ -1,6 +1,6 @@
-import { AppWindow, Check, Copy, ExternalLink, FileText, Globe, Link2, ListChecks, LockKeyhole, Paperclip, Settings, TerminalSquare, Trash2, Workflow, X } from 'lucide-react';
+import { CalendarDays, CalendarClock, ChevronRight, CircleDot, Flag, SlidersHorizontal, AppWindow, Check, Copy, ExternalLink, FileText, Globe, Link2, ListChecks, LockKeyhole, Paperclip, Settings, TerminalSquare, Trash2, Workflow, X } from 'lucide-react';
 import { SignedIn, SignedOut } from '@clerk/clerk-react';
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { AI_TARGETS, aiConversationLink, buildTaskHandoff, readHandoffPreferences, saveHandoffPreferences, type HandoffPreferences } from '../../lib/aiHandoff';
 import type { HandoffIntent } from '../../lib/taskWorkPrompt';
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_TEXT, attachmentLabel, isUrl, liveAttachments } from '../../lib/attachments';
@@ -15,9 +15,11 @@ import { ContextDocument } from './ContextDocument';
 import { InspectorDialog } from './InspectorDialog';
 import { TaskWorkSection } from './TaskWork';
 import { useDesktopHandoff } from '../../lib/desktopHandoff';
+import { useAutoGrow } from '../../lib/useAutoGrow';
 import { DesktopInspectorContext } from '../../lib/desktopInspector';
 
 export interface TaskInspectorProps {
+  intent?: { blocked: boolean; complete: () => void; delegate?: () => void };
   item: Item;
   items: ItemMap;
   initialFocus: 'title' | 'estimate';
@@ -35,50 +37,6 @@ export interface TaskInspectorProps {
   onRemove: (id: string) => void;
   onAddAttachment: (id: string, input: { id?: string; text?: string; storageId?: string; title?: string; mimeType?: string; size?: number }) => boolean;
   onRemoveAttachment: (id: string, attachmentId: string) => void;
-}
-
-/**
- * 中身に合わせて高さを伸ばす。box-sizing が border-box なので枠線の分も足す。
- * 開いた直後の動きやフォントの読み込み、画面の大きさの変化で行の幅や高さが
- * 変わるので、そのたびに測り直す（スマホで本文が途中で切れないように）。
- */
-function useAutoGrow() {
-  const ref = useRef<HTMLTextAreaElement | null>(null);
-  const fit = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    const border = el.offsetHeight - el.clientHeight;
-    el.style.height = `${el.scrollHeight + border}px`;
-  }, []);
-  useLayoutEffect(fit);
-  useEffect(() => {
-    const frame = requestAnimationFrame(fit);
-    const settle = setTimeout(fit, 250);
-    window.addEventListener('resize', fit);
-    document.fonts?.ready.then(fit).catch(() => {});
-    // パネルに縦のスクロールバーが出ると、画面の大きさは同じまま欄の幅だけ狭くなる。
-    // 幅が変わったら折り返しも変わるので、欄そのものを見張って測り直す
-    let lastWidth = 0;
-    const observer =
-      typeof ResizeObserver === 'undefined'
-        ? null
-        : new ResizeObserver((entries) => {
-            const width = entries[0]?.contentRect.width ?? 0;
-            if (width !== lastWidth) {
-              lastWidth = width;
-              fit();
-            }
-          });
-    if (observer && ref.current) observer.observe(ref.current);
-    return () => {
-      cancelAnimationFrame(frame);
-      clearTimeout(settle);
-      window.removeEventListener('resize', fit);
-      observer?.disconnect();
-    };
-  }, [fit]);
-  return ref;
 }
 
 function actorLabel(actor: Item['createdBy'], client?: string): string {
@@ -243,6 +201,7 @@ function TaskAiHandoff({ item, items, canUseMcp }: { item: Item; items: ItemMap;
  * 作業想定時間など、行に置かない項目もここで編集する。
  */
 export function TaskInspector(props: TaskInspectorProps) {
+  const { intent } = props;
   const inspectorReady = useContext(DesktopInspectorContext)?.open ?? true;
   const {
     item,
@@ -262,21 +221,25 @@ export function TaskInspector(props: TaskInspectorProps) {
     onAddAttachment,
     onRemoveAttachment,
   } = props;
-  const titleRef = useAutoGrow();
-  const noteRef = useAutoGrow();
-  const criteriaRef = useAutoGrow();
+  const [showGoal, setShowGoal] = useState(!!item.completionCriteria);
+  const [showFiles, setShowFiles] = useState(false);
+  const [showDate, setShowDate] = useState(false);
+  const [deleting, setDeleting] = useState<ItemMap | null>(null);
+  const titleRef = useAutoGrow(item.text);
+  const noteRef = useAutoGrow(item.note ?? '');
+  const criteriaRef = useAutoGrow(item.completionCriteria ?? '', !!intent && !showGoal);
   const estimateRef = useRef<HTMLInputElement | null>(null);
   const [estimateDraft, setEstimateDraft] = useState<string | null>(null);
   const [contextDraft, setContextDraft] = useState('');
   const [contextError, setContextError] = useState('');
-  const contextRef = useAutoGrow();
+  const contextRef = useAutoGrow(contextDraft, !!intent && !showFiles);
   const attachments = liveAttachments(item.attachments);
   const isToday = isTodayItem(item, todayDate, props.timeZone);
   const carryDays = todayCarryDays(item, todayDate);
 
   // 通常は本文へ。⌥E から開いたときは想定時間へ直行する
   useEffect(() => {
-    if (!inspectorReady) return;
+    if (!inspectorReady || intent) return;
     if (initialFocus === 'estimate') {
       estimateRef.current?.focus();
       estimateRef.current?.select();
@@ -286,7 +249,7 @@ export function TaskInspector(props: TaskInspectorProps) {
     if (!el) return;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
-  }, [item.id, initialFocus, titleRef, inspectorReady]);
+  }, [item.id, initialFocus, titleRef, inspectorReady, intent]);
 
   const commitEstimate = () => {
     if (estimateDraft === null) return;
@@ -307,184 +270,308 @@ export function TaskInspector(props: TaskInspectorProps) {
     else setContextError('追加できませんでした。資料の数・合計容量、または端末の保存容量を確認してください。');
   };
 
-  return (
-    <InspectorDialog label="タスクの詳細" onClose={onClose}>
-      <div className="inspector-identity">
-        <textarea
-          ref={titleRef}
-          rows={1}
-          className="inspector-title"
-          value={item.text}
-          placeholder="タスク"
-          spellCheck={false}
-          onChange={(e) => onTextChange(item.id, e.target.value)}
-          aria-label="タスク"
-        />
-        <dl className="inspector-attribution">
-          <div>
-            <dt>作成</dt>
-            <dd>{actorLabel(item.createdBy, item.createdByClient)}</dd>
-          </div>
-          {item.done ? (
-            <div>
-              <dt>完了</dt>
-              <dd>{actorLabel(item.completedBy, item.completedByClient)}</dd>
-            </div>
-          ) : null}
-        </dl>
+  const creator = (actor: Item['createdBy'], client?: string) => actor === 'user' ? '自分' : actor === 'ai' ? client || 'Bot' : '不明';
+  const title = (
+    <textarea
+      ref={titleRef}
+      rows={1}
+      className="inspector-title"
+      value={item.text}
+      placeholder="タスク"
+      spellCheck={false}
+      onChange={(e) => onTextChange(item.id, e.target.value)}
+      aria-label="タスク"
+    />
+  );
+  const attribution = (
+    <dl className="inspector-attribution">
+      <div>
+        <dt>作成</dt>
+        <dd>{intent ? creator(item.createdBy, item.createdByClient) : actorLabel(item.createdBy, item.createdByClient)}</dd>
+      </div>
+      {item.done ? (
+        <div>
+          <dt>完了</dt>
+          <dd>{intent ? creator(item.completedBy, item.completedByClient) : actorLabel(item.completedBy, item.completedByClient)}</dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+  const lock = (
+    <div className="inspector-prop">
+      <span className="inspector-label">タスクロック</span>
+      <button
+        type="button"
+        role="switch"
+        className="task-lock-toggle"
+        aria-label="タスクロック"
+        aria-checked={!!item.locked}
+        disabled={item.done && !item.locked}
+        title={item.done && !item.locked ? '未完了に戻してからロックできます' : item.locked ? 'ロックを解除する' : 'タスクをロックする'}
+        onClick={() => onSetLocked(item.id, !item.locked)}
+      >
+        <LockKeyhole size={14} aria-hidden />
+        <span className="task-lock-track" aria-hidden><span /></span>
+      </button>
+    </div>
+  );
+  const note = (
+    <textarea
+      ref={noteRef}
+      rows={intent ? 1 : 2}
+      className="inspector-note"
+      value={item.note ?? ''}
+      placeholder={intent ? 'メモを追加' : '補足や、渡したい文脈'}
+      spellCheck={false}
+      onChange={(e) => onNoteChange(item.id, e.target.value)}
+      aria-label="メモ"
+    />
+  );
+  const goal = (
+    <textarea
+      ref={criteriaRef}
+      rows={2}
+      className="inspector-note"
+      value={item.completionCriteria ?? ''}
+      placeholder={intent ? '例：応募フォームに貼れる200字の自己紹介' : '何ができたら完了か'}
+      onChange={(e) => onCompletionCriteriaChange(item.id, e.target.value)}
+      aria-label={intent ? 'ゴール' : '完了条件'}
+    />
+  );
+  const materials = (
+    <section className="inspector-section inspector-context">
+      <div className="inspector-context-head">
+        <h3 className="inspector-label">{intent ? '参考資料' : 'コンテキスト'}</h3>
+        {attachments.length > 0 ? <span className="inspector-count">{attachments.length}</span> : null}
       </div>
 
-      <div className="inspector-prop">
-        <span className="inspector-label">タスクロック</span>
+      {attachments.length > 0 ? (
+        <ul className="context-list">
+          {attachments.map((att) => (
+            <li key={att.id} className={`context-item context-item--${att.kind}`}>
+              <span className="context-icon" aria-hidden>
+                {att.kind === 'link' ? <Link2 size={14} /> : att.kind === 'file' ? <Paperclip size={14} /> : <FileText size={14} />}
+              </span>
+              <div className="context-body">
+                {att.kind === 'text' && att.text ? (
+                  <ContextDocument document={{ id: att.id, title: attachmentLabel(att), text: att.text, revision: att.revision }} />
+                ) : att.kind === 'link' ? (
+                  <a className="context-title" href={att.url} target="_blank" rel="noopener noreferrer">
+                    {attachmentLabel(att)}
+                  </a>
+                ) : att.kind === 'file' && isCloudConfigured ? (
+                  <TaskFileLink taskId={item.id} attachmentId={att.id} title={attachmentLabel(att)} />
+                ) : (
+                  <span className="context-title">{attachmentLabel(att)}</span>
+                )}
+                {att.kind === 'link' && att.title ? <span className="context-sub">{att.url}</span> : null}
+              </div>
+              {att.by === 'ai' ? (
+                <span className="context-by" title="AI が添えた">
+                  AI
+                </span>
+              ) : null}
+              <button
+                type="button"
+                className="icon-btn context-remove"
+                onClick={() => onRemoveAttachment(item.id, att.id)}
+                aria-label="外す"
+                title="外す"
+              >
+                <X size={14} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <textarea
+        ref={contextRef}
+        rows={1}
+        className="inspector-note context-input"
+        value={contextDraft}
+        placeholder={intent ? 'リンクや文章を貼り付ける' : 'リンクか文章を貼って Enter'}
+        spellCheck={false}
+        onChange={(e) => setContextDraft(e.target.value)}
+        onPaste={(e) => {
+          // 空の欄に URL だけを貼ったら、その場で添える
+          const pasted = e.clipboardData.getData('text');
+          if (!contextDraft.trim() && isUrl(pasted)) {
+            e.preventDefault();
+            addContext(pasted);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            addContext(contextDraft);
+          }
+        }}
+        aria-label={intent ? '資料を添える' : 'コンテキストを添える'}
+      />
+      {intent && contextDraft.trim() && <button type="button" className="intent-add" onClick={() => addContext(contextDraft)}>資料を追加</button>}
+      {contextError ? <p className="context-error" role="alert">{contextError}</p> : null}
+      {isCloudConfigured ? (
+        <TaskFileInput
+          key={item.id}
+          taskId={item.id}
+          disabled={attachments.length >= MAX_ATTACHMENTS}
+          attachmentIds={attachments.map(attachment => attachment.id)}
+          onUploaded={(input) => onAddAttachment(item.id, input)}
+        />
+      ) : null}
+    </section>
+  );
+  const deadline = (
+    <div className="inspector-deadline">
+      <input
+        type="date"
+        className="inspector-input"
+        value={item.dueDate ?? ''}
+        onChange={(e) => onSetDeadline(item.id, e.target.value || undefined, item.dueTime)}
+        onClick={(e) => showDatePicker(e.currentTarget)}
+        aria-label="期限の日付"
+      />
+      {item.dueDate ? (
+        <input
+          type="time"
+          className="inspector-input"
+          value={item.dueTime ?? ''}
+          onChange={(e) => onSetDeadline(item.id, item.dueDate, e.target.value || undefined)}
+          aria-label="期限の時刻（任意）"
+        />
+      ) : null}
+    </div>
+  );
+  const preferences = (<>
+    <div className="inspector-prop">
+      <label className="inspector-label" htmlFor={`estimate-${item.id}`}>
+        想定時間
+      </label>
+      <input
+        ref={estimateRef}
+        id={`estimate-${item.id}`}
+        className="inspector-input"
+        value={estimateDraft ?? estimateInputValue(item.estimate)}
+        placeholder="例: 45m"
+        onChange={(e) => setEstimateDraft(e.target.value)}
+        onBlur={commitEstimate}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitEstimate();
+          }
+        }}
+      />
+    </div>
+
+    <div className="inspector-prop">
+      <span className="inspector-label">種別</span>
+      <div className="inspector-kinds" role="radiogroup" aria-label="クエスト種別">
         <button
           type="button"
-          role="switch"
-          className="task-lock-toggle"
-          aria-label="タスクロック"
-          aria-checked={!!item.locked}
-          disabled={item.done && !item.locked}
-          title={item.done && !item.locked ? '未完了に戻してからロックできます' : item.locked ? 'ロックを解除する' : 'タスクをロックする'}
-          onClick={() => onSetLocked(item.id, !item.locked)}
+          role="radio"
+          aria-checked={!item.kind}
+          className={`inspector-kind${!item.kind ? ' is-on' : ''}`}
+          onClick={() => onSetKind(item.id, undefined)}
         >
-          <LockKeyhole size={14} aria-hidden />
-          <span className="task-lock-track" aria-hidden><span /></span>
+          なし
+        </button>
+        {QUEST_KINDS.map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            role="radio"
+            aria-checked={item.kind === kind}
+            className={`inspector-kind${item.kind === kind ? ' is-on' : ''}`}
+            onClick={() => onSetKind(item.id, kind)}
+          >
+            <img src={QUEST_IMG[kind]} alt="" />
+            {QUEST_LABEL[kind]}
+          </button>
+        ))}
+      </div>
+    </div>
+  </>);
+
+  if (intent) {
+    const parent = item.parentId ? items[item.parentId]?.text.trim() : '';
+    return <InspectorDialog label="タスクの詳細" heading={parent || 'To do'} onClose={onClose}>
+      <div className="intent-main">
+        <div className="intent-heading">
+          <button type="button" className="intent-complete" aria-pressed={item.done} disabled={intent.blocked || item.locked}
+            aria-label={item.locked ? 'ロック中' : intent.blocked ? '子タスクがロック中' : item.done ? '未完了に戻す' : '完了にする'}
+            onClick={intent.complete}>
+            {intent.blocked || item.locked ? <LockKeyhole size={19} /> : <span>{item.done && <Check size={17} />}</span>}
+          </button>
+          {title}
+        </div>
+        {note}
+      </div>
+      <div className="intent-plan">
+        <button type="button" aria-pressed={isToday} onClick={() => onToggleToday(item.id)}>
+          {isToday ? <Check /> : <CalendarDays />}今日
+        </button>
+        <button type="button" aria-expanded={showDate} onClick={() => setShowDate(!showDate)}>
+          <CalendarClock />{item.dueDate ? item.dueDate.replaceAll('-', '/') + (item.dueTime ? ' ' + item.dueTime : '') : '期限'}
         </button>
       </div>
+      {showDate && <div className="intent-date">{deadline}
+        {item.dueDate && <button type="button" onClick={() => { onSetDeadline(item.id, undefined, undefined); setShowDate(false); }}>期限を外す</button>}
+      </div>}
+      <div className="intent-tools">
+        <button type="button" aria-expanded={showGoal} onClick={() => setShowGoal(!showGoal)}>
+          <Flag />ゴール<span>{item.completionCriteria ? '' : '任意'}</span><ChevronRight />
+        </button>
+        {showGoal && <div className="intent-goal">
+          <p>どうなったら終わりか、Botに何を返してほしいかを残せます。</p>
+          {goal}
+        </div>}
+        <button type="button" aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}>
+          <Paperclip />参考資料<span>{attachments.length > 0 ? attachments.length + '件' : 'リンク・ファイル'}</span><ChevronRight />
+        </button>
+        {showFiles && materials}
+        <details>
+          <summary><SlidersHorizontal />その他<span>{item.locked ? 'ロック中' : ''}</span><ChevronRight /></summary>
+          <div className="intent-more">
+            {lock}
+            {preferences}
+            {attribution}
+            <TaskWorkSection taskId={item.id} />
+            <details className="intent-external"><summary>ほかのAIに渡す</summary><TaskHandoff item={item} items={items} /></details>
+            {!item.locked && deleting !== items && <button type="button" className="intent-delete" onClick={() => setDeleting(items)}>
+              <Trash2 />タスクを削除
+            </button>}
+            {deleting === items && !item.locked && <div className="intent-delete-confirm">
+              <p>このタスクと子タスクを削除しますか？</p>
+              <button type="button" onClick={() => setDeleting(null)}>キャンセル</button>
+              <button type="button" className="intent-delete" onClick={() => onRemove(item.id)}>削除する</button>
+            </div>}
+          </div>
+        </details>
+      </div>
+      {intent.delegate && <div className="intent-foot">
+        <button type="button" onClick={intent.delegate}><CircleDot />Botに依頼</button>
+      </div>}
+    </InspectorDialog>;
+  }
 
+  return (
+    <InspectorDialog label="タスクの詳細" onClose={onClose}>
+      <div className="inspector-identity">{title}{attribution}</div>
+      {lock}
       <section className="inspector-section">
         <h3 className="inspector-label">メモ</h3>
-        <textarea
-          ref={noteRef}
-          rows={2}
-          className="inspector-note"
-          value={item.note ?? ''}
-          placeholder="補足や、渡したい文脈"
-          spellCheck={false}
-          onChange={(e) => onNoteChange(item.id, e.target.value)}
-          aria-label="メモ"
-        />
+        {note}
       </section>
-
       <section className="inspector-section">
         <h3 className="inspector-label">完了条件</h3>
-        <textarea
-          ref={criteriaRef}
-          rows={2}
-          className="inspector-note"
-          value={item.completionCriteria ?? ''}
-          placeholder="何ができたら完了か"
-          onChange={(e) => onCompletionCriteriaChange(item.id, e.target.value)}
-          aria-label="完了条件"
-        />
+        {goal}
       </section>
-
       <TaskWorkSection taskId={item.id} />
-
-      <section className="inspector-section inspector-context">
-        <div className="inspector-context-head">
-          <h3 className="inspector-label">コンテキスト</h3>
-          {attachments.length > 0 ? <span className="inspector-count">{attachments.length}</span> : null}
-        </div>
-
-        {attachments.length > 0 ? (
-          <ul className="context-list">
-            {attachments.map((att) => (
-              <li key={att.id} className={`context-item context-item--${att.kind}`}>
-                <span className="context-icon" aria-hidden>
-                  {att.kind === 'link' ? <Link2 size={14} /> : att.kind === 'file' ? <Paperclip size={14} /> : <FileText size={14} />}
-                </span>
-                <div className="context-body">
-                  {att.kind === 'text' && att.text ? (
-                    <ContextDocument document={{ id: att.id, title: attachmentLabel(att), text: att.text, revision: att.revision }} />
-                  ) : att.kind === 'link' ? (
-                    <a className="context-title" href={att.url} target="_blank" rel="noopener noreferrer">
-                      {attachmentLabel(att)}
-                    </a>
-                  ) : att.kind === 'file' && isCloudConfigured ? (
-                    <TaskFileLink taskId={item.id} attachmentId={att.id} title={attachmentLabel(att)} />
-                  ) : (
-                    <span className="context-title">{attachmentLabel(att)}</span>
-                  )}
-                  {att.kind === 'link' && att.title ? <span className="context-sub">{att.url}</span> : null}
-                </div>
-                {att.by === 'ai' ? (
-                  <span className="context-by" title="AI が添えた">
-                    AI
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  className="icon-btn context-remove"
-                  onClick={() => onRemoveAttachment(item.id, att.id)}
-                  aria-label="外す"
-                  title="外す"
-                >
-                  <X size={14} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-
-        <textarea
-          ref={contextRef}
-          rows={1}
-          className="inspector-note context-input"
-          value={contextDraft}
-          placeholder="リンクか文章を貼って Enter"
-          spellCheck={false}
-          onChange={(e) => setContextDraft(e.target.value)}
-          onPaste={(e) => {
-            // 空の欄に URL だけを貼ったら、その場で添える
-            const pasted = e.clipboardData.getData('text');
-            if (!contextDraft.trim() && isUrl(pasted)) {
-              e.preventDefault();
-              addContext(pasted);
-            }
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              addContext(contextDraft);
-            }
-          }}
-          aria-label="コンテキストを添える"
-        />
-        {contextError ? <p className="context-error" role="alert">{contextError}</p> : null}
-        {isCloudConfigured ? (
-          <TaskFileInput
-            key={item.id}
-            taskId={item.id}
-            disabled={attachments.length >= MAX_ATTACHMENTS}
-            attachmentIds={attachments.map(attachment => attachment.id)}
-            onUploaded={(input) => onAddAttachment(item.id, input)}
-          />
-        ) : null}
-      </section>
-
+      {materials}
       <section className="inspector-section inspector-props">
-        <div className="inspector-prop">
-          <span className="inspector-label">期限</span>
-          <div className="inspector-deadline">
-            <input
-              type="date"
-              className="inspector-input"
-              value={item.dueDate ?? ''}
-              onChange={(e) => onSetDeadline(item.id, e.target.value || undefined, item.dueTime)}
-              onClick={(e) => showDatePicker(e.currentTarget)}
-              aria-label="期限の日付"
-            />
-            {item.dueDate ? (
-              <input
-                type="time"
-                className="inspector-input"
-                value={item.dueTime ?? ''}
-                onChange={(e) => onSetDeadline(item.id, item.dueDate, e.target.value || undefined)}
-                aria-label="期限の時刻（任意）"
-              />
-            ) : null}
-          </div>
-        </div>
+        <div className="inspector-prop"><span className="inspector-label">期限</span>{deadline}</div>
         <div className="inspector-prop">
           <span className="inspector-label">today</span>
           <button
@@ -497,59 +584,9 @@ export function TaskInspector(props: TaskInspectorProps) {
             today{carryDays > 0 ? <span className="today-carry">+{carryDays}</span> : null}
           </button>
         </div>
-
-        <div className="inspector-prop">
-          <label className="inspector-label" htmlFor={`estimate-${item.id}`}>
-            想定時間
-          </label>
-          <input
-            ref={estimateRef}
-            id={`estimate-${item.id}`}
-            className="inspector-input"
-            value={estimateDraft ?? estimateInputValue(item.estimate)}
-            placeholder="例: 45m"
-            onChange={(e) => setEstimateDraft(e.target.value)}
-            onBlur={commitEstimate}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commitEstimate();
-              }
-            }}
-          />
-        </div>
-
-        <div className="inspector-prop">
-          <span className="inspector-label">種別</span>
-          <div className="inspector-kinds" role="radiogroup" aria-label="クエスト種別">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={!item.kind}
-              className={`inspector-kind${!item.kind ? ' is-on' : ''}`}
-              onClick={() => onSetKind(item.id, undefined)}
-            >
-              なし
-            </button>
-            {QUEST_KINDS.map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                role="radio"
-                aria-checked={item.kind === kind}
-                className={`inspector-kind${item.kind === kind ? ' is-on' : ''}`}
-                onClick={() => onSetKind(item.id, kind)}
-              >
-                <img src={QUEST_IMG[kind]} alt="" />
-                {QUEST_LABEL[kind]}
-              </button>
-            ))}
-          </div>
-        </div>
+        {preferences}
       </section>
-
       <TaskHandoff item={item} items={items} />
-
       <div className="inspector-foot">
         <button type="button" className="ghost-btn is-danger-on-hover inspector-remove" onClick={() => onRemove(item.id)}>
           <Trash2 size={14} aria-hidden />

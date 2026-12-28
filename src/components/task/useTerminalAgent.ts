@@ -41,8 +41,15 @@ const presentation = {
   cancelled: { state: 'idle', label: undefined },
 } as const;
 
-export function runStatus(run: Run) {
-  if (run.state === 'queued' && run.delivery === 'failed') return { state: 'queued', label: '通知失敗' } as const;
+export function runStatus(run: Run, dotAuto?: boolean) {
+  if (run.state === 'queued' && dotAuto !== undefined) {
+    if (!run.requestId) return { state: 'failed', label: '再依頼が必要' } as const;
+    if (!dotAuto) return { state: 'waiting', label: '実行文をDotに送る' } as const;
+    if (!run.delivery) return { state: 'waiting', label: 'Dotに通知する' } as const;
+    if (run.delivery === 'failed') return { state: 'failed', label: '通知失敗' } as const;
+    if (run.delivery === 'pending') return { state: 'queued', label: '通知中' } as const;
+    return { state: 'sent', label: '通知済み・受取待ち' } as const;
+  }
   return presentation[run.state];
 }
 

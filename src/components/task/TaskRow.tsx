@@ -1,4 +1,5 @@
-import { Minus, PanelRight, Paperclip, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Minus, PanelRight, Paperclip, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { fitTextarea, useAutoGrow } from '../../lib/useAutoGrow';
 import { LABEL_COLORS, isTodayItem, todayCarryDays, type Item, type LabelColor } from '../../lib/taskModel';
 import { liveAttachments } from '../../lib/attachments';
@@ -138,6 +139,7 @@ export function TaskRow(props: TaskRowProps) {
   const titleRef = useAutoGrow(item.text);
   const noteRef = useAutoGrow(item.note ?? '');
   const isSection = item.type === 'section';
+  const [labelActions, setLabelActions] = useState(false);
   const isToday = isTodayItem(item, todayDate, props.timeZone);
   const carryDays = todayCarryDays(item, todayDate);
   const isOverdue = !item.done && !!item.dueDate && (item.dueDate < todayDate || (item.dueDate === todayDate && !!item.dueTime && item.dueTime < todayTime));
@@ -240,6 +242,15 @@ export function TaskRow(props: TaskRowProps) {
           ) : null}
         </div>
 
+        {isSection && <button type="button" hidden className="label-actions-toggle"
+          aria-label={`${item.text.trim() || 'ラベル'}の操作`}
+          aria-expanded={labelActions || colorOpen}
+          onClick={() => {
+            if (colorOpen) onColorOpenChange(item.id, false);
+            setLabelActions(!labelActions && !colorOpen);
+          }}>
+          <ChevronDown size={18} />
+        </button>}
         <div className={`row-meta${isSection ? ' row-meta--section' : ''}`}>
           {isSection ? <LabelGrokBotMark labelId={item.id} labelName={item.text} onFocus={() => onFocusRow(item.id)} /> : null}
           {isSection ? (
