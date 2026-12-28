@@ -51,6 +51,7 @@ try {
     await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: html }));
     await page.goto('https://parity.test/' + (desktop ? '?desktop' : ''));
     await page.locator('.splash-root').waitFor({ state: 'detached' });
+    if (!desktop) await page.getByRole('button', { name: '編集画面に戻る' }).click();
     assert.equal(await page.locator('.row-tree-guide').count(), 0, 'flat first-level tasks have no outer hierarchy line');
     const index = page.getByRole('navigation', { name: 'ラベルの目次', exact: true });
     const scroller = desktop ? page.locator('.desktop-tasks') : page.locator('html');

@@ -374,7 +374,7 @@ export const taskStore = {
    */
   insertAfter(
     anchorId: string | null,
-    options?: { type?: 'task' | 'section'; asChild?: boolean; assignedDate?: string }
+    options?: { type?: 'task' | 'section'; asChild?: boolean; assignedDate?: string; text?: string; note?: string }
   ): string {
     const type = options?.type ?? 'task';
     const items = state.items;
@@ -406,6 +406,8 @@ export const taskStore = {
 
     const balanced = withRebalanced(items, parentId);
     const item = blankItem(parentId, orderForPosition(balanced.items, parentId, index), type);
+    if (options?.text) item.text = options.text;
+    if (options?.note) item.note = options.note;
     if (type === 'task' && options?.assignedDate) item.assignedDate = options.assignedDate;
 
     commit(withPatches([...balanced.patches, item]));

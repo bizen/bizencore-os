@@ -14,6 +14,7 @@ const { outputFiles } = await build({
     const item = { id: 'update-fixture', text: 'Sample task', type: 'task', parentId: null,
       order: 0, done: false, createdAt: 1, updatedAt: 1 };
     taskStore.mergeRemote([{ itemId: item.id, updatedAt: 1, payload: JSON.stringify(item) }]);
+    localStorage.setItem('bizencore.taskLayout', 'editor');
     createRoot(document.getElementById('root')).render(<MemoryRouter><App /></MemoryRouter>);
   ` }, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', loader: { '.png': 'dataurl' },
   define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}', 'import.meta.env.VITE_APP_BUILD_ID': 'window.__fixtureBuild' },

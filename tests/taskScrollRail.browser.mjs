@@ -10,6 +10,7 @@ const { outputFiles } = await build({
     import App from './src/App';
     import { applyTheme } from './src/lib/theme';
     applyTheme('black');
+    localStorage.setItem('bizencore.taskLayout', 'editor');
     createRoot(document.getElementById('root')).render(<MemoryRouter><App /></MemoryRouter>);
   ` },
   bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic',

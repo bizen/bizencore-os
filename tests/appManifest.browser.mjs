@@ -89,7 +89,9 @@ try {
     assert.ok(icon.blue > icon.size ** 2 * 0.2, `${icon.path}: Cirno's blue hair and ribbon remain visible`);
   }
   for (const [name, color] of [['フロストホワイト', '#f6f8fa'], ['ディープネイビー', '#121620'], ['ミッドナイトブラック', '#0a0b0c']]) {
-    await page.locator('.app-settings-btn').click();
+    await page.locator('summary[aria-label="リストのメニュー"]').click();
+    await page.getByRole('button', { name: '設定', exact: true }).click();
+    await page.getByRole('button', { name: '外観', exact: true }).click();
     assert.deepEqual(await page.getByRole('radio').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))),
       ['ミッドナイトブラック', 'ディープネイビー', 'フロストホワイト']);
     await page.getByRole('radio', { name, exact: true }).click();
@@ -107,6 +109,7 @@ try {
   await page.reload();
   await page.locator('.splash-root').waitFor({ state: 'detached' });
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#0a0b0c');
+  await page.getByRole('button', { name: '編集画面に戻る' }).click();
   for (const width of [390, 320, 844, 1280]) {
     await page.setViewportSize({ width, height: width === 844 ? 390 : 844 });
     await page.evaluate(() => scrollTo(0, 0));

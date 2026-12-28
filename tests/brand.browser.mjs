@@ -8,6 +8,7 @@ const { outputFiles } = await build({
     import { createRoot } from 'react-dom/client';
     import { MemoryRouter } from 'react-router-dom';
     import App from './src/App';
+    localStorage.setItem('bizencore.taskLayout', 'editor');
     createRoot(document.getElementById('root')).render(<MemoryRouter><App /></MemoryRouter>);
   ` }, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', loader: { '.png': 'dataurl' },
   define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' },

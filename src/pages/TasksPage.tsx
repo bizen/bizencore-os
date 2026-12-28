@@ -1,8 +1,9 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { DesktopInspectorContext } from '../lib/desktopInspector';
-import { ChevronRight, Search, X } from 'lucide-react';
+import { ChevronRight, ListChecks, Search, X } from 'lucide-react';
 import { KeyboardHelp } from '../components/KeyboardHelp';
 import { notificationDesktop } from '../lib/notificationClient';
+import { TodoList, type TaskLayout } from '../components/task/TodoList';
 import { TaskInspector } from '../components/task/TaskInspector';
 import { firstTaskDepths, treeContinuations } from '../lib/taskTreeGuides';
 import { TaskRow } from '../components/task/TaskRow';
@@ -196,17 +197,21 @@ function matchesQuery(item: Item, needle: string): boolean {
     (item.note ?? '').toLowerCase().includes(needle);
 }
 
-export function TasksPage() {
-  return <FocusedLabelsProvider><TaskContextDropProvider><LabelGrokBotProvider><TasksPageContent /></LabelGrokBotProvider></TaskContextDropProvider></FocusedLabelsProvider>;
+export function TasksPage({ layout }: { layout?: TaskLayout }) {
+  return <FocusedLabelsProvider><TaskContextDropProvider><LabelGrokBotProvider><TasksPageContent layout={layout} /></LabelGrokBotProvider></TaskContextDropProvider></FocusedLabelsProvider>;
 }
 
-function TasksPageContent() {
+function TasksPageContent({ layout }: { layout?: TaskLayout }) {
+  const listMode = layout?.listMode ?? false;
   const pageRef = useRef<HTMLElement>(null);
   const { items } = useTaskState();
   const timeZone = useUserTimeZone();
   const { todayDate, todayTime } = useTodayClock(timeZone);
 
-  const [selectedView, setView] = useState<ViewMode>(loadView);
+  const [editorView, setEditorView] = useState<ViewMode>(loadView);
+  const [listView, setListView] = useState<ViewMode>('all');
+  const selectedView = listMode ? listView : editorView;
+  const setView = listMode ? setListView : setEditorView;
   const { ids: focusedLabelIds, change: changeLabelFocus, error: focusSaveError } = useFocusedLabels();
   const selectedLabelId = selectedView.startsWith('label:') ? selectedView.slice(6) : null;
   const selectedLabel = selectedLabelId ? items[selectedLabelId] : undefined;
@@ -264,7 +269,7 @@ function TasksPageContent() {
       window.history.replaceState(null, '', `${window.location.pathname}${params.size ? '?' + params : ''}${window.location.hash}`);
     });
     return () => { cancelled = true; };
-  }, [items, openInspector, notificationTaskId]);
+  }, [items, openInspector, notificationTaskId, setView]);
   useEffect(() => notificationDesktop()?.onOpenTask?.(setNotificationTaskId), []);
   useEffect(() => {
     const open = (event: Event) => {
@@ -337,9 +342,9 @@ function TasksPageContent() {
   );
 
   const indexLabels = useMemo(() => {
-    if (view !== 'all') return [];
+    if (listMode || view !== 'all') return [];
     return activeRows.filter(row => row.depth === 0 && row.item.type === 'section');
-  }, [activeRows, view]);
+  }, [activeRows, view, listMode]);
   const [currentLabelId, setCurrentLabelId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -398,11 +403,11 @@ function TasksPageContent() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(VIEW_KEY, selectedView);
+      localStorage.setItem(VIEW_KEY, editorView);
     } catch {
       // 保存できなくても表示には困らない
     }
-  }, [selectedView]);
+  }, [editorView]);
 
   useEffect(() => {
     const nav = viewSwitchRef.current;
@@ -425,8 +430,8 @@ function TasksPageContent() {
   const navigationIds = useMemo(() => rows.map(row => row.item.id), [rows]);
   const searchResults = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return needle ? rows.filter((row) => matchesQuery(row.item, needle)) : [];
-  }, [query, rows]);
+    return needle ? rows.filter((row) => (!listMode || row.item.type === 'task') && matchesQuery(row.item, needle)) : [];
+  }, [query, rows, listMode]);
 
   const closeSearch = () => {
     setSearchOpen(false);
@@ -439,7 +444,8 @@ function TasksPageContent() {
     if (doneRows.some((doneRow) => doneRow.item.id === row.item.id)) setCompletedOpen(true);
     setSearchOpen(false);
     setQuery('');
-    pendingFocus.current = { id: row.item.id, target: 'title', caret: 'end', misses: 0 };
+    if (listMode && row.item.type === 'task') openInspector({ id: row.item.id, focus: 'title' });
+    else pendingFocus.current = { id: row.item.id, target: 'title', caret: 'end', misses: 0 };
   };
 
   const todayNumbers = useMemo(() => {
@@ -531,10 +537,10 @@ function TasksPageContent() {
       seeded.current = false;
       return;
     }
-    if (seeded.current) return; // StrictMode の二重実行で空行が増えないように
+    if (listMode || seeded.current) return; // StrictMode の二重実行で空行が増えないように
     seeded.current = true;
     requestFocus(taskStore.insertAfter(null));
-  }, [allRows.length, requestFocus]);
+  }, [allRows.length, listMode, requestFocus]);
 
   const rowIndexOf = useCallback(
     (id: string) => rows.findIndex((row) => row.item.id === id),
@@ -560,9 +566,9 @@ function TasksPageContent() {
       if (noteOpenId === id) setNoteOpenId(null);
       if (deadlineOpenId === id) setDeadlineOpenId(null);
       if (colorOpenId === id) setColorOpenId(null);
-      requestFocus(fallback);
+      if (!listMode) requestFocus(fallback);
     },
-    [rowIndexOf, rows, noteOpenId, deadlineOpenId, colorOpenId, requestFocus]
+    [rowIndexOf, rows, noteOpenId, deadlineOpenId, colorOpenId, requestFocus, listMode]
   );
 
   /** 開く前にフォーカスがあった場所。閉じたらそこへ返す */
@@ -637,14 +643,14 @@ function TasksPageContent() {
       setColorOpenId(null);
       requestFocus(taskStore.insertAfter(anchorId, { type: 'section' }));
     },
-    [requestFocus, view]
+    [requestFocus, setView, view]
   );
 
   const setViewMode = useCallback((next: ViewMode) => {
     setView(next);
     setDeadlineOpenId(null);
     setColorOpenId(null);
-  }, []);
+  }, [setView]);
 
   const toggleLabelFocus = useCallback((id: string) => {
     if (focusedLabelIds.includes(id)) {
@@ -728,7 +734,15 @@ function TasksPageContent() {
         if (event.key === 'Escape' && !event.isComposing) {
           event.preventDefault();
           setInspector(null);
-          if (!inspector.returnFocus?.()) requestFocus(inspector.id);
+          if (!inspector.returnFocus?.() && !listMode) requestFocus(inspector.id);
+        }
+        return;
+      }
+
+      if (listMode) {
+        if (mod && event.code === 'KeyF' && !document.querySelector('dialog[open]')) {
+          event.preventDefault();
+          setSearchOpen(true);
         }
         return;
       }
@@ -829,6 +843,7 @@ function TasksPageContent() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    listMode,
     deadlineOpenId,
     colorOpenId,
     helpOpen,
@@ -1064,12 +1079,26 @@ function TasksPageContent() {
   const closeInspector = () => {
     const id = inspector?.id;
     setInspector(null);
-    if (id && !inspector?.returnFocus?.()) requestFocus(id);
+    if (id && !inspector?.returnFocus?.() && !listMode) requestFocus(id);
   };
 
   return (
     <section ref={pageRef} className={`page${view === 'board' ? ' page--board' : ''}${indexLabels.length > 0 ? ' page--indexed' : ''}`}>
+      {layout?.listMode ? (
+        <TodoList layout={layout} items={items} rows={activeRows} todayDate={todayDate}
+          today={view === 'today'} remaining={stats.remaining} blocked={completionBlocked}
+          hiddenCounts={hiddenCounts} onCollapse={toggleCollapse}
+          onChangeDay={today => setViewMode(today ? 'today' : 'all')}
+          onSearch={() => setSearchOpen(true)} onToggle={toggleDone}
+          onInspect={(id, origin) => openInspector({ id, focus: 'title', returnFocus: () => {
+            if (!origin.isConnected) return false;
+            origin.focus({ preventScroll: true });
+            return true;
+          } })} />
+      ) : <>
       <div className="tasks-toolbar">
+        {layout ? <button type="button" className="ghost-btn todo-switch" onClick={layout.switchLayout}
+          aria-label="To do リストを開く" title="To do リストを開く"><ListChecks size={18} aria-hidden />To do</button> : null}
         <div ref={viewSwitchRef} className="view-switch" role="tablist" aria-label="表示">
           <button
             type="button"
@@ -1304,6 +1333,7 @@ function TasksPageContent() {
         </div>
       </div>
       </PartnerWorkspace>
+      </>}
 
       {helpOpen ? <KeyboardHelp onClose={() => setHelpOpen(false)} /> : null}
 

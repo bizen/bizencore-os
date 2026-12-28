@@ -87,6 +87,14 @@ function actorLabel(actor: Item['createdBy'], client?: string): string {
   return '不明';
 }
 
+export function TaskHandoff({ item, items }: Pick<TaskInspectorProps, 'item' | 'items'>) {
+  if (!isCloudConfigured) return <TaskAiHandoff key={item.id} item={item} items={items} canUseMcp={false} />;
+  return <>
+    <SignedIn><TaskAiHandoff key={item.id} item={item} items={items} canUseMcp /></SignedIn>
+    <SignedOut><TaskAiHandoff key={item.id} item={item} items={items} canUseMcp={false} /></SignedOut>
+  </>;
+}
+
 function TaskAiHandoff({ item, items, canUseMcp }: { item: Item; items: ItemMap; canUseMcp: boolean }) {
   const desktop = useDesktopHandoff();
   const [paneId, setPaneId] = useState('new');
@@ -540,12 +548,7 @@ export function TaskInspector(props: TaskInspectorProps) {
         </div>
       </section>
 
-      {isCloudConfigured ? (
-        <>
-          <SignedIn><TaskAiHandoff key={item.id} item={item} items={items} canUseMcp /></SignedIn>
-          <SignedOut><TaskAiHandoff key={item.id} item={item} items={items} canUseMcp={false} /></SignedOut>
-        </>
-      ) : <TaskAiHandoff key={item.id} item={item} items={items} canUseMcp={false} />}
+      <TaskHandoff item={item} items={items} />
 
       <div className="inspector-foot">
         <button type="button" className="ghost-btn is-danger-on-hover inspector-remove" onClick={() => onRemove(item.id)}>

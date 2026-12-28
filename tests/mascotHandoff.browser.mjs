@@ -37,6 +37,7 @@ const { outputFiles } = await build({
         },
       } : null}><App desktop={params.has('desktop')} /></DesktopHandoffContext.Provider>;
     }
+    localStorage.setItem('bizencore.taskLayout', 'editor');
     createRoot(document.getElementById('root')).render(<MemoryRouter><Fixture /></MemoryRouter>);
   ` },
   bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', loader: { '.png': 'dataurl' },

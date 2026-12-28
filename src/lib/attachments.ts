@@ -106,6 +106,11 @@ export function liveAttachments(list: Attachment[] | undefined): Attachment[] {
   return (list ?? []).filter((att) => att.deletedAt === undefined);
 }
 
+export function taskProgressDocument(list: Attachment[] | undefined) {
+  return liveAttachments(list).find(att => att.kind === 'text' && att.by === 'ai' &&
+    (att.title === '作業状況' || att.title === '作業の途中経過'));
+}
+
 /** 一覧に出す名前。リンクはタイトルかホストとパス、文章はタイトルか1行目 */
 export function attachmentLabel(att: Attachment): string {
   if (att.title) return att.title;

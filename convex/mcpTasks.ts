@@ -17,6 +17,7 @@ import {
     coerceAttachments,
     contextStorageError,
     liveAttachments,
+    taskProgressDocument,
     updateDocument,
     type Attachment,
 } from "../src/lib/attachments";
@@ -564,8 +565,7 @@ export const recordProgress = internalMutation({
             else newSubtasks.push({ text, note: subtask.note?.trim() || undefined });
         }
         if (progressNote && progressNote.trim().length > 4000) throw new ConvexError("progress_note is too long");
-        const progressDocument = liveAttachments(target.attachments).find((att) =>
-            att.kind === "text" && att.by === "ai" && (att.title === "作業状況" || att.title === "作業の途中経過"));
+        const progressDocument = taskProgressDocument(target.attachments);
         const duplicateNote = progressNote?.trim() && progressDocument?.text === progressNote.trim();
         if (progressNote?.trim() && !duplicateNote && !progressDocument && liveAttachments(target.attachments).length >= MAX_ATTACHMENTS) {
             throw new ConvexError(`a task holds at most ${MAX_ATTACHMENTS} attachments`);

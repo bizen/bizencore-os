@@ -49,11 +49,24 @@ function usePageSwitchShortcut(onSwitch?: () => void) {
 export default function App({ desktop = false }: { desktop?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const taskScroll = !desktop && location.pathname === '/';
+  const [listMode, setListMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('bizencore.taskLayout');
+      return saved ? saved === 'list' : !desktop;
+    } catch { return !desktop; }
+  });
+  const switchLayout = () => {
+    setListMode(!listMode);
+    try { localStorage.setItem('bizencore.taskLayout', listMode ? 'editor' : 'list'); }
+    catch { /* The choice still works in this window. */ }
+    window.scrollTo(0, 0);
+  };
+  const showingList = listMode && location.pathname === '/';
+  const taskScroll = !desktop && location.pathname === '/' && !listMode;
   const confirmingTaskAction = location.pathname.startsWith('/task-actions/') || location.pathname === grokBotOAuthPath;
   const desktopHeader = useContext(DesktopHeaderContext);
   const headerHost = desktopHeader?.host;
-  const [splashState, setSplashState] = useState<'visible' | 'fading' | 'gone'>('visible');
+  const [splashState, setSplashState] = useState<'visible' | 'fading' | 'gone'>(showingList ? 'gone' : 'visible');
   const [settingsOpen, setSettingsOpen] = useState(() => Boolean(initialPartnerInvite()));
   const [theme, setTheme] = useState<Theme>(readTheme);
   usePageSwitchShortcut(desktop ? desktopHeader?.showTasks : undefined);
@@ -80,7 +93,7 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
   };
 
   useEffect(() => {
-    const fadeTimer = setTimeout(() => setSplashState('fading'), SPLASH_VISIBLE_MS);
+    const fadeTimer = setTimeout(() => setSplashState(state => state === 'visible' ? 'fading' : state), SPLASH_VISIBLE_MS);
     const goneTimer = setTimeout(
       () => setSplashState('gone'),
       SPLASH_VISIBLE_MS + SPLASH_FADE_MS
@@ -129,17 +142,17 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
 
   return (
     <>
-      {splashState !== 'gone' && <SplashScreen fadingOut={splashState === 'fading'} desktop={desktop} />}
+      {!showingList && splashState !== 'gone' && <SplashScreen fadingOut={splashState === 'fading'} desktop={desktop} />}
 
       <AccountDeletionBoundary>
       {confirmingTaskAction ? null : <><SyncBridge /><TaskNotificationBridge /></>}
 
-      <div className={`app-shell${taskScroll ? ' app-shell--task-scroll' : ''}`}>
-        {desktop && headerHost ? createPortal(header, headerHost) : header}
+      <div className={`app-shell${taskScroll ? ' app-shell--task-scroll' : ''}${showingList ? ' app-shell--todo' : ''}`}>
+        {desktop && headerHost ? createPortal(header, headerHost) : showingList && !desktop ? null : header}
 
         <main className="app-main" id="task-scroll-content">
           <Routes>
-            <Route path="/" element={<TasksPage />} />
+            <Route path="/" element={<TasksPage layout={{ listMode, switchLayout, desktop, openSettings: () => setSettingsOpen(true) }} />} />
             <Route path="/count" element={<CountPage />} />
             <Route path="/inbox" element={<TaskWorkInbox />} />
             <Route path="/task-actions/:requestId" element={<TaskActionPage />} />
@@ -151,7 +164,7 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
         </main>
         {taskScroll ? <TaskScrollRail controls="task-scroll-content" /> : null}
 
-        {!confirmingTaskAction ? <Mascot key={location.pathname === '/' ? 'tasks' : 'count'} handoff={location.pathname === '/'} /> : null}
+        {!confirmingTaskAction && !showingList ? <Mascot key={location.pathname === '/' ? 'tasks' : 'count'} handoff={location.pathname === '/'} /> : null}
         {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} theme={theme} onThemeChange={changeTheme} /> : null}
       </div>
       </AccountDeletionBoundary>
