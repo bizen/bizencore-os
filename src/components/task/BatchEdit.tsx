@@ -2,6 +2,7 @@ import { CalendarDays, CalendarMinus, Check, CircleCheck, Trash2, Undo2 } from '
 import { useEffect, useRef, useState } from 'react';
 import { batchTargets, taskStore, type BatchAction } from '../../lib/taskStore';
 import type { ItemMap, Row } from '../../lib/taskModel';
+import { DeletionStack, type DeletionNotice } from './DeletionStack';
 
 type Confirmation = { action: 'delete' | 'complete'; targets: string[]; snapshot: ItemMap; extra: number; botWork: boolean };
 type Receipt = { text: string; rev: number };
@@ -10,6 +11,7 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string, ha
   const [selection, setSelection] = useState<Set<string> | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [deletions, setDeletions] = useState<DeletionNotice[]>([]);
   const [error, setError] = useState('');
   const confirm = useRef<HTMLDialogElement>(null);
   const exit = useRef<HTMLButtonElement>(null);
@@ -56,18 +58,27 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string, ha
       setError('変更できませんでした。対象のタスクを確認してください。');
       return false;
     }
-    const text = { delete: '削除しました', complete: '完了しました', today: '今日に追加しました', unschedule: '今日から外しました' };
-    setReceipt({ text: count + (action === 'complete' ? '件' : '件を') + text[action], rev: taskStore.getState().rev });
+    const rev = taskStore.getState().rev;
+    if (action === 'delete') {
+      setReceipt(null);
+      const title = items[targets[0]].text.trim() || '無題';
+      const notice = { rev, title, count, created: Date.now() };
+      setDeletions(previous => [notice, ...previous]);
+    } else {
+      const text = { complete: '完了しました', today: '今日に追加しました', unschedule: '今日から外しました' };
+      setReceipt({ text: count + (action === 'complete' ? '件' : '件を') + text[action], rev });
+    }
     finish();
     return true;
   }
 
-  function request(action: BatchAction, ids = selected) {
+  function request(action: BatchAction, ids = selected, confirmed = false) {
     const targets = batchTargets(items, ids, action);
     if (!targets || items !== taskStore.getState().items) {
       setError('一覧が更新されました。対象を確認してもう一度操作してください。');
       return false;
     }
+    if (confirmed) return apply(action, targets);
     const extra = targets.length - ids.length;
     const botWork = action === 'delete' && targets.some(hasBotWork);
     if ((action === 'delete' && (active || extra || botWork)) || (action === 'complete' && extra)) {
@@ -80,8 +91,9 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string, ha
   return {
     active,
     selection,
-    start() { setSelection(new Set()); setReceipt(null); setError(''); },
+    start() { setSelection(new Set()); setDeletions([]); setReceipt(null); setError(''); },
     swipeDelete(id: string) { return request('delete', [id]); },
+    deleteConfirmed(id: string) { return request('delete', [id], true); },
     toggle(id: string) {
       setError('');
       setSelection(current => {
@@ -126,6 +138,7 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string, ha
         </div>
       </dialog>}
       {!active && error && <div className="batch-receipt" role="alert">{error}</div>}
+      {!active && !error && deletions.length > 0 && <DeletionStack cards={deletions} setCards={setDeletions} />}
       {!active && !error && receipt && receipt.rev === taskStore.getState().rev && <div className="batch-receipt" role="status">
         <Check size={18} />{receipt.text}
         <button type="button" onClick={() => {

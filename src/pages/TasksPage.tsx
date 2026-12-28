@@ -5,7 +5,7 @@ import { KeyboardHelp } from '../components/KeyboardHelp';
 import { notificationDesktop } from '../lib/notificationClient';
 import { TaskScrollRail } from '../components/TaskScrollRail';
 import { Mascot } from '../components/Mascot';
-import { TodoList } from '../components/task/TodoList';
+import { TodoList, type ListActions } from '../components/task/TodoList';
 import { TaskInspector } from '../components/task/TaskInspector';
 import { firstTaskDepths, treeContinuations } from '../lib/taskTreeGuides';
 import { TaskRow } from '../components/task/TaskRow';
@@ -205,7 +205,7 @@ export function TasksPage(props: TasksPageProps) {
 }
 
 function TasksPageContent({ openSettings }: TasksPageProps) {
-  const openAgentRef = useRef<(id: string) => void>(null);
+  const listRef = useRef<ListActions>(null);
   const [editing, setEditing] = useState(false);
   const listMode = !!openSettings && !editing;
   const pageRef = useRef<HTMLElement>(null);
@@ -1086,7 +1086,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
   return (
     <section ref={pageRef} className={`page${view === 'board' ? ' page--board' : ''}${indexLabels.length > 0 ? ' page--indexed' : ''}`}>
       {openSettings && (
-        <TodoList openAgentRef={openAgentRef} openSettings={openSettings} items={items} rows={activeRows} todayDate={todayDate}
+        <TodoList listRef={listRef} openSettings={openSettings} items={items} rows={activeRows} todayDate={todayDate}
           view={view} labels={allRows.filter(row => row.item.type === 'section').map(row => row.item)}
           editing={editing} onEdit={() => {
             if (view === 'board') setViewMode('all');
@@ -1439,7 +1439,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
           intent={listMode ? {
             complete: () => { toggleDone(inspected.id); closeInspector(); },
             delegate: !inspected.done && activeRows.some(row => row.item.id === inspected.id)
-              ? () => { closeInspector(); openAgentRef.current?.(inspected.id); } : undefined,
+              ? () => { closeInspector(); listRef.current?.openAgent(inspected.id); } : undefined,
           } : undefined}
           item={inspected}
           items={items}
@@ -1456,7 +1456,8 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
           onSetKind={taskStore.setKind}
           onRemove={(id) => {
             setInspector(null);
-            removeRow(id);
+            if (listMode) listRef.current?.deleteConfirmed(id);
+            else removeRow(id);
           }}
           onAddAttachment={taskStore.addAttachment}
           onRemoveAttachment={taskStore.removeAttachment}

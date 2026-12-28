@@ -4505,6 +4505,112 @@ a.context-title:hover {
 .todo .batch-confirm button { border-radius: 16px; min-height: 48px; width: 100%; margin-top: 6px; background: rgba(var(--surface-rgb), .06); }
 .todo .batch-receipt { display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 16px; font-size: 14px; }
 .todo .batch-receipt button { display: flex; align-items: center; gap: 4px; min-height: 44px; margin-left: auto; font-weight: 600; }
+
+/* The newest deletion stays by the thumb. Older cards scroll within three slots. */
+.deletion-space {
+  --slot: 68px;
+  --inset: max(12px, env(safe-area-inset-bottom));
+  --stack-height: min(calc(var(--slot) * var(--cards)), 38dvh);
+  height: max(0px, calc(var(--stack-height) + var(--inset) - 72px));
+}
+.deletion-stack {
+  position: fixed;
+  inset: auto 0 var(--inset);
+  z-index: 6;
+  margin: auto;
+  width: min(424px, 100% - 24px);
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: var(--stack-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  overflow-anchor: none;
+  filter: drop-shadow(0 5px 14px rgb(0 0 0 / .2));
+}
+.deletion-slot {
+  flex: none;
+  height: var(--slot);
+  display: flex;
+  align-items: end;
+}
+.deletion-card {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 62px;
+  gap: 10px;
+  padding: 0 10px 0 13px;
+  background: color-mix(in srgb, var(--todo-surface) 94%, var(--todo-ink));
+  border: 1px solid rgba(var(--surface-rgb), .14);
+  border-radius: 23px;
+  transform-origin: center bottom;
+}
+.deletion-card:not([data-front]) {
+  transform: scale(.965);
+  color: color-mix(in srgb, var(--todo-ink) 78%, var(--todo-muted));
+  background: var(--todo-surface);
+}
+.deletion-detail { flex: 1; min-width: 0; }
+.deletion-detail > * { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.deletion-detail strong { font-size: 15px; line-height: 21px; font-weight: 560; }
+.deletion-detail span { color: var(--todo-muted); font-size: 12px; line-height: 17px; }
+.deletion-clock {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  color: var(--todo-muted);
+}
+.deletion-clock svg { grid-area: 1 / 1; }
+.deletion-clock svg:first-child {
+  width: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-dasharray: 1;
+  transform: rotate(-90deg);
+}
+.deletion-clock circle { stroke-linecap: round; }
+.deletion-card[data-front] .deletion-clock svg:first-child { stroke: var(--action-stroke); }
+.todo .deletion-card button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 46px;
+  padding: 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 16px;
+}
+.todo .deletion-card button:disabled { opacity: .45; }
+.todo .deletion-card button:active:not(:disabled) { background: rgba(var(--surface-rgb), .08); }
+@media (prefers-reduced-motion: no-preference) {
+  .deletion-slot { animation: undo-enter 320ms cubic-bezier(.2,.86,.26,1); }
+  .deletion-card { transition: transform 360ms cubic-bezier(.2,.9,.24,1.45), color 200ms, background-color 200ms; }
+  .deletion-slot[data-leaving] { animation: undo-leave 260ms cubic-bezier(.32,0,.15,1) both; }
+  .deletion-slot[data-leaving=restored] { animation-name: undo-restore; }
+  .deletion-clock svg:first-child { animation-name: undo-time; animation-timing-function: linear; animation-fill-mode: forwards; }
+  .todo .deletion-card button { transition: transform 150ms ease-out; }
+  .todo .deletion-card button:active:not(:disabled) { transform: scale(.93); }
+}
+@keyframes undo-enter {
+  from { height: 0; opacity: 0; transform: translateY(26px) scale(.92); }
+  75% { opacity: 1; transform: translateY(-2px) scale(1); }
+}
+@keyframes undo-leave {
+  to { height: 0; opacity: 0; transform: translateY(12px) scale(.94); }
+}
+@keyframes undo-restore {
+  45% { opacity: 0; transform: translateX(18px) scale(.92); }
+  to { height: 0; opacity: 0; transform: translateX(18px) scale(.92); }
+}
+@keyframes undo-time { to { stroke-dashoffset: 1; } }
+
 .todo .todo-row[data-state=done] .todo-title { color: color-mix(in srgb, var(--todo-muted) 75%, var(--todo-ink)); }
 .todo .todo-text:active, .todo .todo-select:active, .todo .batch-bar button:active:not(:disabled),
 .todo .todo-options nav > button:active, .todo-picker button:active { background: rgba(var(--surface-rgb), .06); }

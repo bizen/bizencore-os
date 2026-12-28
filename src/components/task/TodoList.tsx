@@ -20,8 +20,13 @@ import { AppHeaderAuth } from '../AppHeaderAuth';
 import { AppUpdateButton } from '../AppUpdateButton';
 import { TaskHandoff } from './TaskInspector';
 
+export type ListActions = {
+  openAgent: (taskId: string) => void;
+  deleteConfirmed: (taskId: string) => void;
+};
+
 type Props = {
-  openAgentRef: Ref<(taskId: string) => void>;
+  listRef: Ref<ListActions>;
   openSettings: () => void;
   editing: boolean;
   onEdit: () => void;
@@ -56,7 +61,7 @@ function AccountList(props: Props & { account: string | null; inbox: AgentInbox 
   return <List {...props} agent={agent} />;
 }
 
-function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
+function List({ listRef, openSettings, editing, onEdit, items, rows, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
   onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox; agent?: TerminalAgent }) {
   const [panel, setPanel] = useState<{ taskId: string; workId?: string } | null>(null);
   const closeAgent = useCallback(() => setPanel(current => current === panel ? null : current), [panel]);
@@ -69,9 +74,6 @@ function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remain
   const today = view === 'today';
   const heading = label ? label.text.trim() || '無題のラベル' : today ? 'Today' : 'To do';
   const activity = activitiesByTask(inbox);
-  useImperativeHandle(openAgentRef, () => (taskId: string) => {
-    setPanel({ taskId, workId: activity.get(taskId)?.work.id });
-  }, [activity]);
   const selected = agentId ? activity.get(agentId) : undefined;
   const completions = new Map(inbox?.recentCompletions?.map(row => [row.taskId, row.headline || row.summary]));
   const tasks = rows.filter(row => row.item.type === 'task');
@@ -80,6 +82,11 @@ function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remain
     return activity.has(id) || !!agent?.requests.get(id)?.pending ||
       state === 'queued' || state === 'running' || state === 'question';
   });
+
+  useImperativeHandle(listRef, () => ({
+    openAgent: taskId => setPanel({ taskId, workId: activity.get(taskId)?.work.id }),
+    deleteConfirmed: batch.deleteConfirmed,
+  }));
 
   useEffect(() => {
     const dismiss = (event: globalThis.PointerEvent) => {
