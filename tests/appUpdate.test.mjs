@@ -118,7 +118,7 @@ test('watcher checks startup, visible polling and resume; handles offline, rollb
   }
 });
 
-test('reload preparation preserves current task/count edits and refuses unsaved drafts, uploads and storage failure', async () => {
+test('reload preparation preserves current task edits and refuses unsaved drafts, uploads and storage failure', async () => {
   const original = { document: globalThis.document, window: globalThis.window, storage: globalThis.localStorage };
   const storage = new Map();
   let fail = false, draft = '', uploading = false, consent = false;
@@ -130,7 +130,6 @@ test('reload preparation preserves current task/count edits and refuses unsaved 
     globalThis.window = Object.assign(new EventTarget(), { localStorage, alert: message => alerts.push(message), confirm: () => consent });
     globalThis.document = Object.assign(new EventTarget(), {
       querySelector: selector => selector.startsWith('.context-upload-btn') ? (uploading ? {} : null) : { value: draft },
-      querySelectorAll: () => [{ dataset: { reloadStorageKey: 'chrct.count.text' }, value: 'Current count input' }],
     });
     const { prepareAppReload, taskStore, flushPersist, restamp } = await load(`
       export * from './src/lib/prepareAppReload';
@@ -141,7 +140,6 @@ test('reload preparation preserves current task/count edits and refuses unsaved 
     taskStore.mergeRemote([{ itemId: item.id, updatedAt: 1, payload: JSON.stringify(item) }]);
     assert.equal(prepareAppReload(), true);
     assert.equal(JSON.parse(storage.get('chrct.tasks.v2'))[0].text, 'Typing just now');
-    assert.equal(storage.get('chrct.count.text'), 'Current count input');
     const current = taskStore.getState().items[item.id];
     const later = Date.now() + 10_000;
     const otherTab = restamp(current, { ...current, note: 'Other tab note' }, later);

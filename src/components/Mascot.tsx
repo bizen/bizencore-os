@@ -168,7 +168,7 @@ function MascotContent({ handoff, canUseMcp }: { handoff: boolean; canUseMcp: bo
             <button type="button" onClick={close} className="close-bubble" aria-label="閉じる"><X size={16} /></button>
             {panel === 'about' ? <>
                 <h3 className="speech-bubble-title">bizencore について</h3>
-                <p className="speech-bubble-body">あたいが文字数をかぞえるよ！<br />Let me count the words for you!</p>
+                <p className="speech-bubble-body">対応が必要なタスクは受信箱で確認できるよ。</p>
             </> : panel === 'settings' ? <div className="mascot-settings">
                 <h3 className="speech-bubble-title">{desktop ? 'ターミナルでお願いする' : '誰にお願いする？'}</h3>
                 {desktop ? null : <label className="mascot-field">エージェント

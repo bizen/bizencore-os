@@ -1,9 +1,6 @@
 # bizencore terminal
 
-タスクリストが中心のアプリ。切り替えると文字数カウントに行ける。
-
-- **`/`** — タスクリスト（ローカル保存、**サインイン不要**、全操作がキーボードで完結）
-- **`/count`** — 文字数カウント（ローカル保存）
+Web 版は To do を開き、右スワイプで Agent を選択できます。メニューの「一括編集」からボードとキーボード操作を使えます。
 
 タスクはブラウザの localStorage に保存される。サインインは任意で、
 した場合だけ Convex 経由で他の端末と同期する。
@@ -32,7 +29,6 @@
 | `⌥1` / `⌥2` / `⌥3` | all / board / today 表示（board はラベルごとの列を横に並べる） |
 | `⌥4`〜`⌥9` | 追加順で先頭6件のラベルフォーカスへ切り替え |
 | `⌘F` | 検索 |
-| `⌘K` | tasks ⇄ count |
 | `⌘/` | ショートカット一覧 |
 | `Esc` | 編集をやめる / 検索を消す |
 
@@ -260,7 +256,7 @@ VITE_CONVEX_URL=https://<your-project>.convex.cloud
 VITE_CLERK_PUBLISHABLE_KEY=pk_test_xxx
 ```
 
-> 環境変数が無くてもタスクと文字数カウントは動く。同期 UI が出ないだけ。
+> 環境変数が無くてもタスクは動く。同期 UI が出ないだけ。
 
 ## 開発
 
@@ -290,7 +286,6 @@ src/
     taskDates.ts              日付まわり
   pages/
     TasksPage.tsx             タスクリスト（キーボード操作の本体）
-    CountPage.tsx             文字数カウント
   components/
     SyncBridge.tsx            サインイン中だけ Convex と同期
     KeyboardHelp.tsx          ⌘/ のショートカット一覧
@@ -299,7 +294,7 @@ src/
       DeadlineField.tsx       期限の入力ポップオーバー
 convex/
   sync.ts                     pull / push / 旧スキーマの取り込み
-  countStocks.ts              count のストック
+  countStocks.ts              旧バージョンの保存データ用
   schema.ts
 ```
 

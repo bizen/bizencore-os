@@ -62,6 +62,9 @@ try {
   const note = page.getByRole('textbox', { name: '新しいタスクのメモ' });
   const add = page.getByRole('button', { name: 'タスクを追加', exact: true });
   await input.waitFor();
+  await page.keyboard.press('Control+k');
+  assert.equal(await input.isVisible(), true);
+  assert.equal(await page.locator('a[href="/count"]').count(), 0);
   assert.equal(await note.isVisible(), false);
   await page.locator('.todo-compose-title .todo-ring').tap();
   await note.waitFor();

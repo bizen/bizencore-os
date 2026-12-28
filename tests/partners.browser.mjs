@@ -41,7 +41,7 @@ const { outputFiles } = await build({
     function Fixture() {
       const [settings, setSettings] = useState(() => !!initialPartnerInvite());
       const [theme, setTheme] = useState('black');
-      return <div className="app-shell"><header className="app-header"><Brand /><div className="app-header-end"><nav className="app-nav"><span className="nav-link active">tasks</span><span className="nav-link">count</span></nav><button className="app-settings-btn" aria-label="設定を開く" onClick={() => setSettings(true)}><Settings2 size={17} /></button></div></header>
+      return <div className="app-shell"><header className="app-header"><Brand /><div className="app-header-end"><nav className="app-nav"><span className="nav-link active">tasks</span></nav><button className="app-settings-btn" aria-label="設定を開く" onClick={() => setSettings(true)}><Settings2 size={17} /></button></div></header>
         <main className="app-main"><TasksPage /></main>{settings ? <SettingsPanel onClose={() => setSettings(false)} theme={theme} onThemeChange={value => { setTheme(value); applyTheme(value); }} /> : null}</div>;
     }
     createRoot(document.getElementById('root')).render(<Fixture />);
@@ -84,6 +84,7 @@ const { outputFiles } = await build({
       export const SignedIn = ({ children }) => globalThis.fixtureAuth.isSignedIn ? children : null;
       export const SignedOut = ({ children }) => globalThis.fixtureAuth.isSignedIn ? null : children;
       export const SignInButton = ({ children }) => children;
+      export const UserButton = () => null;
     ` }));
   } }],
 });

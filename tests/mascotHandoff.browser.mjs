@@ -276,8 +276,11 @@ try {
   }
 
   await page.evaluate(() => fixtureNavigate('/count'));
+  await page.locator('.todo-composer').waitFor();
+  assert.equal(await page.locator('a[href="/count"]').count(), 0);
+  await page.evaluate(() => fixtureNavigate('/inbox'));
   await page.getByRole('button', { name: 'bizencore について', exact: true }).click();
-  assert.match(await page.getByRole('dialog').innerText(), /あたいが文字数をかぞえるよ/);
+  assert.match(await page.getByRole('dialog').innerText(), /受信箱/);
   assert.equal(await page.locator('.mascot-container--handoff').count(), 0);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('https://mascot.test/?desktop');
@@ -365,5 +368,5 @@ try {
     assert.equal(await idle.count(), 0, 'deleted tasks disappear immediately from a visible thought');
   }
   assert.deepEqual(errors, []); assert.deepEqual(external, []);
-  console.log('Passed: shared App mascot, mouse/touch drag/drop/escape/miss, no immediate web handoff or task mutation, agent settings/persistence, consult/execute prompts, four existing targets, Web/app links, clipboard failure and stale results, sign-out/account changes/deleted tasks, count page, three themes and mobile widths. Idle thoughts: Web/desktop, 3-line name clipping, click/keyboard navigation, dark/light mobile widths, hover/inspector/input suppression and deleted tasks. No external services called.');
+  console.log('Passed: shared App mascot, mouse/touch drag/drop/escape/miss, no immediate web handoff or task mutation, agent settings/persistence, consult/execute prompts, four existing targets, Web/app links, clipboard failure and stale results, sign-out/account changes/deleted tasks, retired count route and inbox, three themes and mobile widths. Idle thoughts: Web/desktop, 3-line name clipping, click/keyboard navigation, dark/light mobile widths, hover/inspector/input suppression and deleted tasks. No external services called.');
 } finally { await browser.close(); }

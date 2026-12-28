@@ -37,7 +37,7 @@ try {
       checks++;
       return route.fulfill({ status: broken ? 500 : 200, contentType: 'application/json', body: JSON.stringify({ buildId: published }) });
     }
-    if (url.pathname !== '/' && url.pathname !== '/count') return route.abort();
+    if (url.pathname !== '/') return route.abort();
     navigations++;
     const html = source.replace('<script type="module" src="/src/main.tsx"></script>', () =>
       `<style>${css}</style><script>window.__fixtureBuild=${JSON.stringify(served)};</script><script>${script}</script>`);

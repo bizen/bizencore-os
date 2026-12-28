@@ -1,7 +1,7 @@
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
-import { ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Hash, Inbox as InboxIcon, ListChecks, LockKeyhole, Plus, Search, Settings2, Tag, X } from 'lucide-react';
+import { ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, LockKeyhole, Plus, Search, Settings2, Tag, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../../convex/_generated/api';
@@ -107,7 +107,6 @@ function List({ openSettings, editing, onEdit, items, rows, remaining, view, lab
             <button type="button" onClick={onEdit}><ListChecks />一括編集</button>
           </>}
           {inbox && <Link to="/inbox"><InboxIcon />受信箱（{inbox.pending.length}）</Link>}
-          <Link to="/count"><Hash />count</Link>
           <button type="button" onClick={openSettings}><Settings2 />設定</button>
           {isCloudConfigured && <div className="todo-account"><AppHeaderAuth /></div>}
         </nav>
@@ -162,7 +161,7 @@ function Remaining({ value }: { value: number }) {
 function Composer({ today, todayDate, parentId, hidden }: { today: boolean; todayDate: string; parentId: string | null; hidden: boolean }) {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
-  const input = useAutoGrow(title);
+  const input = useAutoGrow(title, hidden);
 
   return <form hidden={hidden} className="todo-composer" data-draft={!!(title || note) || undefined}
     onKeyDown={event => {

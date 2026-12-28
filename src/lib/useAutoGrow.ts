@@ -6,11 +6,11 @@ export function fitTextarea(el: HTMLTextAreaElement) {
   el.style.height = `${el.scrollHeight + border}px`;
 }
 
-export function useAutoGrow(value: string) {
+export function useAutoGrow(value: string, hidden = false) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || hidden) return;
     const fit = () => fitTextarea(el);
     fit();
     let width = el.clientWidth;
@@ -33,6 +33,6 @@ export function useAutoGrow(value: string) {
       observer.disconnect();
       document.fonts.removeEventListener('loadingdone', fitAfterFonts);
     };
-  }, [value]);
+  }, [value, hidden]);
   return ref;
 }

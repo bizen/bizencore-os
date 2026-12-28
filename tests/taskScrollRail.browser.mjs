@@ -79,12 +79,10 @@ try {
       assert.equal(await rail.locator('.is-current').evaluate(element => getComputedStyle(element, '::before').backgroundColor), await page.locator('body').evaluate(element => getComputedStyle(element).color));
       await page.screenshot({ path: `/private/tmp/bizencore-scroll-rail-${width}-${theme}.png` });
     }
-    await page.locator('summary[aria-label="リストのメニュー"]').click();
-    await page.getByRole('link', { name: 'count', exact: true }).click();
+    await page.getByRole('button', { name: '編集を終了' }).click();
     await rail.waitFor({ state: 'detached' });
-    assert.equal(await rail.count(), 0, 'count keeps its native scrolling behavior');
+    assert.equal(await rail.count(), 0, 'the list keeps its native scrolling behavior');
     assert.notEqual(await page.locator('html').evaluate(element => getComputedStyle(element).scrollbarWidth), 'none');
-    await page.getByRole('link', { name: 'To do', exact: true }).click();
     await enterTaskEditing(page);
     await rail.waitFor();
   }
@@ -93,5 +91,5 @@ try {
   await enterTaskEditing(page);
   assert.equal(await page.getByRole('scrollbar').count(), 0, 'short lists have no unnecessary scroll control');
   assert.deepEqual(errors, []);
-  console.log('Passed: web scroll rail at four widths, three themes, click/drag/wheel/keyboard, hidden short list and count isolation.');
+  console.log('Passed: web scroll rail at four widths, three themes, click/drag/wheel/keyboard, hidden short list and editing isolation.');
 } finally { await browser.close(); }

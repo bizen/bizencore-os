@@ -8,7 +8,6 @@ import { SplashScreen } from './components/SplashScreen';
 import { SettingsPanel } from './components/SettingsPanel';
 import { SyncBridge } from './components/SyncBridge';
 import { isCloudConfigured } from './lib/cloudConfig';
-import { CountPage } from './pages/CountPage';
 import { TaskNotificationBridge } from './components/TaskNotificationBridge';
 import { TasksPage } from './pages/TasksPage';
 import { TaskActionPage } from './pages/TaskActionPage';
@@ -27,24 +26,6 @@ import { notificationDesktop } from './lib/notificationClient';
 const SPLASH_VISIBLE_MS = 1100;
 const SPLASH_FADE_MS = 450;
 
-/** ⌘K / Ctrl+K で tasks と count を行き来する */
-function usePageSwitchShortcut(onSwitch?: () => void) {
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (!(event.metaKey || event.ctrlKey) || event.code !== 'KeyK') return;
-      event.preventDefault();
-      onSwitch?.();
-      navigate(location.pathname.startsWith('/count') ? '/' : '/count');
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [navigate, location.pathname, onSwitch]);
-}
-
 export default function App({ desktop = false }: { desktop?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -55,7 +36,6 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
   const [splashState, setSplashState] = useState<'visible' | 'fading' | 'gone'>(showingList ? 'gone' : 'visible');
   const [settingsOpen, setSettingsOpen] = useState(() => Boolean(initialPartnerInvite()));
   const [theme, setTheme] = useState<Theme>(readTheme);
-  usePageSwitchShortcut(desktop ? desktopHeader?.showTasks : undefined);
 
   useEffect(() => notificationDesktop()?.onOpenInbox?.(() => {
     desktopHeader?.showTasks();
@@ -99,9 +79,6 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
           <NavLink to="/" end onClick={desktop ? desktopHeader?.showTasks : undefined} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
             {desktop ? 'tasks' : 'To do'}
           </NavLink>
-          <NavLink to="/count" onClick={desktop ? desktopHeader?.showTasks : undefined} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-            count
-          </NavLink>
         </nav>
         <div className="app-header-tools">
           {desktop ? <DesktopUpdateButton /> : <AppUpdateButton />}
@@ -139,7 +116,6 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
         <main className="app-main" id="task-scroll-content">
           <Routes>
             <Route path="/" element={<TasksPage openSettings={desktop ? undefined : () => setSettingsOpen(true)} />} />
-            <Route path="/count" element={<CountPage />} />
             <Route path="/inbox" element={<TaskWorkInbox />} />
             <Route path="/task-actions/:requestId" element={<TaskActionPage />} />
             <Route path={grokBotOAuthPath} element={<GrokBotAuthorizePage />} />
@@ -149,7 +125,7 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
           </Routes>
         </main>
 
-        {!confirmingTaskAction && !showingList ? <Mascot key={location.pathname === '/' ? 'tasks' : 'count'} handoff={location.pathname === '/'} /> : null}
+        {!confirmingTaskAction && !showingList ? <Mascot key={location.pathname} handoff={location.pathname === '/'} /> : null}
         {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} theme={theme} onThemeChange={changeTheme} /> : null}
       </div>
       </AccountDeletionBoundary>
