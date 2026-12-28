@@ -4506,13 +4506,14 @@ a.context-title:hover {
 .todo .batch-receipt { display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 16px; font-size: 14px; }
 .todo .batch-receipt button { display: flex; align-items: center; gap: 4px; min-height: 44px; margin-left: auto; font-weight: 600; }
 
-/* The newest deletion stays by the thumb. Older cards scroll within three slots. */
+/* Keep undo under the thumb while the previous cards recede behind it. */
 .deletion-space {
   --slot: 68px;
   --inset: max(12px, env(safe-area-inset-bottom));
-  --stack-height: min(calc(var(--slot) * var(--cards)), 38dvh);
+  --stack-height: calc(var(--slot) + (var(--cards) - 1) * 11px);
   height: max(0px, calc(var(--stack-height) + var(--inset) - 72px));
 }
+.deletion-space[data-expanded] { --stack-height: min(calc(var(--slot) * var(--cards)), 38dvh); }
 .deletion-stack {
   position: fixed;
   inset: auto 0 var(--inset);
@@ -4521,20 +4522,23 @@ a.context-title:hover {
   width: min(424px, 100% - 24px);
   display: flex;
   flex-direction: column-reverse;
-  max-height: var(--stack-height);
-  overflow-y: auto;
+  height: var(--stack-height);
+  overflow: clip;
   overscroll-behavior: contain;
   scrollbar-width: none;
   overflow-anchor: none;
   filter: drop-shadow(0 5px 14px rgb(0 0 0 / .2));
 }
+.deletion-space[data-expanded] .deletion-stack { overflow: hidden auto; }
 .deletion-slot {
   flex: none;
-  height: var(--slot);
+  height: 0;
   display: flex;
   align-items: end;
 }
+.deletion-space[data-expanded] .deletion-slot { height: var(--slot); }
 .deletion-card {
+  position: relative;
   width: 100%;
   min-width: 0;
   display: flex;
@@ -4552,10 +4556,27 @@ a.context-title:hover {
   color: color-mix(in srgb, var(--todo-ink) 78%, var(--todo-muted));
   background: var(--todo-surface);
 }
-.deletion-detail { flex: 1; min-width: 0; }
-.deletion-detail > * { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
-.deletion-detail strong { font-size: 15px; line-height: 21px; font-weight: 560; }
-.deletion-detail span { color: var(--todo-muted); font-size: 12px; line-height: 17px; }
+.deletion-space:not([data-expanded]) .deletion-slot[aria-hidden=true]:not([data-leaving]) .deletion-card {
+  --layer: min(var(--depth), 2);
+  transform: translateY(calc(var(--layer) * -15px)) scale(calc(1 - var(--layer) * .065));
+  background: color-mix(in srgb, var(--todo-surface) 96%, var(--todo-ink));
+}
+.deletion-space:not([data-expanded]) .deletion-slot[aria-hidden=true]:not([data-leaving]) .deletion-card > * {
+  opacity: 0;
+}
+.deletion-detail { flex: 1; min-width: 0; font-size: 12px; line-height: 17px; color: var(--todo-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deletion-detail strong {
+  display: block;
+  color: var(--todo-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 560;
+}
+.todo .deletion-toggle { display: inline-flex; vertical-align: bottom; align-items: center; padding: 0 0 0 6px; color: var(--todo-ink); }
+.deletion-toggle::after { content: ''; position: absolute; inset: 0 108px 0 0; border-radius: 22px 0 0 22px; }
+.deletion-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
 .deletion-clock {
   flex: none;
   width: 34px;
@@ -4575,7 +4596,7 @@ a.context-title:hover {
 }
 .deletion-clock circle { stroke-linecap: round; }
 .deletion-card[data-front] .deletion-clock svg:first-child { stroke: var(--action-stroke); }
-.todo .deletion-card button {
+.todo .deletion-undo {
   flex: none;
   display: flex;
   align-items: center;
@@ -4590,13 +4611,15 @@ a.context-title:hover {
 .todo .deletion-card button:disabled { opacity: .45; }
 .todo .deletion-card button:active:not(:disabled) { background: rgba(var(--surface-rgb), .08); }
 @media (prefers-reduced-motion: no-preference) {
+  .deletion-stack, .deletion-slot { transition: height 320ms cubic-bezier(.2,.86,.26,1); }
   .deletion-slot { animation: undo-enter 320ms cubic-bezier(.2,.86,.26,1); }
   .deletion-card { transition: transform 360ms cubic-bezier(.2,.9,.24,1.45), color 200ms, background-color 200ms; }
+  .deletion-card > * { transition: opacity 160ms ease-out; }
   .deletion-slot[data-leaving] { animation: undo-leave 260ms cubic-bezier(.32,0,.15,1) both; }
   .deletion-slot[data-leaving=restored] { animation-name: undo-restore; }
   .deletion-clock svg:first-child { animation-name: undo-time; animation-timing-function: linear; animation-fill-mode: forwards; }
-  .todo .deletion-card button { transition: transform 150ms ease-out; }
-  .todo .deletion-card button:active:not(:disabled) { transform: scale(.93); }
+  .todo .deletion-undo { transition: transform 150ms ease-out, opacity 160ms ease-out; }
+  .todo .deletion-undo:active:not(:disabled) { transform: scale(.93); }
 }
 @keyframes undo-enter {
   from { height: 0; opacity: 0; transform: translateY(26px) scale(.92); }

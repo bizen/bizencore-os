@@ -245,6 +245,12 @@ try {
     .filter(a => a.effect.getTiming().duration < 1000).map(a => a.finished.catch(() => {}))));
   await settleStack();
   const position = async n => (await undo(n).boundingBox()).y;
+  const thumbY = await position(8);
+  assert.equal(await stack.getByRole('button', { name: '元に戻す' }).count(), 1);
+  assert.ok((await stack.boundingBox()).height < 100, 'older cards peek out behind the newest task');
+  await page.screenshot({ path: '/private/tmp/terminal-delete-front.png' });
+  await stack.getByRole('button', { name: 'ほか2件' }).tap();
+  await settleStack();
   assert.ok(await position(8) > await position(7) && await position(7) > await position(6));
   await page.screenshot({ path: '/private/tmp/terminal-delete-stack.png' });
   await page.evaluate(() => store.setText('demo12', '打ち合わせは火曜'));
@@ -252,7 +258,10 @@ try {
   await settleStack();
   assert.ok((await item(6)).deletedAt && !(await item(7)).deletedAt && (await item(8)).deletedAt);
   assert.equal((await item(12)).text, '打ち合わせは火曜');
+  await stack.getByRole('button', { name: '閉じる' }).tap();
+  await settleStack();
   const frontY = await position(8);
+  assert.ok(Math.abs(frontY - thumbY) < 1);
   await page.clock.fastForward(2500);
   await undo(8).tap();
   await settleStack();
@@ -279,6 +288,8 @@ try {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => scrollTo(0, 360));
   for (const n of [7, 8, 9, 10]) await swipe(n, true);
+  assert.equal(await stack.getByRole('button', { name: '元に戻す' }).count(), 1);
+  await stack.getByRole('button', { name: 'ほか3件' }).tap();
   assert.deepEqual(await stack.evaluate(el => [el.scrollHeight > el.clientHeight, el.scrollWidth <= el.clientWidth]), [true, true]);
   await undo(7).tap();
   assert.ok(!(await item(7)).deletedAt && (await item(10)).deletedAt);

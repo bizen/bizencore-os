@@ -1,5 +1,5 @@
-import { Trash2, Undo2 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
+import { ChevronUp, Trash2, Undo2 } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { taskStore } from '../../lib/taskStore';
 
 const undoMs = 6000;
@@ -25,12 +25,15 @@ export function DeletionStack({ cards, setCards }: {
   setCards: Dispatch<SetStateAction<DeletionNotice[]>>;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  const [expandedFor, setExpandedFor] = useState<number>();
   const visible = cards.filter(card => card.leaving || taskStore.deletionStatus(card.rev) !== 'stale');
-  const front = visible.find(card => !card.leaving)?.rev;
+  const active = visible.filter(card => !card.leaving);
+  const front = active[0]?.rev;
+  const expanded = active.length > 1 && expandedFor === front;
 
   useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
-  }, [front]);
+  }, [front, expanded]);
 
   useEffect(() => {
     if (!cards.length) return;
@@ -59,29 +62,44 @@ export function DeletionStack({ cards, setCards }: {
   }
 
   if (!visible.length) return null;
-  return <div className="deletion-space" style={{ '--cards': Math.min(visible.length, 3) } as CSSProperties}>
+  return <div className="deletion-space" data-expanded={expanded || undefined}
+    style={{ '--cards': Math.max(1, Math.min(active.length, 3)) } as CSSProperties}>
     <div className="deletion-stack" ref={list} role="region" aria-label="削除の取り消し">
-      {visible.map(card => <DeletionCard key={card.rev} card={card} front={card.rev === front} restore={restore} />)}
+      {visible.map((card, index) => {
+        const depth = active.indexOf(card);
+        const hidden = !!card.leaving || (!expanded && depth > 0);
+        return <div key={card.rev} className="deletion-slot" data-leaving={card.leaving}
+          aria-hidden={hidden} inert={hidden}
+          style={{ '--depth': Math.max(0, depth), zIndex: visible.length - index } as CSSProperties}>
+          <DeletionCard card={card} front={depth === 0} restore={restore}>
+            {depth === 0 && active.length > 1 && <button type="button" className="deletion-toggle"
+              aria-expanded={expanded} onClick={() => setExpandedFor(expanded ? undefined : front)}>
+              {expanded ? '閉じる' : 'ほか' + (active.length - 1) + '件'}<ChevronUp size={14} />
+            </button>}
+          </DeletionCard>
+        </div>;
+      })}
     </div>
   </div>;
 }
 
-function DeletionCard({ card, front, restore }: { card: DeletionNotice; front: boolean; restore: (card: DeletionNotice, now: number) => void }) {
+function DeletionCard({ card, front, restore, children }: {
+  card: DeletionNotice; front: boolean; restore: (card: DeletionNotice, now: number) => void; children: React.ReactNode;
+}) {
   const blocked = taskStore.deletionStatus(card.rev) === 'blocked';
   const message = blocked ? '先に親タスクを戻してください' : card.count === 1 ? '削除しました' : card.count + '件を削除しました';
-  return <div className="deletion-slot" data-leaving={card.leaving} aria-hidden={!!card.leaving} inert={!!card.leaving}>
-    <div className="deletion-card" data-front={front || undefined}>
+  return <div className="deletion-card" data-front={front || undefined}>
       <span className="deletion-clock" aria-hidden="true">
         <svg viewBox="0 0 36 36" key={card.renewed} style={{ animationDuration: (expires(card) - (card.renewed ?? card.created)) + 'ms' }}>
           <circle cx="18" cy="18" r="16" pathLength="1" />
         </svg>
         <Trash2 size={16} />
       </span>
-      <span className="deletion-detail" id={'deletion-' + card.rev} role="status">
-        <strong>{card.title}</strong><span>{message}</span>
+      <span className="deletion-detail">
+        <span id={'deletion-' + card.rev} role="status"><strong>{card.title}</strong> <span>{message}</span></span>
+        {children}
       </span>
-      <button type="button" aria-describedby={'deletion-' + card.rev} disabled={blocked}
+      <button type="button" className="deletion-undo" aria-describedby={'deletion-' + card.rev} disabled={blocked}
         onClick={() => restore(card, Date.now())}><Undo2 size={17} />元に戻す</button>
-    </div>
   </div>;
 }
