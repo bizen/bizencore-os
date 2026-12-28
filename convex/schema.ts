@@ -72,6 +72,7 @@ export default defineSchema({
         userId: v.string(), name: v.union(v.literal('ChatGPT Dots'), v.literal('OrcaBot'), v.literal('Grok Bot')),
         viaMcp: v.optional(v.literal(true)),
         autoPendingUntil: v.optional(v.number()), autoNonce: v.optional(v.string()),
+        autoRequestIds: v.optional(v.array(v.string())),
         subscription: v.optional(v.object({
             id: v.string(), box: v.string(), expiresAt: v.number(), verifiedAt: v.number(),
         })),

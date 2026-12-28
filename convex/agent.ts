@@ -28,6 +28,16 @@ async function requireOwner(ctx: QueryCtx, userId: string) {
 const runFor = (ctx: QueryCtx, userId: string, taskId: string) =>
     ctx.db.query('agentRuns').withIndex('by_user_task', q => q.eq('userId', userId).eq('taskId', taskId)).unique();
 
+const queuedFor = (ctx: QueryCtx, bot: Doc<'agentBots'>) =>
+    ctx.db.query('agentRuns').withIndex('by_bot_state', q => q.eq('botId', bot._id).eq('state', 'queued')).collect();
+
+function selectedRequests(bot: Doc<'agentBots'>, rows: Doc<'agentRuns'>[], ids: string[]) {
+    const selected = new Set(ids);
+    return rows.filter((row): row is Doc<'agentRuns'> & { requestId: string } =>
+        row.botId === bot._id && row.userId === bot.userId && row.state === 'queued'
+        && !row.event && row.updatedAt + lifetime > Date.now() && !!row.requestId && selected.has(row.requestId));
+}
+
 export const list = query({
     args: owner,
     handler: async (ctx, { expectedUserId }) => {
@@ -39,6 +49,8 @@ export const list = query({
         return {
             dotPending: dot?.expiresAt && dot.expiresAt > Date.now() ? { id: dot._id, expiresAt: dot.expiresAt } : null,
             bots: bots.filter(connected).map(bot => ({ id: bot._id, name: bot.name, lastSeen: bot.lastSeen, viaMcp: bot.viaMcp,
+                autoRequestIds: bot.autoRequestIds && (bot.autoPendingUntil ?? 0) > Date.now()
+                    ? selectedRequests(bot, rows, bot.autoRequestIds).map(row => row.requestId) : undefined,
                 autoPendingUntil: bot.autoPendingUntil, autoUntil: bot.subscription?.expiresAt })),
             runs: rows.map(({ taskId, attempt, taskVersion, state, headline, botId, botName, requestId, event }) =>
                 ({ taskId, attempt, taskVersion, state, headline, botId, botName, requestId, delivery: event?.state,
@@ -59,7 +71,7 @@ export const detail = query({
 
 async function taskInput(ctx: QueryCtx, userId: string, taskId: string, version: number) {
     const item = await loadItem(ctx, userId, taskId);
-    if (!item || item.updatedAt !== version || item.type !== 'task' || item.done || item.filed || item.locked || !item.text.trim()) return null;
+    if (!item || item.updatedAt !== version || item.type !== 'task' || item.done || item.filed || !item.text.trim()) return null;
     return { title: item.text, note: typeof item.note === 'string' ? item.note : undefined, completionCriteria: item.completionCriteria };
 }
 
@@ -116,6 +128,9 @@ export const submit = mutation({
         const id = run?._id ?? await ctx.db.insert('agentRuns', next);
         if (run) await ctx.db.patch(id, next);
         if (event) await ctx.scheduler.runAfter(0, internal.dotDelivery.send, { id, eventId: event.id });
+        else if (requestId && bot.autoRequestIds && (bot.autoPendingUntil ?? 0) > now) {
+            await ctx.db.patch(bot._id, { autoRequestIds: [...bot.autoRequestIds, requestId] });
+        }
         await ctx.scheduler.runAfter(lifetime, internal.agent.expire, { id, attempt });
         return 'ok' as const;
     },
@@ -252,23 +267,26 @@ export const report = internalMutation({
 });
 
 async function stopAuto(ctx: MutationCtx, bot: Doc<'agentBots'>) {
-    await ctx.db.patch(bot._id, { autoNonce: undefined, autoPendingUntil: undefined, subscription: undefined });
+    await ctx.db.patch(bot._id, { autoNonce: undefined, autoPendingUntil: undefined, autoRequestIds: undefined, subscription: undefined });
     if (!bot.subscription) return;
-    const queued = await ctx.db.query('agentRuns').withIndex('by_bot_state', q => q.eq('botId', bot._id).eq('state', 'queued')).collect();
-    for (const row of queued) {
+    for (const row of await queuedFor(ctx, bot)) {
         if (row.event) await ctx.db.patch(row._id, { event: undefined, requestId: crypto.randomUUID() });
     }
 }
 
 export const setDotAuto = mutation({
-    args: { ...owner, enabled: v.boolean() },
-    handler: async (ctx, { expectedUserId, enabled }) => {
+    args: { ...owner, enabled: v.boolean(), includeRequestIds: v.optional(v.array(v.string())) },
+    handler: async (ctx, { expectedUserId, enabled, includeRequestIds }) => {
         await requireOwner(ctx, expectedUserId);
         const bot = await dotFor(ctx, expectedUserId);
         if (!bot?.viaMcp || !connected(bot)) throw new ConvexError('ChatGPT Dotsを接続してください。');
         if (enabled && bot.subscription && bot.subscription.expiresAt > Date.now()) return;
         await stopAuto(ctx, bot);
-        if (enabled) await ctx.db.patch(bot._id, { autoPendingUntil: Date.now() + pairingLifetime, autoNonce: crypto.randomUUID() });
+        if (!enabled) return;
+        // An empty selection opts in to new requests during setup. Older clients omit the field.
+        const autoRequestIds = includeRequestIds?.length
+            ? selectedRequests(bot, await queuedFor(ctx, bot), includeRequestIds).map(row => row.requestId) : includeRequestIds;
+        await ctx.db.patch(bot._id, { autoPendingUntil: Date.now() + pairingLifetime, autoNonce: crypto.randomUUID(), autoRequestIds });
     },
 });
 
@@ -296,7 +314,15 @@ export const subscribe = internalMutation({
     handler: async (ctx, { userId, nonce, ...subscription }) => {
         const bot = await permittedDot(ctx, userId, subscription.id);
         if (!bot || bot.autoNonce !== nonce || subscription.expiresAt <= Date.now()) return false;
-        await ctx.db.patch(bot._id, { subscription, autoNonce: crypto.randomUUID(), autoPendingUntil: undefined });
+        await ctx.db.patch(bot._id, { subscription, autoNonce: crypto.randomUUID(), autoPendingUntil: undefined, autoRequestIds: undefined });
+        if (!bot.subscription && bot.autoRequestIds?.length) {
+            for (const row of selectedRequests(bot, await queuedFor(ctx, bot), bot.autoRequestIds)) {
+                const event = newEvent({ ...bot, subscription }, Date.now());
+                if (!event || !await currentInput(ctx, row)) continue;
+                await ctx.db.patch(row._id, { event });
+                await ctx.scheduler.runAfter(0, internal.dotDelivery.send, { id: row._id, eventId: event.id });
+            }
+        }
         await ctx.scheduler.runAt(subscription.expiresAt, internal.agent.expireSubscription,
             { botId: bot._id, expiresAt: subscription.expiresAt });
         return true;

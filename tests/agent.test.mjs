@@ -16,11 +16,12 @@ const { outputFiles } = await build({
     export { registerDotEvents } from './api/_lib/dotEvents';
     export * as agent from './convex/agent';
     export * as sync from './convex/sync';
+    export { restamp } from './src/lib/itemMerge';
     export {default as http} from './convex/http';
     export {default as schema} from './convex/schema';` },
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
-const { agent, http, schema, sync, createBizencoreMcp, registerDotEvents, dotDelivery } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+const { agent, http, schema, sync, restamp, createBizencoreMcp, registerDotEvents, dotDelivery } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 const owner = { expectedUserId: 'alice' };
 const target = { ...owner, taskId: 'a' };
 const question = { kind: 'question', headline: '開催日はいつですか？', body: '案内文に記載します。' };
@@ -97,6 +98,26 @@ test('only the selected Bot can claim an unsorted row, ask, resume, report and r
   assert.equal((await bot.report(3, { ...result, body: '金曜日にお越しください。' })).status, 200);
   assert.equal((await alice.query(api.agent.detail, target)).draft, '金曜日にお越しください。');
   assert.equal((await db.run(ctx => ctx.db.get(task))).updatedAt, 1);
+});
+
+test('folding alone preserves queued and running requests, folding with an edit invalidates them', async t => {
+  const { db, alice, task, bot, submit, run } = await setup(t);
+  const push = async (updatedAt, patch) => {
+    const row = await db.run(ctx => ctx.db.get(task));
+    const before = { ...JSON.parse(row.payload), updatedAt: row.updatedAt };
+    const next = restamp(before, { ...before, ...patch }, updatedAt);
+    await alice.mutation(api.sync.push, { items: [{ itemId: 'a', updatedAt, payload: JSON.stringify(next) }] });
+  };
+  await submit(0);
+  await push(2, { collapsed: true });
+  assert.equal((await run()).taskVersion, 2);
+  assert.equal((await bot.claim()).attempt, 1);
+  await push(3, { collapsed: undefined });
+  assert.equal((await bot.report(1, question)).status, 200);
+  await submit(1, { kind: 'answer', text: '明日' }, 3);
+  await push(4, { collapsed: true, text: 'Changed' });
+  assert.equal(await bot.claim(), null);
+  assert.equal((await run()).state, 'failed');
 });
 
 test('edits, cancellation, timeouts, invalid results and stale deliveries protect the current attempt', async t => {
@@ -253,7 +274,7 @@ async function automatic(t) {
   await alice.mutation(api.agent.prepareDot, owner);
   const botId = (await list()).dotPending.id;
   assert.equal((await dot('connect')).status, 200);
-  const enable = enabled => alice.mutation(api.agent.setDotAuto, { ...owner, enabled });
+  const enable = (enabled, includeRequestIds) => alice.mutation(api.agent.setDotAuto, { ...owner, enabled, includeRequestIds });
   const stored = () => db.run(ctx => ctx.db.get(botId));
   const fetchData = async (_, path, data) => {
     const response = await dot(path.slice(4), data);
@@ -382,6 +403,69 @@ test('signed notification retries keep one event ID and claims never fall throug
   assert.equal(await claim({ requestId: stale }), null);
   assert.equal((await claim({ requestId: (await row()).requestId })).attempt, 3);
   assert.equal((await db.run(ctx => ctx.db.get(start.botId))).subscription, undefined);
+});
+
+test('initial subscription delivers exactly the opted-in request once, then Dot can claim and report over MCP', async t => {
+  const { db, alice, list, submit, run, start, enable, subscribe, receiver, delivery, rpc } = await automatic(t);
+  await submit(0, start);
+  const { requestId } = await run();
+  await alice.mutation(api.agent.submit, { ...owner, taskId: 'b', taskVersion: 1, expectedAttempt: 0, command: start });
+  const pending = async () => (await list()).bots.find(bot => bot.id === start.botId).autoRequestIds;
+  await enable(true, [requestId, requestId, 'unrelated']);
+  assert.deepEqual(await pending(), [requestId]);
+  const { id } = (await subscribe()).result;
+  assert.equal(await pending(), undefined);
+  assert.equal((await subscribe()).result.id, id);
+  t.mock.timers.tick(0);
+  await db.finishInProgressScheduledFunctions();
+  assert.equal(receiver.messages.length, 2);
+  const [, message] = receiver.messages;
+  const event = new Webhook(delivery.secret).verify(message.raw, message.headers);
+  assert.deepEqual(event.data, { request_id: requestId });
+  assert.equal((await list()).runs.find(row => row.taskId === 'b').delivery, undefined);
+  const claim = async () => JSON.parse((await rpc('tools/call', { name: 'claim_dot_job', arguments: event.data })).result.content[0].text).job;
+  const { taskId, attempt } = await claim();
+  assert.equal(taskId, 'a');
+  assert.equal(await claim(), null);
+  await rpc('tools/call', { name: 'report_dot_job', arguments: { taskId, attempt, ...result } });
+  assert.equal((await alice.query(api.agent.detail, target)).draft, result.body);
+});
+
+test('an empty selection includes new requests made during setup and excludes cancelled attempts', async t => {
+  const { db, list, submit, run, enable, start, subscribe, receiver } = await automatic(t);
+  const pending = async () => (await list()).bots.find(bot => bot.id === start.botId).autoRequestIds;
+  await enable(true, []);
+  await submit(0, start);
+  assert.deepEqual(await pending(), [(await run()).requestId]);
+  await submit(1, { kind: 'cancel' });
+  assert.deepEqual(await pending(), []);
+  await submit(1, start);
+  const { requestId } = await run();
+  await subscribe();
+  t.mock.timers.tick(0);
+  await db.finishInProgressScheduledFunctions();
+  assert.equal(receiver.messages.length, 2);
+  assert.deepEqual(receiver.messages[1].body.data, { request_id: requestId });
+});
+
+test('setup skips changed tasks and revocation clears all pending delivery permission', async t => {
+  const { db, task, submit, run, enable, start, subscribe, receiver } = await automatic(t);
+  await submit(0, start);
+  const { requestId } = await run();
+  await enable(true, [requestId]);
+  await enable(false);
+  assert.ok((await subscribe()).error);
+  await enable(true, []);
+  await subscribe();
+  assert.equal((await run()).delivery, undefined);
+  await enable(false);
+  await enable(true, [requestId]);
+  await db.run(ctx => ctx.db.patch(task, { updatedAt: 2 }));
+  await subscribe();
+  t.mock.timers.tick(0);
+  await db.finishInProgressScheduledFunctions();
+  assert.equal((await run()).state, 'failed');
+  assert.ok(receiver.messages.every(({ body }) => body.challenge));
 });
 
 test('the scheduler delivers only new live requests and stops after revocation', async t => {

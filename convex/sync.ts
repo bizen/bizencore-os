@@ -1,7 +1,7 @@
 import { internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { mergeItems } from "../src/lib/itemMerge";
+import { changedGroups, mergeItems, type Stamps } from "../src/lib/itemMerge";
 import { coerceAttachments } from "../src/lib/attachments";
 import { cleanupFiles } from "./fileCleanup";
 import { notificationStateChanged, wakeNotificationChecks } from './notificationChecks';
@@ -223,7 +223,20 @@ export const push = mutation({
             }
             checkNotifications ||= notificationStateChanged(existing, merged);
             await ctx.db.patch(existing._id, merged);
-            const raw = JSON.parse(merged.payload) as { attachments?: unknown };
+            const raw = JSON.parse(merged.payload) as PayloadItem & { stamps?: Stamps };
+            // Folding a subtree advances sync time without changing the Bot's input.
+            if (raw.stamps?.collapse === merged.updatedAt && merged.updatedAt > existing.updatedAt) {
+                const previous = readPayload(existing);
+                if (previous) previous.attachments = coerceAttachments(previous.attachments);
+                const changes = previous && changedGroups(previous, raw);
+                if (changes?.length === 1 && changes[0] === "collapse") {
+                    const run = await ctx.db.query("agentRuns").withIndex("by_user_task", q =>
+                        q.eq("userId", identity.subject).eq("taskId", item.itemId)).unique();
+                    if (run && run.taskVersion === existing.updatedAt) {
+                        await ctx.db.patch(run._id, { taskVersion: merged.updatedAt });
+                    }
+                }
+            }
             await cleanupFiles(ctx, identity.subject, item.itemId, raw.attachments, !!merged.deletedAt);
         }
 
