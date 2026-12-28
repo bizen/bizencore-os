@@ -55,6 +55,7 @@
     "@types/react-dom": "^19.2.3",
     "@types/web-push": "^3.6.4",
     "@vitejs/plugin-react": "^5.1.1",
+    "convex-test": "^0.0.76",
     "electron": "^44.7.0",
     "electron-store": "^8.2.0",
     "esbuild": "^0.27.0",

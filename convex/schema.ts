@@ -68,6 +68,25 @@ export default defineSchema({
         .index('by_user_request', ['userId', 'requestId'])
         .index('by_user_client_task', ['userId', 'clientId', 'taskId']),
 
+    agentBots: defineTable({
+        userId: v.string(), name: v.union(v.literal('ChatGPT Dots'), v.literal('OrcaBot'), v.literal('Grok Bot')),
+        pairingHash: v.optional(v.string()), expiresAt: v.optional(v.number()), tokenHash: v.optional(v.string()),
+        connectedAt: v.optional(v.number()), lastSeen: v.optional(v.number()),
+    }).index('by_user', ['userId']).index('by_pairing', ['pairingHash']).index('by_token', ['tokenHash']),
+
+    // The list subscribes to one compact row per task. Load drafts only when the row opens.
+    agentRuns: defineTable({
+        userId: v.string(), taskId: v.string(), taskVersion: v.number(), attempt: v.number(),
+        contentId: v.id('agentContent'), updatedAt: v.number(), botId: v.id('agentBots'), botName: v.string(),
+        state: v.union(v.literal('queued'), v.literal('running'), v.literal('question'), v.literal('result'),
+            v.literal('failed'), v.literal('cancelled')),
+        headline: v.string(),
+    }).index('by_user', ['userId']).index('by_user_task', ['userId', 'taskId'])
+      .index('by_bot_state', ['botId', 'state', 'updatedAt']),
+    agentContent: defineTable({
+        userId: v.string(), answers: v.array(v.object({ question: v.string(), answer: v.string() })),
+        context: v.optional(v.string()), draft: v.optional(v.string()), revision: v.optional(v.string()),
+    }).index('by_user', ['userId']),
     taskWork: defineTable({
         userId: v.string(), taskId: v.string(), key: v.string(), text: v.string(),
         assignmentId: v.optional(v.id('grokBotAssignments')),

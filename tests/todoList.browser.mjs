@@ -24,10 +24,29 @@ const { outputFiles } = await build({
     builder.onResolve({ filter: /^(@clerk\/clerk-react|convex\/react)$/ }, args => ({ path: args.path, namespace: 'test' }));
     builder.onLoad({ filter: /.*/, namespace: 'test' }, () => ({ resolveDir: process.cwd(), contents: `
       import { getFunctionName } from 'convex/server';
+      import { useSyncExternalStore } from 'react';
+      const subscribe = cb => {
+        window.addEventListener('draftChanged', cb);
+        return () => window.removeEventListener('draftChanged', cb);
+      };
+      const drafts = () => localStorage.getItem('drafts');
+      window.updateDrafts = runs => {
+        localStorage.setItem('drafts', JSON.stringify(runs));
+        window.dispatchEvent(new Event('draftChanged'));
+      };
+      window.draftActions = [];
+      const submit = async args => {
+        window.draftActions.push(args);
+        if (window.notSynced) { window.notSynced = false; return 'sync'; }
+        const runs = JSON.parse(drafts()).filter(run => run.taskId !== args.taskId);
+        window.updateDrafts([...runs, { botName: 'OrcaBot', botId: 'orca', taskId: args.taskId, taskVersion: args.taskVersion,
+          state: args.command.kind === 'cancel' ? 'cancelled' : 'queued', attempt: args.expectedAttempt + 1, headline: '', answers: [] }]);
+        return 'ok';
+      };
       const mutate = async () => ({});
       mutate.withOptimisticUpdate = () => mutate;
       window.botActions = [];
-      export const useMutation = ref => getFunctionName(ref).startsWith('grokBot:')
+      export const useMutation = ref => getFunctionName(ref) === 'agent:submit' ? submit : getFunctionName(ref).startsWith('grokBot:')
         ? async args => window.botActions.push([getFunctionName(ref), args]) : mutate;
       export const useAction = () => mutate;
       export const useAuth = () => ({ userId: 'alice', isSignedIn: true, isLoaded: true });
@@ -36,8 +55,11 @@ const { outputFiles } = await build({
       export const SignedIn = ({ children }) => children, SignedOut = () => null;
       export const SignInButton = ({ children }) => children, UserButton = () => null;
       export function useQuery(query, args) {
+        const data = useSyncExternalStore(subscribe, drafts);
         if (args === 'skip') return;
         switch (getFunctionName(query)) {
+          case 'agent:list': return { bots: data ? [{ id: 'dot', name: 'ChatGPT Dots' }, { id: 'orca', name: 'OrcaBot' }] : [], runs: JSON.parse(data || '[]') };
+          case 'agent:detail': return JSON.parse(data).find(run => run.taskId === args.taskId);
           case 'accountDeletion:status': return { userId: 'alice', phase: 'active' };
           case 'grokBot:inbox': return {
             pending: [{ id: 'review-3', taskId: '3', status: 'review', headline: '署名と写真が必要です',
@@ -150,6 +172,9 @@ try {
   await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
   await page.screenshot({ path: '/private/tmp/bizencore-todo-agent.png' });
   assert.match(await sheet.innerText(), /ランニングシューズ/);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.promptText = text; } } }));
+  await sheet.getByRole('button', { name: 'この一件の依頼文をコピー' }).tap();
+  assert.ok(await page.evaluate(() => window.promptText.includes('ランニングシューズ') && !window.promptText.includes('パスポート')));
   const chat = sheet.getByRole('link', { name: 'ChatGPT' });
   assert.match(decodeURIComponent(await chat.getAttribute('href')), /タスクID: 2/);
   assert.equal(page.context().pages().length, 1, 'swiping alone never opens an external target');
@@ -276,6 +301,62 @@ try {
   await page.reload();
   await input.waitFor();
   assert.equal(await page.locator('.tasks-toolbar').count(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await menu.tap();
+  await page.getByRole('button', { name: '自分のBot' }).tap();
+  const bots = page.getByRole('dialog', { name: '自分のBot' });
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.promptText = text; } } }));
+  await bots.getByRole('button', { name: 'ChatGPT Dotsの接続文をコピー' }).tap();
+  await bots.getByText(/10分以内/).waitFor();
+  assert.ok(await page.evaluate(() => window.promptText.includes('https://fixture.convex.site/agent') && !window.promptText.includes('店舗で返品')));
+  await bots.getByRole('button', { name: '閉じる' }).tap();
+  await page.evaluate(() => { window.updateDrafts([]); scrollTo(0, 0); });
+  await row(2).scrollIntoViewIfNeeded();
+  await drag(150, 0);
+  await sheet.getByRole('button', { name: 'OrcaBot', exact: true }).tap();
+  await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  await page.screenshot({ path: '/private/tmp/terminal-own-bot.png' });
+  assert.deepEqual(await page.evaluate(() => window.draftActions), []);
+  await sheet.getByRole('checkbox').check();
+  await sheet.getByRole('button', { name: 'OrcaBotに依頼' }).tap();
+  await row(2).getByText('受取待ち').waitFor();
+  await sheet.waitFor({ state: 'detached' });
+  const actions = await page.evaluate(() => window.draftActions);
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].taskId, '2');
+  assert.deepEqual(actions[0].command, { kind: 'start', botId: 'orca' });
+  await page.evaluate(() => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0], state: 'question',
+    headline: '注文日はいつですか？', context: '返品の連絡に必要です。', answers: [] }]));
+  await page.reload();
+  await row(2).getByRole('button', { name: '回答待ちの内容を開く' }).tap();
+  await sheet.getByRole('textbox', { name: '回答' }).fill('12月15日');
+  await sheet.getByRole('button', { name: '回答して続ける' }).tap();
+  await sheet.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => window.draftActions[0].command), { kind: 'answer', text: '12月15日' });
+  await page.evaluate(() => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0], state: 'result',
+    headline: '返品の連絡文', draft: '12月15日注文分の返品をお願いします。', answers: [] }]));
+  await row(2).getByRole('button', { name: '成果を開く' }).tap();
+  await sheet.getByText('12月15日注文分の返品をお願いします。').waitFor();
+  await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  await page.screenshot({ path: '/private/tmp/terminal-draft.png' });
+  await sheet.getByRole('button', { name: '確認してタスクを完了' }).tap();
+  await sheet.waitFor({ state: 'detached' });
+  await row(2).getByRole('button', { name: '未完了に戻す' }).tap();
+  await page.evaluate(() => { window.updateDrafts([]); window.draftActions = []; window.notSynced = true; });
+  await row(2).scrollIntoViewIfNeeded();
+  await drag(126, 0, 'touchCancel');
+  await drag(38, 0);
+  assert.deepEqual(await page.evaluate(() => window.draftActions), []);
+  await drag(152, 0);
+  await row(2).getByText('受取待ち').waitFor();
+  assert.equal(await sheet.count(), 0);
+  const sent = await page.evaluate(() => window.draftActions);
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0], sent[1]);
+  await drag(150, 0);
+  await sheet.getByRole('button', { name: '依頼を取り消す' }).tap();
+  assert.equal(await page.evaluate(() => window.draftActions.at(-1).command.kind), 'cancel');
   assert.deepEqual(errors, []);
   console.log('Passed: To do, real touch gestures, agent selection, progress, completion, editing, today, search, persistence, label filters, batch editing, motion and reduced motion.');
 } finally { await browser.close(); }

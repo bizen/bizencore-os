@@ -1,0 +1,76 @@
+import { useMutation, useQuery } from 'convex/react';
+import type { FunctionArgs, FunctionReturnType } from 'convex/server';
+import { ConvexError } from 'convex/values';
+import { useRef, useState } from 'react';
+import { api } from '../../../convex/_generated/api';
+import type { Item } from '../../lib/taskModel';
+import { taskStore } from '../../lib/taskStore';
+
+export type Run = NonNullable<FunctionReturnType<typeof api.agent.list>>['runs'][number];
+export type Command = FunctionArgs<typeof api.agent.submit>['command'];
+type Submission = { pending: boolean; error?: string };
+export type TerminalAgent = ReturnType<typeof useTerminalAgent>;
+
+const presentation = {
+  queued: { state: 'queued', label: '受取待ち' },
+  running: { state: 'queued', label: '作業中' },
+  question: { state: 'waiting', label: '回答待ち' },
+  result: { state: 'result', label: '成果が届きました' },
+  failed: { state: 'failed', label: '要確認' },
+  cancelled: { state: 'idle', label: undefined },
+} as const;
+
+export function runStatus(run: Run) {
+  return presentation[run.state];
+}
+
+export function useTerminalAgent(account: string | null) {
+  const feed = useQuery(api.agent.list, account ? { expectedUserId: account } : 'skip');
+  const mutate = useMutation(api.agent.submit);
+  const [requests, setRequests] = useState(new Map<string, Submission>());
+  const inflight = useRef(new Set<string>());
+  const bots = feed?.bots ?? [];
+  const key = 'terminal.swipeBot.v1.' + account;
+  const [saved, setQuick] = useState(() => {
+    try { return localStorage.getItem(key); } catch { return null; }
+  });
+  const quick = bots.find(bot => bot.id === saved)?.id;
+  function remember(value: string | null) {
+    setQuick(value);
+    try {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+    } catch { /* Private sessions can keep the choice in memory. */ }
+  }
+  const runs = new Map(feed?.runs.map(run => [run.taskId, run]));
+  async function send(item: Item, command: Command) {
+    const id = item.id;
+    if (!account || inflight.current.has(id)) return false;
+    inflight.current.add(id);
+    const update = (value: Submission) => setRequests(previous => new Map(previous).set(id, value));
+    update({ pending: true });
+    const args = { expectedUserId: account, taskId: id, taskVersion: item.updatedAt,
+      expectedAttempt: runs.get(id)?.attempt ?? 0, command };
+    try {
+      // A new row may still be in SyncBridge's typing debounce. Only retry a confirmed non-submission.
+      let result = await mutate(args);
+      if (result === 'sync') {
+        await new Promise(resolve => setTimeout(resolve, 950));
+        if (taskStore.getState().items[id]?.updatedAt === item.updatedAt) result = await mutate(args);
+      }
+      if (result === 'sync') {
+        update({ pending: false, error: '同期が終わってからもう一度お試しください。' });
+        return false;
+      }
+      update({ pending: false });
+      return true;
+    } catch (error) {
+      update({ pending: false, error: error instanceof ConvexError && typeof error.data === 'string'
+        ? error.data : '依頼状況を確認できません。接続を確認してください。' });
+      return false;
+    } finally {
+      inflight.current.delete(id);
+    }
+  }
+  return { account, bots, ready: !!feed, runs, quick, remember, send, requests };
+}

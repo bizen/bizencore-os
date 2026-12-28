@@ -1,3 +1,4 @@
+import { agentHttp } from './lib/agentHttp';
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -109,6 +110,9 @@ function route(run: (ctx: Parameters<Parameters<typeof httpAction>[0]>[0], body:
 }
 
 const http = httpRouter();
+for (const path of ['/agent/pair', '/agent/claim', '/agent/report']) {
+    http.route({ path, method: 'POST', handler: agentHttp });
+}
 http.route({ path: '/grok-bot', method: 'POST', handler: grokBotHttp });
 http.route({ path: '/grok-bot/token', method: 'POST', handler: grokBotOAuthToken });
 

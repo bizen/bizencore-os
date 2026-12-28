@@ -1,0 +1,207 @@
+import { ConvexError, v } from 'convex/values';
+import { internal } from './_generated/api';
+import type { Doc } from './_generated/dataModel';
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
+import { accountActive } from './accountAccess';
+import { loadItem } from './mcpTasks';
+
+const owner = { expectedUserId: v.string() };
+const target = { ...owner, taskId: v.string() };
+const job = { id: v.id('agentRuns'), attempt: v.number() };
+const changed = 'タスクが変更されました。最新の内容で依頼してください。';
+const botName = v.union(v.literal('ChatGPT Dots'), v.literal('OrcaBot'), v.literal('Grok Bot'));
+const botsFor = (ctx: QueryCtx, userId: string) =>
+    ctx.db.query('agentBots').withIndex('by_user', q => q.eq('userId', userId)).collect();
+const lifetime = 24 * 60 * 60_000;
+
+async function requireOwner(ctx: QueryCtx, userId: string) {
+    const identity = await ctx.auth.getUserIdentity();
+    if (identity?.subject !== userId || !await accountActive(ctx, userId)) {
+        throw new ConvexError('アカウントを確認してください。');
+    }
+}
+
+const runFor = (ctx: QueryCtx, userId: string, taskId: string) =>
+    ctx.db.query('agentRuns').withIndex('by_user_task', q => q.eq('userId', userId).eq('taskId', taskId)).unique();
+
+export const list = query({
+    args: owner,
+    handler: async (ctx, { expectedUserId }) => {
+        const identity = await ctx.auth.getUserIdentity();
+        if (identity?.subject !== expectedUserId || !await accountActive(ctx, expectedUserId)) return null;
+        const rows = await ctx.db.query('agentRuns').withIndex('by_user', q => q.eq('userId', expectedUserId)).collect();
+        const bots = await botsFor(ctx, expectedUserId);
+        return { bots: bots.filter(bot => bot.tokenHash).map(bot => ({ id: bot._id, name: bot.name, lastSeen: bot.lastSeen })),
+            runs: rows.map(({ taskId, attempt, taskVersion, state, headline, botId, botName }) =>
+                ({ taskId, attempt, taskVersion, state, headline, botId, botName })) };
+    },
+});
+
+export const detail = query({
+    args: target,
+    handler: async (ctx, { expectedUserId, taskId }) => {
+        await requireOwner(ctx, expectedUserId);
+        const run = await runFor(ctx, expectedUserId, taskId);
+        const content = run && await ctx.db.get(run.contentId);
+        if (!run || !content || content.userId !== expectedUserId) return null;
+        return { attempt: run.attempt, context: content.context, draft: content.draft, answers: content.answers };
+    },
+});
+
+async function taskInput(ctx: QueryCtx, userId: string, taskId: string, version: number) {
+    const item = await loadItem(ctx, userId, taskId);
+    if (!item || item.updatedAt !== version || item.type !== 'task' || item.done || item.filed || item.locked || !item.text.trim()) return null;
+    return { title: item.text, note: typeof item.note === 'string' ? item.note : undefined, completionCriteria: item.completionCriteria };
+}
+
+export const submit = mutation({
+    args: { ...target, taskVersion: v.number(), expectedAttempt: v.number(), command: v.union(
+        v.object({ kind: v.literal('start'), botId: v.id('agentBots') }), v.object({ kind: v.literal('retry') }),
+        v.object({ kind: v.literal('answer'), text: v.string() }), v.object({ kind: v.literal('revise'), text: v.string() }),
+        v.object({ kind: v.literal('cancel') }),
+    ) },
+    handler: async (ctx, { expectedUserId: userId, taskId, taskVersion, expectedAttempt, command }) => {
+        await requireOwner(ctx, userId);
+        const run = await runFor(ctx, userId, taskId);
+        if ((run?.attempt ?? 0) !== expectedAttempt) throw new ConvexError('別の画面で依頼が更新されました。');
+        const now = Date.now();
+        const active = run?.state === 'queued' || run?.state === 'running';
+        if (command.kind === 'cancel') {
+            if (run && (active || run.state === 'question' || run.state === 'failed')) {
+                await ctx.db.patch(run._id, { state: 'cancelled', headline: '依頼を取り消しました', updatedAt: now });
+            }
+            return 'ok' as const;
+        }
+        if (active) throw new ConvexError('すでに依頼中です。');
+        const botId = command.kind === 'start' ? command.botId : run?.botId;
+        const bot = botId && await ctx.db.get(botId);
+        if (!bot || bot.userId !== userId || !bot.tokenHash) throw new ConvexError('Botの接続を確認してください。');
+        const task = await taskInput(ctx, userId, taskId, taskVersion);
+        if (!task) return 'sync' as const;
+        if (JSON.stringify(task).length > 16000) throw new ConvexError('このタスクは長すぎます。メモを短くしてください。');
+        const content = run && await ctx.db.get(run.contentId);
+        if (run && content?.userId !== userId) throw new ConvexError('依頼が見つかりません。');
+        const reset = command.kind === 'start';
+        if (!reset && run?.taskVersion !== taskVersion) throw new ConvexError(changed);
+        if (reset && run?.taskVersion === taskVersion && run.state !== 'cancelled' && await ctx.db.get(run.botId)) throw new ConvexError('すでに依頼があります。');
+        if (command.kind === 'retry' && run?.state !== 'failed') throw new ConvexError('再試行できません。');
+        const answers = reset ? [] : [...(content?.answers ?? [])];
+        let revision = reset ? undefined : content?.revision;
+        if ('text' in command) {
+            const text = command.text.trim();
+            if (!text || text.length > 2000) throw new ConvexError('1〜2000文字で入力してください。');
+            if (command.kind === 'answer') {
+                if (run?.state !== 'question' || answers.length >= 20) throw new ConvexError('この依頼にはこれ以上回答できません。');
+                answers.push({ question: run.headline, answer: text });
+            } else {
+                if (run?.state !== 'result') throw new ConvexError('修正する下書きがありません。');
+                revision = text;
+            }
+        }
+        const contentId = run?.contentId ?? await ctx.db.insert('agentContent', { userId, answers });
+        if (run) await ctx.db.patch(contentId, { answers, revision, context: undefined, draft: reset ? undefined : content?.draft });
+        const attempt = expectedAttempt + 1;
+        const next = { userId, botId: bot._id, botName: bot.name, taskId, taskVersion, attempt, contentId, updatedAt: now, state: 'queued' as const, headline: '' };
+        const id = run?._id ?? await ctx.db.insert('agentRuns', next);
+        if (run) await ctx.db.patch(id, next);
+        await ctx.scheduler.runAfter(lifetime, internal.agent.expire, { id, attempt });
+        return 'ok' as const;
+    },
+});
+
+async function currentInput(ctx: MutationCtx, run: Doc<'agentRuns'>) {
+    if (!await accountActive(ctx, run.userId)) return null;
+    const task = await taskInput(ctx, run.userId, run.taskId, run.taskVersion);
+    if (!task) await ctx.db.patch(run._id, { state: 'failed', headline: changed, updatedAt: Date.now() });
+    return task;
+}
+
+export const expire = internalMutation({
+    args: job,
+    handler: async (ctx, { id, attempt }) => {
+        const run = await ctx.db.get(id);
+        if (run?.attempt === attempt && (run.state === 'queued' || run.state === 'running')) {
+            await ctx.db.patch(id, { state: 'failed', headline: '24時間以内に結果が届きませんでした。', updatedAt: Date.now() });
+        }
+    },
+});
+
+export const prepare = mutation({
+    args: { ...owner, name: botName, pairingHash: v.string() },
+    handler: async (ctx, { expectedUserId: userId, name, pairingHash }) => {
+        await requireOwner(ctx, userId);
+        if (!/^[0-9a-f]{64}$/.test(pairingHash)) throw new ConvexError('接続コードが無効です。');
+        const existing = (await botsFor(ctx, userId)).find(bot => bot.name === name);
+        if (existing?.tokenHash) throw new ConvexError('このBotは接続済みです。');
+        const duplicate = await ctx.db.query('agentBots').withIndex('by_pairing', q => q.eq('pairingHash', pairingHash)).first();
+        if (duplicate) throw new ConvexError('別の接続コードを発行してください。');
+        const expiresAt = Date.now() + 600_000;
+        if (existing) await ctx.db.patch(existing._id, { pairingHash, expiresAt });
+        else await ctx.db.insert('agentBots', { userId, name, pairingHash, expiresAt });
+    },
+});
+
+export const disconnect = mutation({
+    args: { ...owner, botId: v.id('agentBots') },
+    handler: async (ctx, { expectedUserId, botId }) => {
+        await requireOwner(ctx, expectedUserId);
+        const bot = await ctx.db.get(botId);
+        if (!bot || bot.userId !== expectedUserId) return;
+        await ctx.db.delete(botId);
+        for (const state of ['queued', 'running', 'question'] as const) {
+            const rows = await ctx.db.query('agentRuns').withIndex('by_bot_state', q => q.eq('botId', botId).eq('state', state)).collect();
+            for (const row of rows) await ctx.db.patch(row._id, { state: 'cancelled', headline: '', updatedAt: Date.now() });
+        }
+    },
+});
+
+export const pair = internalMutation({
+    args: { pairingHash: v.string(), tokenHash: v.string() },
+    handler: async (ctx, { pairingHash, tokenHash }) => {
+        const bot = await ctx.db.query('agentBots').withIndex('by_pairing', q => q.eq('pairingHash', pairingHash)).unique();
+        if (!bot || !bot.expiresAt || bot.expiresAt <= Date.now() || !await accountActive(ctx, bot.userId)) return false;
+        await ctx.db.patch(bot._id, { pairingHash: undefined, expiresAt: undefined, tokenHash, connectedAt: Date.now() });
+        return true;
+    },
+});
+
+async function authenticatedBot(ctx: MutationCtx, tokenHash: string) {
+    const bot = await ctx.db.query('agentBots').withIndex('by_token', q => q.eq('tokenHash', tokenHash)).unique();
+    if (!bot || !await accountActive(ctx, bot.userId)) return null;
+    if (!bot.lastSeen || Date.now() - bot.lastSeen > 300_000) await ctx.db.patch(bot._id, { lastSeen: Date.now() });
+    return bot;
+}
+
+export const claim = internalMutation({
+    args: { tokenHash: v.string() },
+    handler: async (ctx, { tokenHash }) => {
+        const bot = await authenticatedBot(ctx, tokenHash);
+        if (!bot) return null;
+        const run = await ctx.db.query('agentRuns').withIndex('by_bot_state', q => q.eq('botId', bot._id).eq('state', 'queued')).first();
+        if (!run || run.userId !== bot.userId) return { job: null };
+        const task = await currentInput(ctx, run);
+        const content = await ctx.db.get(run.contentId);
+        if (!task || content?.userId !== bot.userId) return { job: null };
+        await ctx.db.patch(run._id, { state: 'running', updatedAt: Date.now() });
+        return { job: { taskId: run.taskId, attempt: run.attempt, ...task, answers: content.answers,
+            previousDraft: content.draft, revision: content.revision } };
+    },
+});
+
+export const report = internalMutation({
+    args: { tokenHash: v.string(), taskId: v.string(), attempt: v.number(), headline: v.string(), body: v.string(),
+        kind: v.union(v.literal('progress'), v.literal('question'), v.literal('result'), v.literal('failed')) },
+    handler: async (ctx, { tokenHash, taskId, attempt, kind, headline, body }) => {
+        const bot = await authenticatedBot(ctx, tokenHash);
+        if (!bot) return null;
+        const run = await runFor(ctx, bot.userId, taskId);
+        if (!run || run.botId !== bot._id || run.attempt !== attempt || run.state !== 'running' || !await currentInput(ctx, run)) return false;
+        const content = await ctx.db.get(run.contentId);
+        if (content?.userId !== bot.userId) return false;
+        if (kind === 'question' && content.answers.length >= 20) return false;
+        if (kind === 'result') await ctx.db.patch(run.contentId, { draft: body, revision: undefined, context: undefined });
+        else await ctx.db.patch(run.contentId, { context: body });
+        await ctx.db.patch(run._id, { state: kind === 'progress' ? 'running' : kind, headline, updatedAt: Date.now() });
+        return true;
+    },
+});

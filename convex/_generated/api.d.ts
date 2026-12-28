@@ -10,12 +10,14 @@
 
 import type * as accountAccess from "../accountAccess.js";
 import type * as accountDeletion from "../accountDeletion.js";
+import type * as agent from "../agent.js";
 import type * as countStocks from "../countStocks.js";
 import type * as crons from "../crons.js";
 import type * as fileCleanup from "../fileCleanup.js";
 import type * as focusedLabels from "../focusedLabels.js";
 import type * as grokBot from "../grokBot.js";
 import type * as http from "../http.js";
+import type * as lib_agentHttp from "../lib/agentHttp.js";
 import type * as lib_desktopMcp from "../lib/desktopMcp.js";
 import type * as lib_grokBotConfig from "../lib/grokBotConfig.js";
 import type * as lib_grokBotHttp from "../lib/grokBotHttp.js";
@@ -38,12 +40,14 @@ import type {
 declare const fullApi: ApiFromModules<{
   accountAccess: typeof accountAccess;
   accountDeletion: typeof accountDeletion;
+  agent: typeof agent;
   countStocks: typeof countStocks;
   crons: typeof crons;
   fileCleanup: typeof fileCleanup;
   focusedLabels: typeof focusedLabels;
   grokBot: typeof grokBot;
   http: typeof http;
+  "lib/agentHttp": typeof lib_agentHttp;
   "lib/desktopMcp": typeof lib_desktopMcp;
   "lib/grokBotConfig": typeof lib_grokBotConfig;
   "lib/grokBotHttp": typeof lib_grokBotHttp;

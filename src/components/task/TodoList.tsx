@@ -1,6 +1,9 @@
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useQuery } from 'convex/react';
 import { activitiesByTask, type AgentInbox, type TaskActivity } from '../../lib/taskActivity';
+import { BotConnections, CopyBotTask } from './BotConnections';
+import { DraftPanel } from './DraftPanel';
+import { runStatus, useTerminalAgent, type Run, type TerminalAgent } from './useTerminalAgent';
 import { WorkCard } from './TaskWork';
 import { ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, LockKeyhole, Plus, Search, Settings2, Tag, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
@@ -45,16 +48,22 @@ function ConnectedList(props: Props) {
   const { isAuthenticated } = useConvexAuth();
   const account = isAuthenticated ? userId ?? null : null;
   const inbox = useQuery(api.grokBot.inbox, account ? { expectedUserId: account } : 'skip');
-  return <List key={account || 'offline'} {...props} account={account} inbox={inbox ?? null} />;
+  return <AccountList key={account || 'offline'} {...props} account={account} inbox={inbox ?? null} />;
+}
+
+function AccountList(props: Props & { account: string | null; inbox: AgentInbox }) {
+  const agent = useTerminalAgent(props.account);
+  return <List {...props} agent={agent} />;
 }
 
 function List({ openSettings, editing, onEdit, items, rows, remaining, view, labels, todayDate, blocked, hiddenCounts, onCollapse,
-  onView, onSearch, onToggle, onInspect, account, inbox }: Props & { account: string | null; inbox: AgentInbox }) {
+  onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox; agent?: TerminalAgent }) {
   const [panel, setPanel] = useState<{ taskId: string; workId?: string } | null>(null);
-  const closeAgent = useCallback(() => setPanel(null), []);
+  const closeAgent = useCallback(() => setPanel(current => current === panel ? null : current), [panel]);
   const agentId = panel?.taskId;
   const task = agentId ? items[agentId] : undefined;
   const menu = useRef<HTMLDetailsElement>(null);
+  const connections = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDialogElement>(null);
   const label = view.startsWith('label:') ? items[view.slice(6)] : undefined;
   const today = view === 'today';
@@ -72,7 +81,7 @@ function List({ openSettings, editing, onEdit, items, rows, remaining, view, lab
     return () => document.removeEventListener('pointerdown', dismiss);
   }, []);
 
-  if (panel && (editing || !isLive(task) || task.done || task.locked ||
+  if (panel && (editing || !isLive(task) || (task.done && !agent?.runs.has(task.id)) || task.locked ||
     selected?.work.id !== panel.workId || !tasks.some(row => row.item.id === agentId))) setPanel(null);
 
   return <div className="todo" data-editing={editing || undefined}>
@@ -99,12 +108,21 @@ function List({ openSettings, editing, onEdit, items, rows, remaining, view, lab
             <button type="button" onClick={() => onView(today ? 'all' : 'today')}><CalendarDays />{today ? 'すべてのタスク' : '今日のタスク'}</button>
             <button type="button" onClick={onEdit}><ListChecks />一括編集</button>
           </>}
+          {agent?.ready && <button type="button" onClick={() => connections.current?.showModal()}><CircleDot />自分のBot</button>}
+          {agent?.quick && <button type="button" onClick={() => agent.remember(null)}>
+            <CircleDot />スワイプ時に毎回確認する</button>}
           {inbox && <Link to="/inbox"><InboxIcon />受信箱（{inbox.pending.length}）</Link>}
           <button type="button" onClick={openSettings}><Settings2 />設定</button>
           {isCloudConfigured && <div className="todo-account"><AppHeaderAuth /></div>}
         </nav>
       </details>
     </header>
+    {agent?.ready && <dialog className="todo-sheet" ref={connections} aria-label="自分のBot">
+      <div>
+        <header>自分のBot<button type="button" className="todo-round" aria-label="閉じる" onClick={() => connections.current?.close()}><X size={19} /></button></header>
+        <BotConnections agent={agent} />
+      </div>
+    </dialog>}
     <dialog className="todo-sheet todo-picker" ref={picker} aria-label="リスト" onClick={event => {
       if (event.target === event.currentTarget) picker.current?.close();
     }}>
@@ -127,15 +145,30 @@ function List({ openSettings, editing, onEdit, items, rows, remaining, view, lab
           const context = isLive(parent) && parent.id !== label?.id ? parent.text : undefined;
           const hidden = hiddenCounts.get(item.id);
           const canCollapse = item.locked && (!!hidden || tasks[index + 1]?.item.parentId === item.id);
-          return <TodoRow key={item.id} item={item} context={context} todayDate={todayDate}
+          const work = activity.get(item.id);
+          const run = agent?.runs.get(item.id);
+          const request = agent?.requests.get(item.id);
+          const showDraft = !work && agent?.ready && (agent.bots.length > 0 || run);
+          const open = () => setPanel({ taskId: item.id, workId: work?.work.id });
+          const quickStart = showDraft && !run && !item.done && !request?.error && agent.quick;
+          return <TodoRow key={item.id} run={showDraft ? run : undefined} submitting={!work && request?.pending}
+            submitError={!work ? request?.error : undefined} onPull={quickStart ? () => {
+              setPanel(null);
+              void agent.send(item, { kind: 'start', botId: quickStart });
+            } : open} item={item} context={context} todayDate={todayDate}
             blocked={blocked.has(item.id)} hidden={hidden} onCollapse={canCollapse ? () => onCollapse(item.id) : undefined}
-            activity={activity.get(item.id)} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
-            onInspect={origin => onInspect(item.id, origin)} onAgent={() => setPanel({ taskId: item.id, workId: activity.get(item.id)?.work.id })}
+            activity={work} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
+            onInspect={origin => onInspect(item.id, origin)} onAgent={open}
             agent={task?.id === item.id && <AgentPanel item={task} onClose={closeAgent}>
-              {selected && account
-                ? <WorkCard key={selected.work.id} row={selected.work} canReply userId={account}
-                    botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />
-                : <TaskHandoff item={item} items={items} />}
+              {selected && account && <WorkCard key={selected.work.id} row={selected.work} canReply userId={account}
+                botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />}
+              {agent && (showDraft || run) && <DraftPanel key={run?.attempt ?? 0} agent={agent} item={item} run={run} close={closeAgent}
+                complete={selected || blocked.has(item.id) ? undefined : () => { closeAgent(); onToggle(item.id); }} />}
+              {!selected && !showDraft && <div className="bot-connect-inline">
+                {agent?.ready && <details><summary>自分のBotを接続</summary><BotConnections agent={agent} /></details>}
+                <CopyBotTask item={item} />
+              </div>}
+              {!selected && !showDraft && <TaskHandoff item={item} items={items} />}
             </AgentPanel>} />;
         })}
       </ul>}
@@ -252,6 +285,10 @@ type RowProps = {
   hidden?: number;
   onCollapse?: () => void;
   activity?: TaskActivity;
+  run?: Run;
+  submitting?: boolean;
+  submitError?: string;
+  onPull: () => void;
   result?: string;
   onToggle: () => void;
   onInspect: (origin: HTMLElement) => void;
@@ -272,21 +309,25 @@ const pullThreshold = 88;
 type Pull = { id: number; x: number; y: number; distance: number; limit: number };
 
 function TodoRow(props: RowProps) {
-  const { item, blocked, onToggle, onAgent, onInspect, onCollapse, activity, result } = props;
+  const { item, blocked, onToggle, onAgent, onInspect, onCollapse, activity, result, run, submitting, submitError } = props;
   const pull = useRef<Pull | null>(null);
   const dragged = useRef(false);
   const [offset, setOffset] = useState(0);
   const title = item.text.trim() || '無題';
   const progress = !item.done && !activity && item.attachments ? taskProgressDocument(item.attachments)?.text : undefined;
-  const state = item.done ? 'done' : activity?.state ?? (progress ? 'agent' : 'idle');
+  const native = run && run.state !== 'cancelled' ? runStatus(run) : undefined;
+  const status = submitting ? { state: 'queued', label: '依頼中' }
+    : submitError ? { state: 'failed', label: '要確認' } : activity ?? native;
+  const state = item.done ? 'done' : status?.state ?? (progress ? 'agent' : 'idle');
   const completion = item.completedBy === 'ai' ? 'AIが完了' : '完了';
-  const label = item.done ? completion : activity?.label;
-  const detail = (item.done ? result : activity ? activity.work.headline || activity.work.text : progress) || subtitle(props);
-  const canPull = !item.done && !item.locked;
-  const agentAction = activity ? `${title}のBotとのやりとり` : `${title}をAgentに依頼`;
-  const needsInput = canPull && (state === 'waiting' || state === 'failed');
+  const label = item.done ? completion : status?.label;
+  const report = activity ? activity.work.headline || activity.work.text : native ? run?.headline || run?.botName : progress;
+  const detail = (item.done ? result || (run?.state === 'result' && run.headline) : submitError || report) || subtitle(props);
+  const canPull = !item.locked && (!item.done || run?.state === 'result');
+  const agentAction = activity ? `${title}のBotとのやりとり` : native ? `${title}の依頼を開く` : `${title}をAgentに依頼`;
+  const needsInput = canPull && (state === 'waiting' || (state === 'failed' && !!(run || activity)) || state === 'result' || (state === 'queued' && !!run));
   const toggleLabel = onCollapse ? (props.hidden ? 'サブタスクを展開' : 'サブタスクを収納')
-    : needsInput ? `${label}の内容を開く` : blocked ? 'ロック中・完了不可' : item.done ? '未完了に戻す' : '完了にする';
+    : state === 'result' ? '成果を開く' : needsInput ? `${label}の内容を開く` : blocked ? 'ロック中・完了不可' : item.done ? '未完了に戻す' : '完了にする';
   const move = (event: PointerEvent<HTMLButtonElement>) => {
     const start = pull.current;
     if (!start || event.pointerId !== start.id) return;
@@ -319,7 +360,9 @@ function TodoRow(props: RowProps) {
             : <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>}
         </button>
         <button type="button" className="todo-text" aria-haspopup="dialog" onClick={event => {
-          if (!dragged.current || event.detail === 0) onInspect(event.currentTarget);
+          if (dragged.current && event.detail !== 0) return;
+          if (run?.state === 'result' && item.done) onAgent();
+          else onInspect(event.currentTarget);
         }} onPointerDown={event => {
           if (!event.isPrimary || event.button !== 0) return;
           dragged.current = false;
@@ -331,7 +374,7 @@ function TodoRow(props: RowProps) {
           if (event.pointerId !== pull.current?.id) return;
           const trigger = canPull && pull.current.distance >= pullThreshold;
           cancel();
-          if (trigger) onAgent();
+          if (trigger) props.onPull();
         }} onPointerCancel={cancel} onLostPointerCapture={cancel}
           onKeyDown={event => { if (event.key === 'Escape') cancel(); }}>
           <span className="todo-title">{title}</span>
