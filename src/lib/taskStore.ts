@@ -316,6 +316,32 @@ function blankItem(parentId: string | null, order: number, type: 'task' | 'secti
   };
 }
 
+export type BatchAction = 'complete' | 'delete' | 'today' | 'unschedule';
+
+/** 子タスクを含む確認用の対象一覧。ロックや削除済みの選択があれば全体を中止する。 */
+export function batchTargets(items: ItemMap, ids: readonly string[], action: BatchAction): string[] | null {
+  const selected = new Set(ids);
+  const children = new Map<string, string[]>();
+  if (selected.size && (action === 'complete' || action === 'delete')) {
+    for (const item of Object.values(items)) {
+      if (!isLive(item) || !item.parentId) continue;
+      const siblings = children.get(item.parentId);
+      if (siblings) siblings.push(item.id);
+      else children.set(item.parentId, [item.id]);
+    }
+  }
+
+  const targets: string[] = [];
+  const pending = new Set(selected);
+  for (const id of pending) {
+    const item = items[id];
+    if (!isLive(item) || item.type !== 'task' || item.locked) return null;
+    if (selected.has(id) || action !== 'complete' || !item.done) targets.push(id);
+    for (const child of children.get(id) ?? []) pending.add(child);
+  }
+  return targets;
+}
+
 export const taskStore = {
   subscribe(listener: () => void): () => void {
     listeners.add(listener);
@@ -467,6 +493,29 @@ export const taskStore = {
     const current = state.items[id];
     if (!isLive(current) || current.type !== 'task' || (locked && current.done) || !!current.locked === locked) return;
     commit(withPatches([{ ...current, locked: locked ? true : undefined }]));
+  },
+
+  batch(ids: readonly string[], action: BatchAction, todayDate: string): number {
+    if (action === 'today' && !isDateString(todayDate)) return 0;
+    const { items } = state;
+    const targets = batchTargets(items, ids, action);
+    // 確認後に子が増えた場合も、選択範囲を勝手に広げない。
+    if (!targets || targets.length !== new Set(ids).size) return 0;
+    const now = Date.now();
+    const patches: Item[] = [];
+    for (const id of targets) {
+      const item = items[id];
+      if (action === 'delete') {
+        patches.push({ ...item, deletedAt: now });
+      } else if (action === 'complete') {
+        if (!item.done) patches.push({ ...item, done: true, completedBy: 'user', completedByClient: undefined });
+      } else {
+        const assignedDate = action === 'today' ? todayDate : undefined;
+        if (item.assignedDate !== assignedDate) patches.push({ ...item, assignedDate });
+      }
+    }
+    if (patches.length) commit(withPatches(patches));
+    return patches.length;
   },
 
   toggleDone(id: string): boolean {
