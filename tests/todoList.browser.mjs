@@ -159,12 +159,15 @@ try {
   await input.fill('ミーティングの資料を送る');
   await input.press('Enter');
   await page.getByText('ミーティングの資料を送る', { exact: true }).waitFor();
-  await input.fill('書きかけ');
+  const draft = '書きかけの長いタスク'.repeat(4);
+  await input.fill(draft);
+  const draftHeight = (await input.boundingBox()).height;
   await enterTaskEditing(page);
   assert.equal(await page.getByRole('tab', { name: /today/ }).getAttribute('aria-selected'), 'true');
   assert.equal(await page.locator('.app-nav').count(), 0);
   await page.getByRole('button', { name: '編集を終了' }).tap();
-  assert.equal(await input.inputValue(), '書きかけ');
+  assert.equal(await input.inputValue(), draft);
+  assert.equal((await input.boundingBox()).height, draftHeight);
   await input.fill('');
   await page.getByRole('button', { name: 'To do に戻る' }).tap();
   await count(6);

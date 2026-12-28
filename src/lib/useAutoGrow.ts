@@ -15,10 +15,13 @@ export function useAutoGrow(value: string) {
     fit();
     let width = el.clientWidth;
     let active = true;
+    let frame = 0;
     const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
+      if (!el.clientWidth || el.clientWidth === width) return;
       width = el.clientWidth;
-      fit();
+      // Changing height during resize delivery triggers a second notification in WebKit.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
     });
     observer.observe(el);
     const fitAfterFonts = () => { if (active) fit(); };
@@ -26,6 +29,7 @@ export function useAutoGrow(value: string) {
     document.fonts.addEventListener('loadingdone', fitAfterFonts);
     return () => {
       active = false;
+      cancelAnimationFrame(frame);
       observer.disconnect();
       document.fonts.removeEventListener('loadingdone', fitAfterFonts);
     };
