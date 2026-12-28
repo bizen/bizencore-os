@@ -72,5 +72,5 @@ export function useTerminalAgent(account: string | null) {
       inflight.current.delete(id);
     }
   }
-  return { account, bots, ready: !!feed, runs, quick, remember, send, requests };
+  return { account, bots, dotPending: feed?.dotPending, ready: !!feed, runs, quick, remember, send, requests };
 }

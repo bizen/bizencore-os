@@ -46,7 +46,14 @@ const { outputFiles } = await build({
       const mutate = async () => ({});
       mutate.withOptimisticUpdate = () => mutate;
       window.botActions = [];
-      export const useMutation = ref => getFunctionName(ref) === 'agent:submit' ? submit : getFunctionName(ref).startsWith('grokBot:')
+      window.setDot = state => {
+        window.dot = state;
+        window.dispatchEvent(new Event('draftChanged'));
+      };
+      export const useMutation = ref => getFunctionName(ref) === 'agent:prepareDot' ? async args => {
+        window.dotArgs = args;
+        window.setDot({ id: 'dot', expiresAt: Date.now() + 600000 });
+      } : getFunctionName(ref) === 'agent:disconnect' ? async () => window.setDot(null) : getFunctionName(ref) === 'agent:submit' ? submit : getFunctionName(ref).startsWith('grokBot:')
         ? async args => window.botActions.push([getFunctionName(ref), args]) : mutate;
       export const useAction = () => mutate;
       export const useAuth = () => ({ userId: 'alice', isSignedIn: true, isLoaded: true });
@@ -56,9 +63,11 @@ const { outputFiles } = await build({
       export const SignInButton = ({ children }) => children, UserButton = () => null;
       export function useQuery(query, args) {
         const data = useSyncExternalStore(subscribe, drafts);
+        const dot = useSyncExternalStore(subscribe, () => window.dot);
         if (args === 'skip') return;
         switch (getFunctionName(query)) {
-          case 'agent:list': return { bots: data ? [{ id: 'dot', name: 'ChatGPT Dots' }, { id: 'orca', name: 'OrcaBot' }] : [], runs: JSON.parse(data || '[]') };
+          case 'agent:list': return { dotPending: dot?.expiresAt ? dot : null,
+            bots: data ? [{ id: 'dot', name: 'ChatGPT Dots' }, { id: 'orca', name: 'OrcaBot' }] : dot?.viaMcp ? [dot] : [], runs: JSON.parse(data || '[]') };
           case 'agent:detail': return JSON.parse(data).find(run => run.taskId === args.taskId);
           case 'accountDeletion:status': return { userId: 'alice', phase: 'active' };
           case 'grokBot:inbox': return {
@@ -324,6 +333,20 @@ try {
   const bots = page.getByRole('dialog', { name: '自分のBot' });
   await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.promptText = text; } } }));
   await bots.getByRole('button', { name: 'ChatGPT Dotsの接続文をコピー' }).tap();
+  await bots.getByText(/まで接続待ち/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.dotArgs), { expectedUserId: 'alice' });
+  assert.ok(await page.evaluate(() => window.promptText.includes('connect_dot') && !/Bearer|claim_dot_job|https:|店舗で返品/.test(window.promptText)));
+  await bots.getByRole('button', { name: '取り消す' }).tap();
+  await bots.getByText(/まで接続待ち/).waitFor({ state: 'detached' });
+  await bots.getByRole('button', { name: 'ChatGPT Dotsの接続文をコピー' }).tap();
+  await page.evaluate(() => window.setDot({ id: 'dot', viaMcp: true, name: 'ChatGPT Dots' }));
+  await bots.getByText(/接続済み/).waitFor();
+  await bots.getByRole('button', { name: '実行文をコピー' }).tap();
+  assert.ok(await page.evaluate(() => window.promptText.includes('claim_dot_job') && window.promptText.includes('report_dot_job') && !window.promptText.includes('15分ごと')));
+  await bots.getByRole('button', { name: '定期実行の設定文' }).tap();
+  assert.ok(await page.evaluate(() => window.promptText.includes('15分ごと')));
+  await page.screenshot({ path: '/private/tmp/terminal-dot-connected.png' });
+  await bots.getByRole('button', { name: 'OrcaBotの接続文をコピー' }).tap();
   await bots.getByText(/10分以内/).waitFor();
   assert.ok(await page.evaluate(() => window.promptText.includes('https://fixture.convex.site/agent') && !window.promptText.includes('店舗で返品')));
   await bots.getByRole('button', { name: '閉じる' }).tap();

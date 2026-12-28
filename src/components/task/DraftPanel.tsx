@@ -3,7 +3,7 @@ import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../convex/_generated/api';
 import type { Item } from '../../lib/taskModel';
-import { BotConnections } from './BotConnections';
+import { BotConnections, DotInstructions } from './BotConnections';
 import { runStatus, type Command, type Run, type TerminalAgent } from './useTerminalAgent';
 
 export function DraftPanel({ agent, item, run, close, complete }: {
@@ -14,7 +14,7 @@ export function DraftPanel({ agent, item, run, close, complete }: {
   const [remember, setRemember] = useState(!!agent.quick);
   const [selected, setSelected] = useState(agent.quick ?? agent.bots[0]?.id);
   const bot = agent.bots.find(bot => bot.id === selected) ?? agent.bots[0];
-  const connected = agent.bots.some(bot => bot.id === run?.botId);
+  const connected = agent.bots.find(bot => bot.id === run?.botId);
   const [copy, setCopy] = useState<'ready' | 'copied' | 'failed'>('ready');
   const request = agent.requests.get(item.id);
   const active = run?.state === 'queued' || run?.state === 'running';
@@ -33,7 +33,7 @@ export function DraftPanel({ agent, item, run, close, complete }: {
   return <section className="agent-draft" aria-busy={request?.pending}>
     {run && run.state !== 'cancelled' && <>
       <h3>{run.botName} · {run.headline || runStatus(run).label}</h3>
-      {run.state === 'queued' && <p>Botが次に確認したときに受け取ります。画面は閉じて大丈夫です。</p>}
+      {run.state === 'queued' && (connected?.viaMcp ? <DotInstructions manualOnly /> : <p>Botが次に確認したときに受け取ります。画面は閉じて大丈夫です。</p>)}
       {run.state === 'running' && <p>Botが受け取りました。取り消してもBot側の作業が続く場合があります。</p>}
       {content?.context && <p>{content.context}</p>}
       {!!content?.answers.length && <details>

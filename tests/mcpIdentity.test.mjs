@@ -27,3 +27,39 @@ test('MCP initialization advertises the public Cirno app icon without accessing 
     assert.equal(png.readUInt32BE(20), 512);
   }
 });
+
+test('Dot tools opt in on the web host and use only the dedicated queue', async () => {
+  const calls = [];
+  function host(dotTools) {
+    const { handler } = createBizencoreMcp({
+      signingKey: new Uint8Array(32).fill(1), readApp: async () => '', dotTools,
+      fetchData: async (_, path, args) => {
+        calls.push([path, args]);
+        return { 'dot/connect': { connected: true }, 'dot/claim': { job: null }, 'dot/report': { accepted: true } }[path];
+      },
+    });
+    return async (method, params = {}) => {
+      const response = await handler(new Request('https://fixture.test/mcp', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      }));
+      const text = await response.text();
+      return JSON.parse(text.split('\n').find(line => line.startsWith('data: '))?.slice(6) ?? text);
+    };
+  }
+  const web = host(true);
+  const names = async rpc => (await rpc('tools/list')).result.tools.map(t => t.name).filter(n => n.includes('_dot')).sort();
+  assert.deepEqual(await names(host(false)), []);
+  assert.deepEqual(await names(web), ['claim_dot_job', 'connect_dot', 'report_dot_job']);
+  const call = (name, args = {}) => web('tools/call', { name, arguments: args });
+  const result = async (...args) => JSON.parse((await call(...args)).result.content[0].text);
+  assert.deepEqual(await result('connect_dot'), { connected: true });
+  assert.deepEqual(await result('claim_dot_job'), { job: null });
+  const report = { taskId: 't1', attempt: 1, headline: '完成', kind: 'result', body: '本文' };
+  assert.deepEqual(await result('report_dot_job', report), { accepted: true });
+  for (const invalid of [{ body: '  ' }, { attempt: 0 }, { headline: 'x'.repeat(121) }, { kind: 'complete' }]) {
+    const response = await call('report_dot_job', { ...report, ...invalid });
+    assert.ok(response.error || response.result.isError);
+  }
+  assert.deepEqual(calls, [['dot/connect', {}], ['dot/claim', {}], ['dot/report', report]]);
+});

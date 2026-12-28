@@ -75,6 +75,7 @@ async function fetchConvex(
 }
 
 const instance = createBizencoreMcp({
+  dotTools: true,
   signingKey: createHash('sha256').update(mcpSecret()).digest(),
   fetchData: fetchConvex,
   readApp: () => readFile(join(process.cwd(), 'dist-mcp/index.html'), 'utf8'),
