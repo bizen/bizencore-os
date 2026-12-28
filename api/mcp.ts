@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { clerkPublishableKey, clerkSecretKey, convexSiteUrl, mcpSecret } from './_lib/env.js';
 
+import { registerDotEvents } from './_lib/dotEvents.js';
 import { createBizencoreMcp } from './_lib/mcpServer.js';
 import { mcpClientName } from '../src/lib/mcpClientName.js';
 
@@ -76,6 +77,7 @@ async function fetchConvex(
 
 const instance = createBizencoreMcp({
   dotTools: true,
+  registerEvents: server => registerDotEvents(server, fetchConvex, mcpSecret()),
   signingKey: createHash('sha256').update(mcpSecret()).digest(),
   fetchData: fetchConvex,
   readApp: () => readFile(join(process.cwd(), 'dist-mcp/index.html'), 'utf8'),

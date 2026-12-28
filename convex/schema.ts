@@ -71,6 +71,10 @@ export default defineSchema({
     agentBots: defineTable({
         userId: v.string(), name: v.union(v.literal('ChatGPT Dots'), v.literal('OrcaBot'), v.literal('Grok Bot')),
         viaMcp: v.optional(v.literal(true)),
+        autoPendingUntil: v.optional(v.number()), autoNonce: v.optional(v.string()),
+        subscription: v.optional(v.object({
+            id: v.string(), box: v.string(), expiresAt: v.number(), verifiedAt: v.number(),
+        })),
         pairingHash: v.optional(v.string()), expiresAt: v.optional(v.number()), tokenHash: v.optional(v.string()),
         connectedAt: v.optional(v.number()), lastSeen: v.optional(v.number()),
     }).index('by_user', ['userId']).index('by_pairing', ['pairingHash']).index('by_token', ['tokenHash']),
@@ -82,7 +86,13 @@ export default defineSchema({
         state: v.union(v.literal('queued'), v.literal('running'), v.literal('question'), v.literal('result'),
             v.literal('failed'), v.literal('cancelled')),
         headline: v.string(),
-    }).index('by_user', ['userId']).index('by_user_task', ['userId', 'taskId'])
+        requestId: v.optional(v.string()),
+        event: v.optional(v.object({
+            id: v.string(), subscriptionId: v.string(), at: v.number(), tries: v.number(),
+            state: v.union(v.literal('pending'), v.literal('sent'), v.literal('failed')),
+        })),
+    }).index('by_bot_request', ['botId', 'requestId'])
+      .index('by_user', ['userId']).index('by_user_task', ['userId', 'taskId'])
       .index('by_bot_state', ['botId', 'state', 'updatedAt']),
     agentContent: defineTable({
         userId: v.string(), answers: v.array(v.object({ question: v.string(), answer: v.string() })),

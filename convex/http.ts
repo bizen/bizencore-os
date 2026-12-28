@@ -110,7 +110,7 @@ function route(run: (ctx: Parameters<Parameters<typeof httpAction>[0]>[0], body:
 }
 
 const http = httpRouter();
-for (const action of ['connect', 'claim', 'report']) {
+for (const action of ['connect', 'claim', 'report', 'subscription', 'subscribe', 'unsubscribe']) {
     http.route({
         path: '/mcp/dot/' + action,
         method: 'POST',
@@ -122,10 +122,21 @@ for (const action of ['connect', 'claim', 'report']) {
                 if (!connected) throw new Error('Start the ChatGPT Dots connection in Terminal, then retry within 10 minutes.');
                 return { connected };
             }
+            if (action === 'subscription' || action === 'subscribe' || action === 'unsubscribe') {
+                const { id, nonce, box, expiresAt, verifiedAt } = body;
+                if (typeof id !== 'string' || !id) throw new Error('Missing subscription ID.');
+                if (action === 'subscription') return ctx.runMutation(internal.agent.subscription, { userId, id });
+                if (action === 'unsubscribe') return ctx.runMutation(internal.agent.unsubscribe, { userId, id });
+                if (typeof nonce !== 'string' || typeof box !== 'string' || typeof expiresAt !== 'number'
+                    || typeof verifiedAt !== 'number') throw new Error('Invalid subscription.');
+                return ctx.runMutation(internal.agent.subscribe, { userId, id, nonce, box, expiresAt, verifiedAt });
+            }
             const credential = { dotUserId: userId };
             const disconnected = 'ChatGPT Dots is disconnected. Stop polling and reconnect in Terminal.';
             if (action === 'claim') {
-                const result = await ctx.runMutation(internal.agent.claim, { credential });
+                const { requestId } = body;
+                if (requestId !== undefined && typeof requestId !== 'string') throw new Error('Invalid request ID.');
+                const result = await ctx.runMutation(internal.agent.claim, { credential, requestId });
                 if (!result) throw new Error(disconnected);
                 return result;
             }

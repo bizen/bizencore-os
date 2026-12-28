@@ -38,9 +38,11 @@ export const list = query({
         const dot = bots.find(bot => bot.viaMcp);
         return {
             dotPending: dot?.expiresAt && dot.expiresAt > Date.now() ? { id: dot._id, expiresAt: dot.expiresAt } : null,
-            bots: bots.filter(connected).map(bot => ({ id: bot._id, name: bot.name, lastSeen: bot.lastSeen, viaMcp: bot.viaMcp })),
-            runs: rows.map(({ taskId, attempt, taskVersion, state, headline, botId, botName }) =>
-                ({ taskId, attempt, taskVersion, state, headline, botId, botName })) };
+            bots: bots.filter(connected).map(bot => ({ id: bot._id, name: bot.name, lastSeen: bot.lastSeen, viaMcp: bot.viaMcp,
+                autoPendingUntil: bot.autoPendingUntil, autoUntil: bot.subscription?.expiresAt })),
+            runs: rows.map(({ taskId, attempt, taskVersion, state, headline, botId, botName, requestId, event }) =>
+                ({ taskId, attempt, taskVersion, state, headline, botId, botName, requestId, delivery: event?.state,
+                    renotifyAt: event && event.state !== 'failed' ? event.at + 30_000 : undefined })) };
     },
 });
 
@@ -108,9 +110,12 @@ export const submit = mutation({
         const contentId = run?.contentId ?? await ctx.db.insert('agentContent', { userId, answers });
         if (run) await ctx.db.patch(contentId, { answers, revision, context: undefined, draft: reset ? undefined : content?.draft });
         const attempt = expectedAttempt + 1;
-        const next = { userId, botId: bot._id, botName: bot.name, taskId, taskVersion, attempt, contentId, updatedAt: now, state: 'queued' as const, headline: '' };
+        const requestId = bot.viaMcp ? crypto.randomUUID() : undefined;
+        const event = newEvent(bot, now);
+        const next = { requestId, event, userId, botId: bot._id, botName: bot.name, taskId, taskVersion, attempt, contentId, updatedAt: now, state: 'queued' as const, headline: '' };
         const id = run?._id ?? await ctx.db.insert('agentRuns', next);
         if (run) await ctx.db.patch(id, next);
+        if (event) await ctx.scheduler.runAfter(0, internal.dotDelivery.send, { id, eventId: event.id });
         await ctx.scheduler.runAfter(lifetime, internal.agent.expire, { id, attempt });
         return 'ok' as const;
     },
@@ -210,12 +215,15 @@ async function authenticatedBot(ctx: MutationCtx, auth: Infer<typeof credential>
 }
 
 export const claim = internalMutation({
-    args: { credential },
-    handler: async (ctx, { credential }) => {
+    args: { credential, requestId: v.optional(v.string()) },
+    handler: async (ctx, { credential, requestId }) => {
         const bot = await authenticatedBot(ctx, credential);
         if (!bot) return null;
-        const run = await ctx.db.query('agentRuns').withIndex('by_bot_state', q => q.eq('botId', bot._id).eq('state', 'queued')).first();
-        if (!run || run.userId !== bot.userId) return { job: null };
+        if (bot.viaMcp && !requestId) return { job: null };
+        const run = bot.viaMcp
+            ? await ctx.db.query('agentRuns').withIndex('by_bot_request', q => q.eq('botId', bot._id).eq('requestId', requestId)).unique()
+            : await ctx.db.query('agentRuns').withIndex('by_bot_state', q => q.eq('botId', bot._id).eq('state', 'queued')).first();
+        if (!run || run.state !== 'queued' || run.userId !== bot.userId || run.updatedAt + lifetime <= Date.now()) return { job: null };
         const task = await currentInput(ctx, run);
         const content = await ctx.db.get(run.contentId);
         if (!task || content?.userId !== bot.userId) return { job: null };
@@ -240,5 +248,130 @@ export const report = internalMutation({
         else await ctx.db.patch(run.contentId, { context: body });
         await ctx.db.patch(run._id, { state: kind === 'progress' ? 'running' : kind, headline, updatedAt: Date.now() });
         return true;
+    },
+});
+
+async function stopAuto(ctx: MutationCtx, bot: Doc<'agentBots'>) {
+    await ctx.db.patch(bot._id, { autoNonce: undefined, autoPendingUntil: undefined, subscription: undefined });
+    if (!bot.subscription) return;
+    const queued = await ctx.db.query('agentRuns').withIndex('by_bot_state', q => q.eq('botId', bot._id).eq('state', 'queued')).collect();
+    for (const row of queued) {
+        if (row.event) await ctx.db.patch(row._id, { event: undefined, requestId: crypto.randomUUID() });
+    }
+}
+
+export const setDotAuto = mutation({
+    args: { ...owner, enabled: v.boolean() },
+    handler: async (ctx, { expectedUserId, enabled }) => {
+        await requireOwner(ctx, expectedUserId);
+        const bot = await dotFor(ctx, expectedUserId);
+        if (!bot?.viaMcp || !connected(bot)) throw new ConvexError('ChatGPT Dotsを接続してください。');
+        if (enabled && bot.subscription && bot.subscription.expiresAt > Date.now()) return;
+        await stopAuto(ctx, bot);
+        if (enabled) await ctx.db.patch(bot._id, { autoPendingUntil: Date.now() + pairingLifetime, autoNonce: crypto.randomUUID() });
+    },
+});
+
+const subscriptionKey = { userId: v.string(), id: v.string() };
+
+async function permittedDot(ctx: QueryCtx, userId: string, id: string) {
+    const bot = await dotFor(ctx, userId);
+    if (!bot?.viaMcp || !connected(bot) || !bot.autoNonce || !await accountActive(ctx, userId)) return null;
+    const allowed = bot.subscription
+        ? bot.subscription.id === id && bot.subscription.expiresAt > Date.now()
+        : (bot.autoPendingUntil ?? 0) > Date.now();
+    return allowed ? bot : null;
+}
+
+export const subscription = internalMutation({
+    args: subscriptionKey,
+    handler: async (ctx, { userId, id }) => {
+        const bot = await permittedDot(ctx, userId, id);
+        return bot ? { nonce: bot.autoNonce, current: bot.subscription } : null;
+    },
+});
+
+export const subscribe = internalMutation({
+    args: { ...subscriptionKey, nonce: v.string(), box: v.string(), expiresAt: v.number(), verifiedAt: v.number() },
+    handler: async (ctx, { userId, nonce, ...subscription }) => {
+        const bot = await permittedDot(ctx, userId, subscription.id);
+        if (!bot || bot.autoNonce !== nonce || subscription.expiresAt <= Date.now()) return false;
+        await ctx.db.patch(bot._id, { subscription, autoNonce: crypto.randomUUID(), autoPendingUntil: undefined });
+        await ctx.scheduler.runAt(subscription.expiresAt, internal.agent.expireSubscription,
+            { botId: bot._id, expiresAt: subscription.expiresAt });
+        return true;
+    },
+});
+
+export const expireSubscription = internalMutation({
+    args: { botId: v.id('agentBots'), expiresAt: v.number() },
+    handler: async (ctx, { botId, expiresAt }) => {
+        const bot = await ctx.db.get(botId);
+        if (bot?.subscription?.expiresAt === expiresAt && expiresAt <= Date.now()) await stopAuto(ctx, bot);
+    },
+});
+
+export const unsubscribe = internalMutation({
+    args: subscriptionKey,
+    handler: async (ctx, { userId, id }) => {
+        const bot = await dotFor(ctx, userId);
+        if (bot?.subscription?.id === id) await stopAuto(ctx, bot);
+        return {};
+    },
+});
+
+function newEvent(bot: Doc<'agentBots'>, at: number) {
+    if (!bot.viaMcp || !bot.subscription || bot.subscription.expiresAt <= at) return;
+    return { id: crypto.randomUUID(), subscriptionId: bot.subscription.id, at, tries: 0, state: 'pending' as const };
+}
+
+export const renotify = mutation({
+    args: { ...target, expectedAttempt: v.number() },
+    handler: async (ctx, { expectedUserId, taskId, expectedAttempt }) => {
+        await requireOwner(ctx, expectedUserId);
+        const run = await runFor(ctx, expectedUserId, taskId);
+        if (!run?.requestId || run.state !== 'queued' || run.attempt !== expectedAttempt || run.updatedAt + lifetime <= Date.now()) {
+            throw new ConvexError('この依頼は再通知できません。');
+        }
+        const bot = await ctx.db.get(run.botId);
+        const event = bot?.userId === expectedUserId && newEvent(bot, Date.now());
+        if (!event) throw new ConvexError('自動受取の設定を確認してください。');
+        if (run.event && run.event.state !== 'failed' && event.at - run.event.at < 30_000) {
+            throw new ConvexError('再通知は前回の通知から30秒後にできます。');
+        }
+        if (!await currentInput(ctx, run)) return;
+        await ctx.db.patch(run._id, { event });
+        await ctx.scheduler.runAfter(0, internal.dotDelivery.send, { id: run._id, eventId: event.id });
+    },
+});
+
+const delivery = { id: v.id('agentRuns'), eventId: v.string() };
+export const deliveryTarget = internalMutation({
+    args: delivery,
+    handler: async (ctx, { id, eventId }) => {
+        const run = await ctx.db.get(id);
+        if (!run?.requestId || run.event?.id !== eventId || run.event.state !== 'pending' || run.state !== 'queued'
+            || run.updatedAt + lifetime <= Date.now()) return null;
+        const bot = await ctx.db.get(run.botId);
+        if (bot?.userId !== run.userId || bot.subscription?.id !== run.event.subscriptionId
+            || bot.subscription.expiresAt <= Date.now() || !await currentInput(ctx, run)) return null;
+        return { userId: run.userId, subscriptionId: bot.subscription.id, box: bot.subscription.box,
+            requestId: run.requestId, at: run.event.at };
+    },
+});
+
+export const deliveryResult = internalMutation({
+    args: { ...delivery, status: v.number() },
+    handler: async (ctx, { id, eventId, status }) => {
+        const run = await ctx.db.get(id);
+        if (run?.event?.id !== eventId || run.event.state !== 'pending' || run.state !== 'queued') return;
+        const bot = await ctx.db.get(run.botId);
+        if (bot?.subscription?.id !== run.event.subscriptionId) return;
+        if (status === 410) return await stopAuto(ctx, bot);
+        const retryable = !status || status === 408 || status === 429 || status >= 500;
+        const delay = retryable && [5_000, 30_000, 120_000, 600_000][run.event.tries];
+        const state = status >= 200 && status < 300 ? 'sent' : delay ? 'pending' : 'failed';
+        await ctx.db.patch(id, { event: { ...run.event, state, tries: run.event.tries + 1 } });
+        if (delay) await ctx.scheduler.runAfter(delay, internal.dotDelivery.send, { id, eventId });
     },
 });

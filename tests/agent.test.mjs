@@ -3,17 +3,24 @@ import { createHash, randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { build } from 'esbuild';
 import { convexTest } from 'convex-test';
-import { api } from '../convex/_generated/api.js';
+import { EventEmitter } from 'node:events';
+import https from 'node:https';
+import { Readable } from 'node:stream';
+import { Webhook } from 'standardwebhooks';
+import { api, internal } from '../convex/_generated/api.js';
 
 const { outputFiles } = await build({
   stdin: { resolveDir: process.cwd(), contents: `
+    export * as dotDelivery from './convex/dotDelivery';
+    export { createBizencoreMcp } from './api/_lib/mcpServer';
+    export { registerDotEvents } from './api/_lib/dotEvents';
     export * as agent from './convex/agent';
     export * as sync from './convex/sync';
     export {default as http} from './convex/http';
     export {default as schema} from './convex/schema';` },
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
-const { agent, http, schema, sync } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+const { agent, http, schema, sync, createBizencoreMcp, registerDotEvents, dotDelivery } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 const owner = { expectedUserId: 'alice' };
 const target = { ...owner, taskId: 'a' };
 const question = { kind: 'question', headline: '開催日はいつですか？', body: '案内文に記載します。' };
@@ -21,7 +28,7 @@ const result = { kind: 'result', headline: '案内文', body: '金曜日にお�
 
 async function setup(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const db = convexTest(schema, { './_generated/api.js': () => ({}), './agent.ts': () => agent, './sync.ts': () => sync, './http.ts': () => ({ default: http }) });
+  const db = convexTest(schema, { './_generated/api.js': () => ({}), './agent.ts': () => agent, './dotDelivery.ts': () => dotDelivery, './sync.ts': () => sync, './http.ts': () => ({ default: http }) });
   const alice = db.withIdentity({ subject: 'alice' });
   const bob = db.withIdentity({ subject: 'bob' });
   const task = await db.run(async ctx => {
@@ -187,10 +194,10 @@ test('Dot receives only its assigned job over MCP and cannot write after disconn
   assert.equal(await bot.claim(), null);
   assert.equal((await dot('claim', { clientId: 'unknown' })).status, 400);
   assert.equal((await dot('claim', { userId: 'bob' })).status, 400);
-  assert.deepEqual(await (await dot('claim')).json(), { job: {
+  assert.deepEqual(await (await dot('claim', { requestId: (await run()).requestId })).json(), { job: {
     taskId: 'a', attempt: 1, title: '案内文を書く', note: '社内向け', completionCriteria: '短く', answers: [],
   } });
-  assert.deepEqual(await (await dot('claim')).json(), { job: null });
+  assert.deepEqual(await (await dot('claim', { requestId: (await run()).requestId })).json(), { job: null });
   assert.ok((await list()).bots.find(b => b.id === botId).lastSeen);
   const report = (data, attempt = 1) => dot('report', { taskId: 'a', attempt, ...data });
   assert.equal((await bot.report(1, result)).status, 409);
@@ -199,15 +206,15 @@ test('Dot receives only its assigned job over MCP and cannot write after disconn
   }
   assert.deepEqual(await (await report(question)).json(), { accepted: true });
   await submit(1, { kind: 'answer', text: '金曜日' });
-  assert.deepEqual((await (await dot('claim')).json()).job.answers, [{ question: question.headline, answer: '金曜日' }]);
+  assert.deepEqual((await (await dot('claim', { requestId: (await run()).requestId })).json()).job.answers, [{ question: question.headline, answer: '金曜日' }]);
   assert.equal((await report(result)).status, 400);
   assert.deepEqual(await (await report(result, 2)).json(), { accepted: true });
   assert.equal((await alice.query(api.agent.detail, target)).draft, result.body);
   await submit(2, { kind: 'revise', text: 'もっと丁寧に' });
-  await dot('claim');
+  await dot('claim', { requestId: (await run()).requestId });
   await alice.mutation(api.agent.disconnect, { ...owner, botId });
   assert.equal((await report(result, 3)).status, 400);
-  assert.equal((await dot('claim')).status, 400);
+  assert.equal((await dot('claim', { requestId: (await run()).requestId })).status, 400);
   assert.equal((await run()).state, 'cancelled');
 });
 
@@ -237,4 +244,171 @@ test('an existing bearer Dot cannot be taken over through OAuth', async t => {
   assert.equal((await legacy.claim()).taskId, 'a');
   assert.equal((await dot('report', { ...result, taskId: 'a', attempt: 1 })).status, 400);
   assert.equal((await legacy.report(1, result)).status, 200);
+});
+
+async function automatic(t) {
+  const fixture = await setup(t);
+  const { db, alice, list } = fixture;
+  const dot = dotGateway(t, db);
+  await alice.mutation(api.agent.prepareDot, owner);
+  const botId = (await list()).dotPending.id;
+  assert.equal((await dot('connect')).status, 200);
+  const enable = enabled => alice.mutation(api.agent.setDotAuto, { ...owner, enabled });
+  const stored = () => db.run(ctx => ctx.db.get(botId));
+  const fetchData = async (_, path, data) => {
+    const response = await dot(path.slice(4), data);
+    assert.ok(response.ok);
+    return response.json();
+  };
+  const { handler } = createBizencoreMcp({
+    dotTools: true, signingKey: randomBytes(32), readApp: async () => '', fetchData,
+    registerEvents: server => registerDotEvents(server, fetchData, process.env.MCP_SHARED_SECRET),
+  });
+  async function rpc(method, params = {}, version = '2025-11-25', clientId = 'https://chatgpt.com/oauth/client.json') {
+    if (version === '2026-07-28') params = { ...params, _meta: {
+      'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {},
+      'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' },
+    } };
+    const req = new Request('https://fixture.test/mcp', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': version, 'mcp-method': method },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    });
+    req.auth = { token: 'fixture', clientId, scopes: [], extra: { userId: 'alice' } };
+    const raw = await (await handler(req)).text();
+    return JSON.parse(raw.split('\n').find(line => line.startsWith('data: '))?.slice(6) ?? raw);
+  }
+  const delivery = { url: 'https://hooks.chatgpt.com/fixture', mode: 'webhook', secret: 'whsec_' + randomBytes(32).toString('base64') };
+  const subscribe = (change = {}) => rpc('events/subscribe', { name: 'terminal.job.queued', arguments: {},
+    cursor: null, delivery: { ...delivery, ...change } });
+  const receiver = { status: 200, messages: [] };
+  t.mock.method(https, 'request', (_, { headers }, respond) => {
+    const req = new EventEmitter();
+    req.end = raw => {
+      const body = JSON.parse(raw);
+      receiver.messages.push({ body, headers, raw });
+      const res = Readable.from([Buffer.from(JSON.stringify({ challenge: body.challenge }))]);
+      res.statusCode = receiver.status;
+      respond(res);
+    };
+    return req;
+  });
+  const send = async () => {
+    const row = await db.run(ctx => ctx.db.query('agentRuns').withIndex('by_user_task', q => q.eq('userId', 'alice').eq('taskId', 'a')).unique());
+    await db.action(internal.dotDelivery.send, { id: row._id, eventId: row.event.id });
+  };
+  return { ...fixture, rpc, stored, enable, subscribe, dot, receiver, delivery, send, start: { kind: 'start', botId } };
+}
+
+test('MCP Events discovery, challenge, rotation, encrypted storage, owner approval and revocation', async t => {
+  const { rpc, stored, subscribe, enable, receiver, delivery, list, dot, bob } = await automatic(t);
+  const init = await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  assert.deepEqual(init.result.capabilities.events, {});
+  assert.deepEqual((await rpc('server/discover', {}, '2026-07-28')).result.capabilities.events, {});
+  for (const version of ['2025-11-25', '2026-07-28']) {
+    assert.equal((await rpc('events/list', {}, version)).result.events[0].name, 'terminal.job.queued');
+  }
+  assert.deepEqual((await rpc('events/list', {}, undefined, 'other')).result.events, []);
+  assert.ok((await subscribe()).error);
+  await assert.rejects(bob.mutation(api.agent.setDotAuto, { ...owner, enabled: true }));
+  await enable(true);
+  assert.ok((await subscribe({ url: 'https://example.org/' })).error);
+  assert.equal(receiver.messages.length, 0);
+  receiver.status = 403;
+  assert.equal((await subscribe()).error.code, -32015);
+  assert.equal((await stored()).subscription, undefined);
+  receiver.status = 200;
+  const { id } = (await subscribe()).result;
+  const bot = await stored();
+  assert.equal(bot.subscription.id, id);
+  assert.ok(!JSON.stringify(bot).includes(delivery.url) && !JSON.stringify(bot).includes(delivery.secret));
+  assert.ok(!JSON.stringify(await list()).includes(bot.subscription.box));
+  assert.equal((await subscribe()).result.id, id);
+  assert.ok((await subscribe({ url: delivery.url + '2' })).error);
+  assert.equal(receiver.messages.length, 2);
+  assert.equal((await subscribe({ secret: 'whsec_' + randomBytes(32).toString('base64') })).result.id, id);
+  assert.equal(receiver.messages.length, 3);
+  const { nonce } = await (await dot('subscription', { id })).json();
+  const stop = url => rpc('events/unsubscribe', { name: 'terminal.job.queued', arguments: {}, delivery: { mode: 'webhook', url } });
+  await stop(delivery.url + '/unrelated');
+  assert.ok((await stored()).subscription);
+  assert.deepEqual((await stop(delivery.url)).result, {});
+  assert.deepEqual((await stop(delivery.url)).result, {});
+  assert.equal((await stored()).subscription, undefined);
+  await enable(true);
+  assert.equal(await (await dot('subscribe', { ...bot.subscription, nonce })).json(), false);
+});
+
+test('signed notification retries keep one event ID and claims never fall through to another request', async t => {
+  const { subscribe, enable, receiver, delivery, send, submit, run, dot, start, alice, db, list } = await automatic(t);
+  await enable(true);
+  const { id } = (await subscribe()).result;
+  await submit(0, start);
+  const { requestId } = await run();
+  receiver.status = 503;
+  await send();
+  assert.equal((await run()).delivery, 'pending');
+  receiver.status = 204;
+  await send();
+  assert.equal((await run()).state, 'queued');
+  assert.equal((await run()).delivery, 'sent');
+  const [, first, second] = receiver.messages;
+  assert.equal(first.raw, second.raw);
+  assert.equal(first.headers['X-MCP-Subscription-Id'], id);
+  assert.deepEqual(new Webhook(delivery.secret).verify(first.raw, first.headers).data, { request_id: requestId });
+  assert.ok(!first.raw.includes('案内文'));
+  await submit(1, { kind: 'cancel' });
+  await alice.mutation(api.agent.submit, { ...owner, taskId: 'b', taskVersion: 1, expectedAttempt: 0, command: start });
+  await submit(1, start);
+  const claim = async data => (await (await dot('claim', data)).json()).job;
+  assert.equal(await claim(), null);
+  assert.equal(await claim({ requestId }), null);
+  const current = (await list()).runs.find(r => r.taskId === 'a');
+  assert.notEqual(current.requestId, requestId);
+  const exact = { requestId: current.requestId };
+  assert.equal((await claim(exact)).taskId, 'a');
+  assert.equal(await claim(exact), null);
+  assert.equal((await dot('report', { ...question, taskId: 'a', attempt: 2 })).status, 200);
+  await submit(2, { kind: 'answer', text: '金曜日' });
+  receiver.status = 413;
+  await send();
+  const row = async () => (await list()).runs.find(r => r.taskId === 'a');
+  assert.equal((await row()).delivery, 'failed');
+  await alice.mutation(api.agent.renotify, { ...target, expectedAttempt: 3 });
+  receiver.status = 410;
+  const stale = (await row()).requestId;
+  await send();
+  assert.equal((await row()).delivery, undefined);
+  assert.equal(await claim({ requestId: stale }), null);
+  assert.equal((await claim({ requestId: (await row()).requestId })).attempt, 3);
+  assert.equal((await db.run(ctx => ctx.db.get(start.botId))).subscription, undefined);
+});
+
+test('the scheduler delivers only new live requests and stops after revocation', async t => {
+  const { db, enable, subscribe, submit, start, run, receiver } = await automatic(t);
+  const advance = async ms => {
+    t.mock.timers.tick(ms);
+    await db.finishInProgressScheduledFunctions();
+  };
+  await submit(0, start);
+  await enable(true);
+  await subscribe();
+  await advance(0);
+  assert.equal(receiver.messages.length, 1);
+  await submit(1, { kind: 'cancel' });
+  await submit(1, start);
+  await submit(2, { kind: 'cancel' });
+  await advance(0);
+  assert.equal(receiver.messages.length, 1);
+  await submit(2, start);
+  receiver.status = 429;
+  await advance(0);
+  assert.equal(receiver.messages.length, 2);
+  await advance(5_000);
+  assert.equal(receiver.messages.length, 3);
+  assert.equal(receiver.messages[1].raw, receiver.messages[2].raw);
+  await enable(false);
+  await advance(30_000);
+  assert.equal(receiver.messages.length, 3);
+  assert.equal((await run()).delivery, undefined);
 });

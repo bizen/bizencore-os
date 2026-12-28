@@ -13,6 +13,7 @@ import type * as accountDeletion from "../accountDeletion.js";
 import type * as agent from "../agent.js";
 import type * as countStocks from "../countStocks.js";
 import type * as crons from "../crons.js";
+import type * as dotDelivery from "../dotDelivery.js";
 import type * as fileCleanup from "../fileCleanup.js";
 import type * as focusedLabels from "../focusedLabels.js";
 import type * as grokBot from "../grokBot.js";
@@ -43,6 +44,7 @@ declare const fullApi: ApiFromModules<{
   agent: typeof agent;
   countStocks: typeof countStocks;
   crons: typeof crons;
+  dotDelivery: typeof dotDelivery;
   fileCleanup: typeof fileCleanup;
   focusedLabels: typeof focusedLabels;
   grokBot: typeof grokBot;

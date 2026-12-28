@@ -54,12 +54,13 @@ test('Dot tools opt in on the web host and use only the dedicated queue', async 
   const call = (name, args = {}) => web('tools/call', { name, arguments: args });
   const result = async (...args) => JSON.parse((await call(...args)).result.content[0].text);
   assert.deepEqual(await result('connect_dot'), { connected: true });
-  assert.deepEqual(await result('claim_dot_job'), { job: null });
+  const requestId = 'fb9ab719-3022-49df-b1d7-3c53d51c4084';
+  assert.deepEqual(await result('claim_dot_job', { request_id: requestId }), { job: null });
   const report = { taskId: 't1', attempt: 1, headline: '完成', kind: 'result', body: '本文' };
   assert.deepEqual(await result('report_dot_job', report), { accepted: true });
   for (const invalid of [{ body: '  ' }, { attempt: 0 }, { headline: 'x'.repeat(121) }, { kind: 'complete' }]) {
     const response = await call('report_dot_job', { ...report, ...invalid });
     assert.ok(response.error || response.result.isError);
   }
-  assert.deepEqual(calls, [['dot/connect', {}], ['dot/claim', {}], ['dot/report', report]]);
+  assert.deepEqual(calls, [['dot/connect', {}], ['dot/claim', { requestId }], ['dot/report', report]]);
 });
