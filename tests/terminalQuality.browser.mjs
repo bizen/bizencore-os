@@ -52,6 +52,19 @@ try {
   const settle = () => page.waitForFunction(() => document.getAnimations().every(a => a.effect.getTiming().iterations === Infinity));
   await settle();
   await page.screenshot({ path: '/private/tmp/terminal-list-quality.png' });
+  const composer = page.locator('.todo-composer');
+  for (const position of ['top', 'middle', 'end']) {
+    await page.evaluate(pos => scrollTo(0, pos === 'top' ? 0 : pos === 'middle' ? 950 : document.body.scrollHeight), position);
+    await settle();
+    const geometry = await composer.evaluate(node => {
+      const shape = getComputedStyle(node, '::after');
+      const gap = innerHeight - node.getBoundingClientRect().bottom + parseFloat(shape.bottom);
+      return [shape.borderBottomLeftRadius, shape.borderBottomRightRadius, Math.round(gap)];
+    });
+    assert.deepEqual(geometry, ['26px', '26px', 16]);
+    await page.screenshot({ path: '/private/tmp/terminal-compose-' + position + '.png' });
+  }
+  await page.evaluate(() => scrollTo(0, 0));
   const detail = page.getByRole('dialog', { name: 'タスクの詳細' });
   const task = page.locator('[data-row-id="demo1"] .todo-text');
   await task.tap();
@@ -103,7 +116,7 @@ try {
   await batch();
   await select(0).tap();
   await select(2).tap();
-  assert.ok(await select(5).isDisabled());
+  assert.ok(await select(5).isEnabled());
   await page.getByText('2件を選択').waitFor();
   await settle();
   await page.screenshot({ path: '/private/tmp/terminal-batch-quality.png' });
@@ -135,7 +148,7 @@ try {
   assert.ok(!(await item(4)).deletedAt);
   await batch();
   await button('すべて選択').tap();
-  await page.getByText('249件を選択').waitFor();
+  await page.getByText('250件を選択').waitFor();
   await button('選択解除').tap();
   await select(0).tap();
   await select(1).tap();
@@ -148,30 +161,60 @@ try {
   assert.equal(await page.locator('.todo').evaluate(node => node.getAnimations({ subtree: true }).length), 0);
   await page.keyboard.press('Escape');
   await check.waitFor();
-  await page.evaluate(() => window.setDot({ id: 'dot', name: 'ChatGPT Dots', viaMcp: true, autoPendingUntil: Date.now() + 600000 }));
+  await page.evaluate(() => {
+    window.setDot({ id: 'dot', name: 'ChatGPT Dots', viaMcp: true });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.setupPrompt = text; } } });
+  });
   await task.tap();
   await button('Botに依頼').tap();
-  await agent.getByRole('checkbox').check();
-  await button('Dotへの実行文を作る').tap();
-  await agent.getByText(/まだDotに届いていません/).waitFor();
+  await button('依頼を保存して設定へ').tap();
+  await agent.getByText(/この依頼と設定中/).waitFor();
+  await page.screenshot({ path: '/private/tmp/terminal-dot-setup.png' });
+  await button('自動受取を設定してコピー').tap();
+  await agent.getByText(/未送信の1件/).waitFor();
+  const first = await page.evaluate(() => JSON.parse(localStorage.drafts)[0]);
+  assert.deepEqual(await page.evaluate(() => window.dotAutoArgs.includeRequestIds), [first.requestId]);
+  assert.match(await page.evaluate(() => window.setupPrompt), /terminal.job.queued/);
   await page.keyboard.press('Escape');
   await agent.waitFor({ state: 'detached' });
-  await task.tap();
-  await button('自動受取の設定を開く').tap();
-  const bots = page.getByRole('dialog', { name: '自分のBot' });
-  await bots.getByText('設定待ち', { exact: true }).waitFor();
-  await bots.getByRole('button', { name: '閉じる' }).tap();
+  const touch = await page.context().newCDPSession(page);
+  const swipe = async n => {
+    const row = page.locator('[data-row-id="demo' + n + '"] .todo-text');
+    await row.scrollIntoViewIfNeeded();
+    const box = await row.boundingBox();
+    for (let i = 0; i <= 7; i++) {
+      await touch.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x: box.x + 12 + 20 * i, y: box.y + 19 }] });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    return row;
+  };
+  const pending = await swipe(2);
+  await pending.getByText('設定後に自動送信').waitFor();
+  assert.equal(await agent.count(), 0);
+  await page.evaluate(() => {
+    window.setDot({ ...window.dot, autoPendingUntil: undefined, autoRequestIds: undefined, autoUntil: Date.now() + 86400000 });
+    window.updateDrafts(JSON.parse(localStorage.drafts).map(run => ({ ...run, delivery: 'sent' })));
+    window.setupPrompt = null;
+  });
+  await task.getByText('通知済み・受取待ち').waitFor();
+  const sent = await swipe(5);
+  await sent.getByText('通知中', { exact: true }).waitFor();
+  assert.equal(await agent.count(), 0);
+  assert.equal(await page.evaluate(() => window.setupPrompt), null);
+  assert.deepEqual(await page.evaluate(() => window.draftActions.map(a => [a.taskId, a.command.botId])),
+    [['demo1', 'dot'], ['demo2', 'dot'], ['demo5', 'dot']]);
+  await swipe(5);
+  await agent.waitFor();
+  assert.equal(await page.evaluate(() => window.draftActions.length), 3);
   await page.keyboard.press('Escape');
-  await agent.waitFor({ state: 'detached' });
-  const row = page.locator('[data-row-id="demo2"] .todo-text');
-  const box = await row.boundingBox();
-  await page.mouse.move(box.x + 12, box.y + 19);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 152, box.y + 19, { steps: 6 });
-  await page.mouse.up();
-  await agent.getByText(/まだDotに届いていません/).waitFor();
-  await row.getByText('実行文をDotに送る').waitFor();
-  assert.deepEqual(await page.evaluate(() => window.draftActions.map(a => a.taskId)), ['demo1', 'demo2']);
+  await page.reload();
+  await page.evaluate(() => window.setDot({ id: 'dot', name: 'ChatGPT Dots', viaMcp: true, autoUntil: Date.now() + 86400000 }));
+  await check.waitFor();
+  const reloaded = await swipe(0);
+  await reloaded.getByText('通知中', { exact: true }).waitFor();
+  assert.equal(await agent.count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.draftActions.map(a => a.command.botId)), ['dot']);
   assert.deepEqual(errors, []);
-  console.log('Passed task details, gesture dismissal, 250 rows, bulk actions, undo, 5 widths, reduced motion, manual Dot pickup and zero page errors.');
+  console.log('Passed task details, gesture dismissal, 250 rows, bulk actions, undo, 5 widths, reduced motion, one-swipe Dot delivery and zero page errors.');
 } finally { await browser.close(); }

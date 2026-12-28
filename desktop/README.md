@@ -40,12 +40,12 @@ mode yet. Ordinary execution never requires decomposition.
 Native operations require the existing account authorization and isolated
 environment MCP. Their capabilities permit only the selected task subtree;
 planning permits reads only. Executions cannot add, delete, move or edit other
-tasks. Parent completion requires already-completed unlocked descendants.
+tasks. Parent completion requires already-completed descendants.
 CLI permission checks are not bypassed. Default progression is manual: the user
 checks the latest MCP state, confirms termination of that CLI, and advances.
 Optional automatic progression terminates the current CLI only after MCP confirms
-the entire unlocked task subtree is complete. Human terminal input suspends
-automatic progression. An incomplete or locked task never auto-advances, and
+the entire task subtree is complete. Human terminal input suspends
+automatic progression. An incomplete task never auto-advances, and
 process exit/output alone cannot complete it. Permission questions remain in the
 terminal. Stop cancels pending preparation as well as the owned process tree;
 another launch waits for verified cleanup. Output stays in bounded, in-memory

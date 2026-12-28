@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowUpRight, Check, ChevronRight, Filter, LoaderCircle, LockKeyhole, Minus, PanelRight, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronRight, Filter, LoaderCircle, Minus, PanelRight, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import { Brand } from '../src/components/Brand';
 import { HandoffIntentControl } from '../src/components/task/HandoffIntentControl';
 import { firstTaskDepths, treeContinuations } from '../src/lib/taskTreeGuides';
@@ -12,7 +12,7 @@ import { boardGroups, filterDue, handoffMessage, pickerRows, taskPath, type DueF
 
 export type Page = { items: Item[]; today_date: string; next_offset?: number };
 type Attachment = { id: string; title: string; kind: string; text?: string; url?: string };
-export type Detail = { id: string; text: string; note?: string; done: boolean; locked?: boolean; due_date?: string; due_time?: string; estimate_minutes?: number; completion_criteria?: string; attachments?: Attachment[]; subtasks?: Detail[] };
+export type Detail = { id: string; text: string; note?: string; done: boolean; due_date?: string; due_time?: string; estimate_minutes?: number; completion_criteria?: string; attachments?: Attachment[]; subtasks?: Detail[] };
 export interface PickerClient {
   connect(): Promise<void>;
   page(offset: number): Promise<Page>;
@@ -54,12 +54,12 @@ function TaskLine({ row, hasChildren, continuations, firstTaskDepth, selected, t
   const carryDays = todayCarryDays(item, today);
   const label = item.type === 'section';
   const color = item.color ? LABEL_COLORS[item.color] : undefined;
-  return <li id={`item-${item.id}`} className={`row ${label ? 'row--section' : 'row--task'}${item.locked ? ' row--locked' : ''}${depth <= firstTaskDepth ? ' row--root' : ''}${item.done ? ' is-done' : ''}${selected === item.id ? ' is-active' : ''}`}
+  return <li id={`item-${item.id}`} className={`row ${label ? 'row--section' : 'row--task'}${depth <= firstTaskDepth ? ' row--root' : ''}${item.done ? ' is-done' : ''}${selected === item.id ? ' is-active' : ''}`}
     style={{ '--depth': depth, '--tree-offset': firstTaskDepth, '--label-color': color } as CSSProperties}>
     <div className="row-main">
       <TaskTreeGuides depth={depth} hasChildren={hasChildren && !label} continuations={continuations} firstTaskDepth={firstTaskDepth} />
       <div className="row-mark">
-        {label ? <span className="row-section-mark" /> : item.locked ? <span className="row-lock-mark" role="img" aria-label="ロック中・完了不可" title="ロック中"><LockKeyhole size={14} aria-hidden /></span> : <span role="img" aria-label={item.done ? (item.completedBy === 'ai' ? 'AIが完了' : '完了') : '未完了'} className={`check${item.done ? ' is-checked' : ''}${item.done && item.completedBy === 'ai' ? ' is-ai-checked' : ''}`}>
+        {label ? <span className="row-section-mark" /> : <span role="img" aria-label={item.done ? (item.completedBy === 'ai' ? 'AIが完了' : '完了') : '未完了'} className={`check${item.done ? ' is-checked' : ''}${item.done && item.completedBy === 'ai' ? ' is-ai-checked' : ''}`}>
           <span className="check-fill" />{item.done ? <Check className="picker-check" size={14} /> : null}
         </span>}
       </div>

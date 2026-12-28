@@ -265,7 +265,8 @@ try {
   assert.equal(await bots.getByRole('button', { name: /設定文をコピー|実行文をコピー|定期実行/ }).count(), 0);
   await enable.tap();
   await bots.getByText(/設定待ち/).waitFor();
-  assert.deepEqual(await page.evaluate(() => window.dotAutoArgs), { expectedUserId: 'alice', enabled: true });
+  await bots.getByText(/コピーしました。/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.dotAutoArgs), { expectedUserId: 'alice', enabled: true, includeRequestIds: [] });
   assert.ok(await page.evaluate(() => window.promptText.includes('terminal.job.queued')));
   await setup.tap();
   const subscription = await page.evaluate(() => window.promptText);
@@ -303,8 +304,9 @@ try {
   await sheet.getByText(/以前の形式/).waitFor();
   assert.equal(await manual.count(), 0);
   await changeRun({ requestId: 'only-this-attempt' });
-  await row(2).getByText('実行文をDotに送る', { exact: true }).waitFor();
-  await sheet.getByText(/まだDotに届いていません/).waitFor();
+  await row(2).getByText('Dotの自動受取を設定', { exact: true }).waitFor();
+  await sheet.getByText(/この依頼と設定中/).waitFor();
+  await sheet.getByText('手動で渡す').tap();
   await page.evaluate(() => { window.clipboardBlocked = true; });
   await manual.tap();
   const fallback = await sheet.getByRole('textbox', { name: 'Dotへの指示' }).inputValue();

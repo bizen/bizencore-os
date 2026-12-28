@@ -135,7 +135,7 @@ try {
   assert.equal(await partner.locator('input, textarea, .row-actions').count(), 0, 'partner rows have no editable controls');
   assert.equal(await partner.getByText(longTitle, { exact: true }).textContent(), longTitle);
   assert.equal(await partner.getByText('2026/10/09 18:00', { exact: true }).count(), 1);
-  assert.equal(await partner.getByRole('img', { name: 'ロック中', exact: true }).count(), 1);
+  assert.equal(await partner.getByRole('img', { name: 'ロック中', exact: true }).count(), 0);
   assert.equal(await partner.getByText('完了した作業', { exact: true }).count(), 1);
   assert.equal(await partner.getByText('整理済みの作業', { exact: true }).count(), 0);
   await partner.getByRole('button', { name: /完了済み/ }).click();

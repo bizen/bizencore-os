@@ -51,12 +51,12 @@ test('process success does not mark an unverified task complete, while decomposi
   assert.equal(workOutcome({ result: { ...result(), status: 'waiting' }, taskDone: false }, 'execute'), 'waiting');
   assert.equal(workOutcome({ result: result(), taskDone: false }, 'decompose'), 'completed');
 });
-test('approved decomposition is atomic, preserves locks and reuses existing children and one document', () => {
-  const original = { ...items, a: { ...items.a, locked: true } };
+test('approved decomposition is atomic, preserves collapse state and reuses existing children and one document', () => {
+  const original = { ...items, a: { ...items.a, collapsed: true } };
   const plan = { ...result(), steps: [...result().steps, { text: 'Existing improved', existingTaskId: 'b', owner: 'human', note: '本人が選ぶ', completionCriteria: '本人が決定した' }] };
   const next = applyWorkPlan(original, 'a', 1, plan, 'codex', 2);
   assert.equal(original.a.attachments, undefined);
-  assert.equal(next.a.locked, true); assert.equal(next.a.done, false);
+  assert.equal(next.a.collapsed, true); assert.equal(next.a.done, false);
   assert.equal(next.b.text, 'Existing improved'); assert.match(next.b.note, /担当: 人間/);
   const created = Object.values(next).find(value => value.text === '新しい成果物');
   assert.equal(created.createdBy, 'ai'); assert.equal(created.createdByClient, 'Codex');

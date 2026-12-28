@@ -16,14 +16,14 @@ test('normal CLI launch is interactive, not exec/print/json transport', () => {
     assert.ok(!args.some(value => ['exec', '-p', '--json', '--dangerously-skip-permissions', '--yolo'].includes(value)));
   }
   assert.match(prompt, /wait for the user's reply/);
-  assert.match(prompt, /Never unlock|never unlock/);
+  assert.match(prompt, /Verify outcomes before completing/);
   assert.match(prompt, /Do not choose or start the next/);
   assert.match(prompt, /Read its latest data/);
 });
-test('only latest MCP completion of the entire unlocked subtree allows auto progression', () => {
+test('only latest MCP completion of the entire subtree allows auto progression', () => {
   const task = { id: 'a', done: true, subtasks: [{ id: 'b', done: true }] };
   assert.equal(reviewOrchestration(task, ['a', 'b']).taskDone, true);
-  for (const patch of [{ done: false }, { locked: true }, { subtasks: [{ id: 'b', done: false }] }, { subtasks: [{ id: 'b', done: true, locked: true }] }]) {
+  for (const patch of [{ done: false }, { subtasks: [{ id: 'b', done: false }] }]) {
     const reply = reviewOrchestration({ ...task, ...patch }, ['a', 'b']);
     assert.equal(reply.taskDone, false); assert.equal(reply.result.status, 'partial');
   }

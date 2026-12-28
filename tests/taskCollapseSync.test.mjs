@@ -10,14 +10,13 @@ const { restamp, mergeItems } = await load('src/lib/itemMerge.ts');
 const { mergeRows } = await load('convex/sync.ts');
 
 test('collapse sync is independent of content, survives older clients and accepts a later expand', () => {
-  const base = restamp(undefined, { id: 'parent', type: 'task', locked: true, done: false, text: 'Container', updatedAt: 1 }, 1);
+  const base = restamp(undefined, { id: 'parent', type: 'task', done: false, text: 'Container', updatedAt: 1 }, 1);
   const folded = restamp(base, { ...base, collapsed: true }, 2);
   const edited = restamp(base, { ...base, note: 'Other device' }, 3);
   for (const [a, b] of [[folded, edited], [edited, folded]]) {
     const remote = mergeItems(a, b);
     assert.equal(remote.collapsed, true);
     assert.equal(remote.note, 'Other device');
-    assert.equal(remote.locked, true);
     assert.equal(remote.done, false);
   }
   const legacy = { ...base, text: 'Old client edit', updatedAt: 100, stamps: { text: 100 } };
@@ -35,7 +34,7 @@ test('task store saves and restores collapse and expansion, including remote coe
     const { taskStore, flushPersist } = await load('src/lib/taskStore.ts');
     const id = taskStore.insertAfter(null);
     taskStore.setText(id, 'Container');
-    taskStore.setLocked(id, true);
+    taskStore.insertAfter(id, { asChild: true, text: 'Child' });
     taskStore.setCollapsed(id, true);
     flushPersist();
     const persisted = JSON.parse(saved.get('chrct.tasks.v2')).find(item => item.id === id);
@@ -45,9 +44,39 @@ test('task store saves and restores collapse and expansion, including remote coe
     taskStore.setCollapsed(id, false);
     flushPersist();
     assert.equal(JSON.parse(saved.get('chrct.tasks.v2')).find(item => item.id === id).collapsed, undefined);
-    const unlocked = taskStore.insertAfter(null);
-    taskStore.setCollapsed(unlocked, true);
-    assert.equal(taskStore.getState().items[unlocked].collapsed, undefined);
+    const label = taskStore.addSection();
+    taskStore.setCollapsed(label, true);
+    assert.equal(taskStore.getState().items[label].collapsed, undefined);
     flushPersist();
   } finally { delete globalThis.localStorage; }
+});
+
+test('retired locks do not block parent completion, undo or syncing folded subtrees', async () => {
+  const { taskStore, flushPersist } = await load('src/lib/taskStore.ts');
+  const parent = { id: 'legacy', type: 'task', done: false, text: 'Trip', collapsed: true, locked: true,
+    updatedAt: 100, stamps: { lock: 100, collapse: 90, done: 50 } };
+  const child = { id: 'nested', type: 'task', parentId: parent.id, text: 'Book hotel', locked: true, updatedAt: 101 };
+  const row = item => ({ itemId: item.id, updatedAt: item.updatedAt, payload: JSON.stringify(item) });
+  taskStore.mergeRemote([row(parent), row(child)]);
+  const current = () => taskStore.getState().items;
+  assert.equal(current().legacy.locked, undefined);
+  assert.equal(current().legacy.stamps.lock, undefined);
+  assert.equal(current().legacy.collapsed, true);
+  assert.equal(taskStore.toggleDone(parent.id), true);
+  assert.equal(current().nested.done, true);
+  const old = row(parent);
+  const completed = row(current().legacy);
+  for (const [a, b] of [[old, completed], [completed, old]]) {
+    const synced = JSON.parse(mergeRows(a, b).payload);
+    assert.equal(synced.locked, undefined);
+    assert.equal(synced.stamps.lock, undefined);
+    assert.equal(synced.done, true);
+    assert.equal(synced.completedBy, 'user');
+    assert.equal(synced.collapsed, true);
+  }
+  taskStore.undo();
+  assert.equal(current().legacy.done, false);
+  assert.equal(current().nested.done, false);
+  assert.equal(taskStore.batch([parent.id, child.id], 'complete', '2026-12-29'), 2);
+  flushPersist();
 });

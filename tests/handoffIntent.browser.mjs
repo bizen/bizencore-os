@@ -31,7 +31,7 @@ const { outputFiles } = await build({
       globalThis.fixtureSelectTask = setId;
       return <TaskInspector item={items[id]} items={items} initialFocus="title" todayDate="2026-10-05"
         onClose={() => { globalThis.fixtureCloseCount = (globalThis.fixtureCloseCount || 0) + 1; }} onTextChange={noop} onNoteChange={noop} onCompletionCriteriaChange={noop}
-        onSetDeadline={noop} onToggleToday={noop} onSetLocked={noop} onSetEstimate={noop} onSetKind={noop}
+        onSetDeadline={noop} onToggleToday={noop} onSetEstimate={noop} onSetKind={noop}
         onRemove={noop} onAddAttachment={() => true} onRemoveAttachment={noop} />;
     }
     createRoot(document.getElementById('root')).render(location.pathname === '/app' ? <Picker client={client} /> : <WebFixture />);
@@ -40,6 +40,12 @@ const { outputFiles } = await build({
   loader: { '.png': 'dataurl' },
   define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': JSON.stringify({ VITE_CONVEX_URL: 'https://fixture.convex.cloud', VITE_CLERK_PUBLISHABLE_KEY: 'fixture' }) },
   plugins: [{ name: 'isolated-auth', setup(builder) {
+    builder.onResolve({ filter: /^convex\/react$/ }, () => ({ path: 'convex', namespace: 'fixture' }));
+    builder.onLoad({ filter: /^convex$/, namespace: 'fixture' }, () => ({ contents: `
+      export const useConvexAuth = () => ({ isAuthenticated: false });
+      export const useQuery = () => undefined;
+      export const useMutation = () => async () => {};
+    `, loader: 'js' }));
     builder.onResolve({ filter: /^@clerk\/clerk-react$/ }, () => ({ path: 'clerk', namespace: 'fixture' }));
     builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: `
       const signedOut = new URLSearchParams(location.search).has('signedOut');

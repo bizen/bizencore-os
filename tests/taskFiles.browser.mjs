@@ -32,7 +32,7 @@ const { outputFiles } = await build({
       const noop = () => {};
       return visible ? <TaskInspector item={item} items={{ [taskId]: item }} initialFocus="title" todayDate="2026-10-07"
         onClose={() => setVisible(false)} onTextChange={noop} onNoteChange={noop} onCompletionCriteriaChange={noop}
-        onSetDeadline={noop} onToggleToday={noop} onSetLocked={noop} onSetEstimate={noop} onSetKind={noop}
+        onSetDeadline={noop} onToggleToday={noop} onSetEstimate={noop} onSetKind={noop}
         onRemove={noop} onRemoveAttachment={noop} onAddAttachment={(id, input) => {
           if (input.title === 'local-only.txt') return false;
           if (attachments.some(attachment => attachment.id === input.id)) return true;
@@ -51,7 +51,7 @@ const { outputFiles } = await build({
   plugins: [{ name: 'isolated-auth-and-storage', setup(builder) {
     builder.onResolve({ filter: /^(@clerk\/clerk-react|convex\/react)$/ }, args => ({ path: args.path, namespace: 'fixture' }));
     builder.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path === 'convex/react'
-      ? 'export const useQuery = () => undefined;'
+      ? 'export const useQuery = () => undefined; export const useMutation = () => async () => {}; export const useConvexAuth = () => ({ isAuthenticated: false });'
       : 'export const useAuth = () => globalThis.fixtureAuth; export const SignedIn = ({ children }) => globalThis.fixtureAuth.isSignedIn ? children : null; export const SignedOut = ({ children }) => globalThis.fixtureAuth.isSignedIn ? null : children;',
     loader: 'js' }));
   } }],

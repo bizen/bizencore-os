@@ -3,7 +3,7 @@ import { useConvexAuth, useQuery } from 'convex/react';
 import { activitiesByTask, type AgentInbox } from '../../lib/taskActivity';
 import { BotConnections, CopyBotTask } from './BotConnections';
 import { DraftPanel } from './DraftPanel';
-import { useBeforeExpiry, useTerminalAgent, type TerminalAgent } from './useTerminalAgent';
+import { useTerminalAgent, type TerminalAgent } from './useTerminalAgent';
 import { WorkCard } from './TaskWork';
 import { ArrowUp, CalendarDays, Check, ChevronLeft, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, Search, Settings2, Tag, X } from 'lucide-react';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
@@ -32,7 +32,6 @@ type Props = {
   rows: Row[];
   remaining: number;
   todayDate: string;
-  blocked: ReadonlySet<string>;
   hiddenCounts: ReadonlyMap<string, number>;
   onCollapse: (id: string) => void;
   onSearch: () => void;
@@ -57,7 +56,7 @@ function AccountList(props: Props & { account: string | null; inbox: AgentInbox 
   return <List {...props} agent={agent} />;
 }
 
-function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remaining, view, labels, todayDate, blocked, hiddenCounts, onCollapse,
+function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
   onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox; agent?: TerminalAgent }) {
   const [panel, setPanel] = useState<{ taskId: string; workId?: string } | null>(null);
   const closeAgent = useCallback(() => setPanel(current => current === panel ? null : current), [panel]);
@@ -77,8 +76,6 @@ function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remain
   const completions = new Map(inbox?.recentCompletions?.map(row => [row.taskId, row.headline || row.summary]));
   const tasks = rows.filter(row => row.item.type === 'task');
   const batch = useBatchEdit(tasks, items, todayDate);
-  const dot = agent?.bots.find(bot => bot.viaMcp);
-  const dotAuto = useBeforeExpiry(dot?.autoUntil);
 
   useEffect(() => {
     const dismiss = (event: globalThis.PointerEvent) => {
@@ -88,7 +85,7 @@ function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remain
     return () => document.removeEventListener('pointerdown', dismiss);
   }, []);
 
-  if (panel && (editing || !isLive(task) || (task.done && !agent?.runs.has(task.id)) || task.locked ||
+  if (panel && (editing || !isLive(task) || (task.done && !agent?.runs.has(task.id)) ||
     selected?.work.id !== panel.workId || !tasks.some(row => row.item.id === agentId))) setPanel(null);
 
   return <div className="todo" data-editing={editing || undefined} data-batch={batch.active || undefined}>
@@ -157,28 +154,28 @@ function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remain
           const parent = item.parentId ? items[item.parentId] : undefined;
           const context = isLive(parent) && parent.id !== label?.id ? parent.text : undefined;
           const hidden = hiddenCounts.get(item.id);
-          const canCollapse = item.locked && (!!hidden || tasks[index + 1]?.item.parentId === item.id);
+          const canCollapse = !!hidden || tasks[index + 1]?.item.parentId === item.id;
           const work = activity.get(item.id);
           const run = agent?.runs.get(item.id);
           const request = agent?.requests.get(item.id);
           const showDraft = !work && agent?.ready && (agent.bots.length > 0 || run);
           const open = () => setPanel({ taskId: item.id, workId: work?.work.id });
-          const quickStart = showDraft && !run && !item.done && !request?.error && agent.quick;
+          const quickStart = showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error && agent.quick;
           return <TodoRow key={item.id} selected={batch.selection?.has(item.id)} onSelect={batch.active ? batch.toggle : undefined} run={showDraft ? run : undefined}
-            dotAuto={dot && dot.id === run?.botId ? dotAuto : undefined} submitting={!work && request?.pending}
+            dotAuto={agent?.dotMode(run)} submitting={!work && request?.pending}
             submitError={!work ? request?.error : undefined} onPull={quickStart ? () => {
-              if (dot?.id === quickStart && !dotAuto) open();
+              if (agent.dot?.id === quickStart && !agent.automatic && !agent.pendingIds) open();
               else setPanel(null);
               void agent.send(item, { kind: 'start', botId: quickStart });
             } : open} item={item} context={context} todayDate={todayDate}
-            blocked={blocked.has(item.id)} hidden={hidden} onCollapse={canCollapse ? () => onCollapse(item.id) : undefined}
+            hidden={hidden} onCollapse={canCollapse ? () => onCollapse(item.id) : undefined}
             activity={work} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
             onInspect={origin => onInspect(item.id, origin)} onAgent={open}
             agent={task?.id === item.id && <AgentPanel item={task} onClose={closeAgent}>
               {selected && account && <WorkCard key={selected.work.id} row={selected.work} canReply userId={account}
                 botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />}
-              {agent && (showDraft || run) && <DraftPanel openSettings={() => connections.current?.showModal()} key={run?.attempt ?? 0} agent={agent} item={item} run={run} close={closeAgent}
-                complete={selected || blocked.has(item.id) ? undefined : () => { closeAgent(); onToggle(item.id); }} />}
+              {agent && (showDraft || run) && <DraftPanel key={run?.attempt ?? 0} agent={agent} item={item} run={run} close={closeAgent}
+                complete={selected ? undefined : () => { closeAgent(); onToggle(item.id); }} />}
               {!selected && !showDraft && <div className="bot-connect-inline">
                 {agent?.ready && <details><summary>自分のBotを接続</summary><BotConnections agent={agent} /></details>}
                 <CopyBotTask item={item} />

@@ -17,7 +17,7 @@ export function mascotThoughts(items: ItemMap, now: number, since: number, timeZ
   const today = timeZone ? dateInTimeZone(timeZone, now) : localDateString(now);
   const tomorrow = new Date(`${today}T12:00:00Z`); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
   const tomorrowDate = tomorrow.toISOString().slice(0, 10);
-  const tasks = Object.values(items).filter(item => isLive(item) && item.type === 'task' && !item.filed && !item.locked && item.text.trim());
+  const tasks = Object.values(items).filter(item => isLive(item) && item.type === 'task' && !item.filed && item.text.trim());
   const first = flattenToday(items, today, timeZone).find(row => tasks.includes(row.item) && !row.item.done)?.item;
   const thoughts: MascotThought[] = [];
   const add = (kind: keyof typeof lines, task?: typeof first, stamp = '') => {

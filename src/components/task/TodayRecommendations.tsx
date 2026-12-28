@@ -41,7 +41,7 @@ export function TodayRecommendations({ items, todayDate, todayTime }: {
                 aria-label={`${item.text}をTodayに追加`} title="Todayに追加"
                 onClick={event => {
                   const current = taskStore.getState().items[item.id];
-                  if (!current || current.deletedAt || current.done || current.locked || isTodayItem(current, todayDate)) return;
+                  if (!current || current.deletedAt || current.done || isTodayItem(current, todayDate)) return;
                   if (document.activeElement === event.currentTarget) pendingFocus.current = index;
                   setHasAdded(true);
                   taskStore.toggleToday(item.id, todayDate);

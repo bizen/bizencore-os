@@ -1,6 +1,6 @@
 import { useAuth } from '@clerk/clerk-react';
 import { useQuery } from 'convex/react';
-import { Check, ChevronRight, LockKeyhole, Users } from 'lucide-react';
+import { Check, ChevronRight, Users } from 'lucide-react';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { api } from '../../convex/_generated/api';
 import { isCloudConfigured } from '../lib/cloudConfig';
@@ -57,7 +57,6 @@ function PartnerList({ name, items }: { name: string; items: PartnerItem[] }) {
     <div className="row-main">
       <TaskTreeGuides depth={depth} hasChildren={hasChildren && item.type !== 'section'} firstTaskDepth={taskDepths[index]} continuations={continuations[index]} />
       <div className="row-mark">{item.type === 'section' ? <span className="row-section-mark" aria-hidden />
-        : item.locked ? <span className="row-lock-mark" role="img" aria-label="ロック中"><LockKeyhole size={14} aria-hidden /></span>
         : <span className={`check partner-check${item.done ? ' is-checked' : ''}`} role="img" aria-label={item.done ? '完了' : '未完了'}>
           <span className="check-fill" aria-hidden />{item.done ? <Check size={15} className="partner-check-mark" aria-hidden /> : null}
         </span>}</div>

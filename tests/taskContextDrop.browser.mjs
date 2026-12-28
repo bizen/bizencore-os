@@ -18,7 +18,7 @@ const { outputFiles } = await build({
       { id: 'label', type: 'section', parentId: null, order: 0, text: '資料' },
       { id: 'task-a', type: 'task', parentId: 'label', order: 0, text: 'デザインを確認する' },
       { id: 'child', type: 'task', parentId: 'task-a', order: 0, text: '参考資料を読む' },
-      { id: 'task-b', type: 'task', parentId: 'label', order: 1, text: '実装する', locked: true },
+      { id: 'task-b', type: 'task', parentId: 'label', order: 1, text: '実装する' },
     ];
     taskStore.mergeRemote(rows.map(item => ({ itemId: item.id, updatedAt: 1, payload: JSON.stringify({ done: false, createdAt: 1, updatedAt: 1, ...item }) })));
     globalThis.fixtureStore = taskStore;
@@ -34,10 +34,19 @@ const { outputFiles } = await build({
   ` }, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', loader: { '.png': 'dataurl' },
   define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': JSON.stringify({ VITE_CONVEX_URL: 'https://fixture.convex.cloud', VITE_CLERK_PUBLISHABLE_KEY: 'fixture' }) },
   plugins: [{ name: 'isolated-auth-storage', setup(builder) {
+    builder.onResolve({ filter: /\/FocusedLabelsProvider$/ }, () => ({ path: 'focus', namespace: 'fixture' }));
+    builder.onLoad({ filter: /^focus$/, namespace: 'fixture' }, () => ({ loader: 'jsx', resolveDir: process.cwd(), contents: `
+      import { useState } from 'react';
+      import { FocusedLabelsContext } from './src/lib/focusedLabelsContext';
+      export function FocusedLabelsProvider({ children }) {
+        const [ids, setIds] = useState([]);
+        return <FocusedLabelsContext value={{ ids, error: null, change: (id, focused) => setIds(focused ? [id] : []) }}>{children}</FocusedLabelsContext>;
+      }
+    ` }));
     builder.onResolve({ filter: /^(@clerk\/clerk-react|convex\/react)$/ }, args => ({ path: args.path, namespace: 'fixture' }));
     builder.onLoad({ filter: /.*/, namespace: 'fixture' }, args => ({ contents: args.path === 'convex/react'
-      ? 'export const useQuery = () => undefined; export const useMutation = () => async () => {}; export const useAction = () => async () => {};'
-      : 'export const useAuth = () => globalThis.fixtureAuth; export const SignedIn = ({ children }) => globalThis.fixtureAuth.isSignedIn ? children : null; export const SignedOut = ({ children }) => globalThis.fixtureAuth.isSignedIn ? null : children;', loader: 'js' }));
+      ? 'export const useQuery = () => undefined; export const useConvexAuth = () => ({ isAuthenticated: false }); export const useMutation = () => async () => {}; export const useAction = () => async () => {};'
+      : 'export const SignInButton = () => null; export const UserButton = () => null; export const useAuth = () => globalThis.fixtureAuth; export const SignedIn = ({ children }) => globalThis.fixtureAuth.isSignedIn ? children : null; export const SignedOut = ({ children }) => globalThis.fixtureAuth.isSignedIn ? null : children;', loader: 'js' }));
   } }],
 });
 const css = await readFile('src/index.css', 'utf8');
@@ -131,7 +140,7 @@ try {
   unblock(); await finished();
   assert.deepEqual(requests.map(file => file.name), ['screen.png', 'brief.pdf']);
   assert.equal(maxConcurrent, 1);
-  assert.equal((await snapshot('task-b')).attachments.length, 2, 'locked containers can carry context');
+  assert.equal((await snapshot('task-b')).attachments.length, 2, 'tasks can carry context');
   assert.ok((await snapshot('task-b')).attachments.every(file => file.kind === 'file'));
 
   await fresh();
@@ -186,5 +195,5 @@ try {
   await page.evaluate(() => fixtureClose()); unblock(); await page.waitForTimeout(100);
   assert.equal(requests.length, 1); assert.ok(!(await snapshot('task-a')).attachments);
   assert.deepEqual(errors, []); assert.deepEqual(external, []);
-  console.log('Passed: task/subtask/locked-container row drops, safe links, no title replacement, duplicate links, All/Board/Today/focus, context panel, sequential multi-files, progress and partial errors, 10 MB / 50 limits, account switch/removal/unmount safety, missed drops, native text drag, three themes and mobile widths; isolated test data only.');
+  console.log('Passed: task/subtask row drops, safe links, no title replacement, duplicate links, All/Board/Today/focus, context panel, sequential multi-files, progress and partial errors, 10 MB / 50 limits, account switch/removal/unmount safety, missed drops, native text drag, three themes and mobile widths; isolated test data only.');
 } finally { await browser.close(); }

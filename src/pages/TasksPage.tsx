@@ -28,7 +28,6 @@ import {
   flattenToday,
   isLive,
   rowsForLabel,
-  completionBlockedIds,
 } from '../lib/taskModel';
 import { taskStore, useTaskState } from '../lib/taskStore';
 import { collapseRows } from '../lib/collapsedRows';
@@ -322,7 +321,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
     const split = partitionCompleted(source, items, burstOrder);
     const unfoldedActiveRows = filterRows(split.active, query);
     const folded = collapseRows(unfoldedActiveRows,
-      row => !query.trim() && !!row.item.locked && collapsedIds.has(row.item.id), row => row.item.id, row => row.item.type === 'task');
+      row => !query.trim() && collapsedIds.has(row.item.id), row => row.item.id, row => row.item.type === 'task');
     return {
       activeRows: folded.rows,
       doneRows: filterRows(split.done, query),
@@ -339,7 +338,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
     () => {
       if (view !== 'board') return [];
       const counts = new Map(toBoardColumns(unfoldedActiveRows).map(column => [column.key,
-        column.rows.filter(row => row.item.type === 'task' && !row.item.done && !row.item.locked).length]));
+        column.rows.filter(row => row.item.type === 'task' && !row.item.done).length]));
       return toBoardColumns(activeRows).map(column => ({ ...column, remaining: counts.get(column.key) ?? 0 }));
     },
     [view, activeRows, unfoldedActiveRows]
@@ -456,7 +455,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
   const todayNumbers = useMemo(() => {
     const numbers = new Map<string, number>();
     todayRows
-      .filter((row) => row.depth === 0 && !row.item.locked)
+      .filter((row) => row.depth === 0)
       .forEach((row, index) => numbers.set(row.item.id, index + 1));
     return numbers;
   }, [todayRows]);
@@ -464,7 +463,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
   const todayCleared = useMemo(
     () =>
       todayRows.length > 0 &&
-      todayRows.every((row) => row.item.type !== 'task' || row.item.locked || row.item.done),
+      todayRows.every((row) => row.item.type !== 'task' || row.item.done),
     [todayRows]
   );
 
@@ -483,15 +482,13 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
     // 残りと合計時間は、いま見ている表示の分だけ数える（today なら today の合計）
     for (const row of view === 'today' ? todayRows : focusedLabelId ? focusRows : allRows) {
       const { item } = row;
-      if (item.type !== 'task' || item.done || item.locked) continue;
+      if (item.type !== 'task' || item.done) continue;
       remaining += 1;
       remainingMinutes += item.estimate ?? 0;
     }
     return { remaining, remainingMinutes, completed, fileable };
   }, [allRows, todayRows, focusRows, focusedLabelId, view]);
   const canClearCompleted = stats.completed > 0;
-
-  const completionBlocked = useMemo(() => completionBlockedIds(items), [items]);
 
   const applyFocus = useCallback((pending: PendingFocus): boolean => {
     const map = pending.target === 'note' ? noteRefs.current : titleRefs.current;
@@ -1044,7 +1041,6 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       guideContinuations={continuations}
       firstTaskDepth={firstTaskDepth}
       hasChildren={(rows[index + 1]?.depth ?? 0) > row.depth}
-      collapsed={hiddenCounts.has(row.item.id)}
       hiddenCount={hiddenCounts.get(row.item.id) ?? 0}
       onToggleCollapse={query.trim() ? undefined : toggleCollapse}
       context={row.context}
@@ -1058,7 +1054,6 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       deadlineOpen={deadlineOpenId === row.item.id}
       colorOpen={colorOpenId === row.item.id}
       isFocusedLabel={focusedLabelIds.includes(row.item.id)}
-      completionBlocked={completionBlocked.has(row.item.id)}
       registerTitle={registerTitle}
       registerNote={registerNote}
       onKeyDown={handleTitleKeyDown}
@@ -1099,7 +1094,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
             setEditing(!editing);
             window.scrollTo(0, 0);
           }}
-          remaining={stats.remaining} blocked={completionBlocked}
+          remaining={stats.remaining}
           hiddenCounts={hiddenCounts} onCollapse={toggleCollapse}
           onView={setViewMode}
           onSearch={() => setSearchOpen(true)} onToggle={toggleDone}
@@ -1442,9 +1437,8 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
         <TaskInspector
           key={inspected.id}
           intent={listMode ? {
-            blocked: completionBlocked.has(inspected.id),
             complete: () => { toggleDone(inspected.id); closeInspector(); },
-            delegate: !inspected.done && !inspected.locked && activeRows.some(row => row.item.id === inspected.id)
+            delegate: !inspected.done && activeRows.some(row => row.item.id === inspected.id)
               ? () => { closeInspector(); openAgentRef.current?.(inspected.id); } : undefined,
           } : undefined}
           item={inspected}
@@ -1458,7 +1452,6 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
           onCompletionCriteriaChange={taskStore.setCompletionCriteria}
           onSetDeadline={taskStore.setDeadline}
           onToggleToday={(id) => taskStore.toggleToday(id, todayDate, timeZone)}
-          onSetLocked={taskStore.setLocked}
           onSetEstimate={taskStore.setEstimate}
           onSetKind={taskStore.setKind}
           onRemove={(id) => {

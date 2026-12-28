@@ -920,7 +920,7 @@ The default is manual progression. The native process re-reads the assigned
 task, confirms its latest MCP state, and asks before stopping that session and
 advancing. Incomplete work can advance only through explicit confirmation and
 is recorded as incomplete. Optional automatic progression requires the entire
-unlocked subtree to be complete in MCP; neither output nor exit code qualifies.
+subtree to be complete in MCP; neither output nor exit code qualifies.
 Human key/paste/IME input holds auto progression, while terminal protocol
 responses do not. The user may explicitly resume automatic progression.
 Shutdown, natural exit and duplicate stop requests share a process-tree barrier.
@@ -1058,8 +1058,8 @@ deployment was performed for this parity task.
 
 ## Task Context Drops And Candidate 0.1.7 (2026-10-14)
 
-The shared task page accepts HTTP/HTTPS links and multiple files dropped onto an
-ordinary task, subtask or locked container. Drops use the existing context model
+The shared task page accepts HTTP/HTTPS links and multiple files dropped onto a
+task or subtask. Drops use the existing context model
 and authenticated upload endpoint; they never replace the task title or note.
 The file chooser and row drops share sequential uploads, 10 MB/50 attachment
 limits and account/task/unmount guards. Links are deduplicated; partial failures

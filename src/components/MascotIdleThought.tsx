@@ -60,7 +60,7 @@ export function MascotIdleThought({ paused }: { paused: boolean }) {
   }, [timeZone, since]);
 
   const current = thought?.taskId ? items[thought.taskId] : undefined;
-  const valid = !thought?.taskId || (current && !current.deletedAt && !current.filed && !current.locked &&
+  const valid = !thought?.taskId || (current && !current.deletedAt && !current.filed &&
     current.text.replace(/\p{Cc}/gu, ' ').trim() === thought.title && current.done === (thought.kind === 'joy'));
   if (!thought || paused || !valid) return null;
   const content = <>{thought.title ? <><span className="mascot-thought-title">「{thought.title}」</span><span>{thought.ending.replace(/^、/, '')}</span></> : thought.ending}</>;

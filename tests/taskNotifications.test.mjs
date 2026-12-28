@@ -12,12 +12,12 @@ const now = Date.parse('2026-10-23T09:00:00Z');
 const task = (id, changes = {}) => ({ id, type: 'task', parentId: null, text: id, done: false, order: 0, createdAt: 1, updatedAt: 1, ...changes });
 const map = (...tasks) => Object.fromEntries(tasks.map(task => [task.id, task]));
 
-test('deadlines notify once within 30 minutes, ignore date-only/past/done/locked/deleted tasks and change identity on reschedule', () => {
+test('deadlines notify once within 30 minutes, ignore date-only/past/done/deleted tasks and change identity on reschedule', () => {
   const items = map(task('soon', { dueDate: '2026-10-23', dueTime: '09:30' }), task('later', { dueDate: '2026-10-23', dueTime: '09:31' }), task('past', { dueDate: '2026-10-23', dueTime: '09:00' }), task('date', { dueDate: '2026-10-23' }));
   const notices = taskNotices(items, { ...all, morning: false }, 'UTC', now, now);
   assert.deepEqual(notices.map(n => n.taskId), ['soon']);
   assert.match(notices[0].body, /あと30分/);
-  for (const patch of [{ done: true }, { locked: true }, { deletedAt: 2 }, { filed: true }]) {
+  for (const patch of [{ done: true }, { deletedAt: 2 }, { filed: true }]) {
     assert.equal(taskNotices(map({ ...items.soon, ...patch }), { ...all, morning: false }, 'UTC', now, now).length, 0);
   }
   items.soon.dueTime = '09:29';
@@ -26,7 +26,7 @@ test('deadlines notify once within 30 minutes, ignore date-only/past/done/locked
 test('morning summary includes Today order, carryover count, first actionable task and has a bounded catchup window', () => {
   const items = map(task('container', { locked: true, assignedDate: '2026-10-21' }), task('first', { parentId: 'container' }), task('second', { order: 2, assignedDate: '2026-10-22' }), task('done', { done: true, assignedDate: '2026-10-23' }));
   const [notice] = taskNotices(items, all, 'UTC', now, now);
-  assert.equal(notice.kind, 'morning');assert.equal(notice.body, '2件、持ち越し1件。最初は「first」');
+  assert.equal(notice.kind, 'morning');assert.equal(notice.body, '3件、持ち越し2件。最初は「container」');
   assert.equal(notice.taskId, undefined);
   assert.equal(notificationPath(), '/?view=today');
   assert.equal(taskNotices(items, all, 'UTC', now + 30 * 60_000, now).length, 0);

@@ -22,7 +22,6 @@ const { outputFiles } = await build({
       };
       const root = add(label, 'bizencore', '目的を整理するメモ。\\n'.repeat(8));
       const branch = add(root, 'UIの見直し', '常設の見出し');
-      taskStore.setLocked(branch, true);
       const nested = add(branch, 'タスク表示');
       const deeper = add(nested, '階層ガイド');
       add(deeper, '接続を確認する');
@@ -106,13 +105,13 @@ try {
             if (guide.classList.contains('is-parent')) {
               const branch = guide.querySelector('.row-tree-branch');
               const branchBox = branch.getBoundingClientRect();
-              const check = row.querySelector('.check, .row-lock-mark').getBoundingClientRect();
+              const check = row.querySelector('.check').getBoundingClientRect();
               if (Math.abs(branchBox.right - check.left) > 1 || Math.abs(branchBox.bottom - 0.75 - (check.top + check.height / 2)) > 1) problems.push('branch misses checkbox');
               if (getComputedStyle(branch).borderBottomLeftRadius !== '7px') problems.push('branch lacks rounded elbow');
               if (guide.classList.contains('is-continuing') !== continues(level)) problems.push('incorrect last-child continuation');
             }
             if (guide === stem) {
-              const check = row.querySelector('.check, .row-lock-mark').getBoundingClientRect();
+              const check = row.querySelector('.check').getBoundingClientRect();
               if (box.y < check.bottom - 1) problems.push('stem overlaps checkbox');
             } else if (Math.abs(box.y - rect.y) > 1 || Math.abs(box.bottom - rect.bottom) > 1) problems.push('rail does not span full row');
           }
@@ -177,7 +176,7 @@ try {
     }
   }
   assert.deepEqual(errors, []);
-  console.log('Passed: Web and MCP Apps ancestor rails and parent stems; All/Board/Today/Focus, 3 themes at 1280/390/320, locked containers, full long titles, expanded notes, filed subtree and standalone tasks.');
+  console.log('Passed: Web and MCP Apps ancestor rails and parent stems; All/Board/Today/Focus, 3 themes at 1280/390/320, full long titles, expanded notes, filed subtree and standalone tasks.');
 } finally {
   await browser.close();
 }

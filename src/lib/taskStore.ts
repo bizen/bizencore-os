@@ -59,7 +59,6 @@ function coerceItem(raw: unknown): Item | null {
   const r = raw as Record<string, unknown>;
   if (typeof r.id !== 'string') return null;
   const type = r.type === 'section' ? 'section' : 'task';
-  const locked = type === 'task' && r.locked === true;
   const now = Date.now();
   return {
     id: r.id,
@@ -69,14 +68,13 @@ function coerceItem(raw: unknown): Item | null {
     text: typeof r.text === 'string' ? r.text : '',
     note: typeof r.note === 'string' && r.note ? r.note : undefined,
     completionCriteria: typeof r.completionCriteria === 'string' && r.completionCriteria ? r.completionCriteria : undefined,
-    done: !locked && r.done === true,
-    locked: locked ? true : undefined,
+    done: r.done === true,
     collapsed: type === 'task' && r.collapsed === true ? true : undefined,
     createdBy: r.createdBy === 'user' || r.createdBy === 'ai' ? r.createdBy : undefined,
     createdByClient: r.createdBy === 'ai' && typeof r.createdByClient === 'string' ? r.createdByClient : undefined,
-    completedBy: !locked && r.done === true && (r.completedBy === 'user' || r.completedBy === 'ai') ? r.completedBy : undefined,
-    completedByClient: !locked && r.done === true && r.completedBy === 'ai' && typeof r.completedByClient === 'string' ? r.completedByClient : undefined,
-    filed: !locked && r.filed === true ? true : undefined,
+    completedBy: r.done === true && (r.completedBy === 'user' || r.completedBy === 'ai') ? r.completedBy : undefined,
+    completedByClient: r.done === true && r.completedBy === 'ai' && typeof r.completedByClient === 'string' ? r.completedByClient : undefined,
+    filed: r.filed === true ? true : undefined,
     kind: r.kind === 'main' || r.kind === 'tanomi' ? r.kind : undefined,
     color: isLabelColor(r.color) ? r.color : undefined,
     estimate:
@@ -235,7 +233,6 @@ function sameContent(a: Item, b: Item): boolean {
     a.note === b.note &&
     a.completionCriteria === b.completionCriteria &&
     a.done === b.done &&
-    a.locked === b.locked &&
     a.collapsed === b.collapsed &&
     a.createdBy === b.createdBy &&
     a.createdByClient === b.createdByClient &&
@@ -318,7 +315,7 @@ function blankItem(parentId: string | null, order: number, type: 'task' | 'secti
 
 export type BatchAction = 'complete' | 'delete' | 'today' | 'unschedule';
 
-/** 子タスクを含む確認用の対象一覧。ロックや削除済みの選択があれば全体を中止する。 */
+/** 子タスクを含む確認用の対象一覧。削除済みの選択があれば全体を中止する。 */
 export function batchTargets(items: ItemMap, ids: readonly string[], action: BatchAction): string[] | null {
   const selected = new Set(ids);
   const children = new Map<string, string[]>();
@@ -335,7 +332,7 @@ export function batchTargets(items: ItemMap, ids: readonly string[], action: Bat
   const pending = new Set(selected);
   for (const id of pending) {
     const item = items[id];
-    if (!isLive(item) || item.type !== 'task' || item.locked) return null;
+    if (!isLive(item) || item.type !== 'task') return null;
     if (selected.has(id) || action !== 'complete' || !item.done) targets.push(id);
     for (const child of children.get(id) ?? []) pending.add(child);
   }
@@ -485,14 +482,8 @@ export const taskStore = {
 
   setCollapsed(id: string, collapsed: boolean): void {
     const current = state.items[id];
-    if (!isLive(current) || current.type !== 'task' || !current.locked || !!current.collapsed === collapsed) return;
+    if (!isLive(current) || current.type !== 'task' || !!current.collapsed === collapsed) return;
     commit(withPatches([{ ...current, collapsed: collapsed ? true : undefined }]));
-  },
-
-  setLocked(id: string, locked: boolean): void {
-    const current = state.items[id];
-    if (!isLive(current) || current.type !== 'task' || (locked && current.done) || !!current.locked === locked) return;
-    commit(withPatches([{ ...current, locked: locked ? true : undefined }]));
   },
 
   batch(ids: readonly string[], action: BatchAction, todayDate: string): number {
@@ -520,10 +511,9 @@ export const taskStore = {
 
   toggleDone(id: string): boolean {
     const current = state.items[id];
-    if (!isLive(current) || current.type !== 'task' || current.locked) return false;
+    if (!isLive(current) || current.type !== 'task') return false;
     const done = !current.done;
     const subtree = subtreeIds(state.items, id).map((childId) => state.items[childId]).filter(isLive);
-    if (done && subtree.some((item) => item.type === 'task' && item.locked)) return false;
     const patches = subtree
       .filter((item) => item.type === 'task' && (item.done !== done || (!done && item.filed)))
       // 完了を取り消したら棚から出す
@@ -693,6 +683,7 @@ export const taskStore = {
     const balanced = withRebalanced(items, newParent.id);
     const childList = siblings(balanced.items, newParent.id);
     const order = orderBetween(childList[childList.length - 1]?.order, undefined);
+    if (newParent.collapsed) balanced.patches.push({ ...newParent, collapsed: undefined });
     commit(withPatches([...balanced.patches, { ...current, parentId: newParent.id, order }]));
     return true;
   },

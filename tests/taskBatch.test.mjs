@@ -56,24 +56,17 @@ test('confirming deletion cannot expand to new descendants and one undo restores
   assert.equal(items()[second].parentId, parent);
 });
 
-test('missing, deleted, locked or non-task selections reject the whole batch', () => {
+test('missing, deleted or non-task selections reject the whole batch', () => {
   const ordinary = add();
-  const parent = add();
-  const locked = add(parent);
-  taskStore.setLocked(locked, true);
   const label = taskStore.addSection();
   const deleted = add();
   taskStore.remove(deleted);
   const before = taskStore.getState();
   for (const action of ['complete', 'delete', 'today', 'unschedule']) {
-    for (const invalid of ['missing', deleted, locked, label]) {
+    for (const invalid of ['missing', deleted, label]) {
       assert.equal(batchTargets(before.items, [ordinary, invalid], action), null);
       assert.equal(taskStore.batch([ordinary, invalid], action, today), 0);
     }
-  }
-  for (const action of ['complete', 'delete']) {
-    assert.equal(batchTargets(before.items, [ordinary, parent], action), null);
-    assert.equal(taskStore.batch([ordinary, parent], action, today), 0);
   }
   assert.equal(taskStore.getState(), before);
 });

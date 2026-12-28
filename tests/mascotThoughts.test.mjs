@@ -16,8 +16,8 @@ test('six categories use current tasks, Today tree order, recent actual completi
   assert.ok(!mascotThoughts(items, now + 300_000, 0, 'UTC').some(t => t.kind === 'joy'), 'old completions expire');
   assert.ok(!mascotThoughts(map(task('tz', { dueDate: '2026-10-22' })), now, now, 'UTC').some(t => t.kind === 'deadline'), 'overdue tasks do not falsely have an upcoming deadline');
 });
-test('deleted, filed, locked, empty and label rows are not mentioned; no task data leaves the device', () => {
-  const items = map(task('deleted', { deletedAt: 1 }), task('filed', { filed: true }), task('locked', { locked: true }), task('blank', { text: ' ' }), task('label', { type: 'section' }));
+test('deleted, filed, empty and label rows are not mentioned; no task data leaves the device', () => {
+  const items = map(task('deleted', { deletedAt: 1 }), task('filed', { filed: true }), task('blank', { text: ' ' }), task('label', { type: 'section' }));
   assert.ok(mascotThoughts(items, now, 0, 'UTC').every(t => t.kind === 'rest'));
   assert.equal(mascotThoughts(map(task('name', { text: 'a\nb' })), now, now, 'UTC')[0].title, 'a b');
 });

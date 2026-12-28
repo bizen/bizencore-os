@@ -29,7 +29,7 @@ export function planTaskNotices(items: ItemMap, prefs: NotificationPreferences, 
   for (const item of Object.values(items)) {
     if (item.type !== 'task' || item.deletedAt || item.filed || !item.text.trim()) continue;
     const title = item.text.replace(/\p{Cc}/gu, ' ').trim().slice(0, 160);
-    if (prefs.deadline && !item.done && !item.locked && item.dueDate && item.dueTime) {
+    if (prefs.deadline && !item.done && item.dueDate && item.dueTime) {
       const due = deadlineInstant(item.dueDate, item.dueTime, timeZone);
       if (due !== null && due - now > 30 * 60_000) checkAt(due - 30 * 60_000);
       if (due !== null && due > now && due - now <= 30 * 60_000) notices.push({
@@ -59,7 +59,7 @@ export function planTaskNotices(items: ItemMap, prefs: NotificationPreferences, 
       }
     }
     if (start !== null && now >= start && now - start < 30 * 60_000) {
-      const tasks = flattenToday(items, today, timeZone).map(row => row.item).filter(item => !item.done && !item.locked && item.text.trim());
+      const tasks = flattenToday(items, today, timeZone).map(row => row.item).filter(item => !item.done && item.text.trim());
       const carried = tasks.filter(item => item.assignedDate && item.assignedDate < today).length;
       notices.push({ key: `morning:${today}`, kind: 'morning', title: '今日のToday',
         body: tasks.length ? `${tasks.length}件、持ち越し${carried}件。最初は「${tasks[0].text.replace(/\p{Cc}/gu, ' ').slice(0, 160)}」` : 'Todayのタスクはありません。',

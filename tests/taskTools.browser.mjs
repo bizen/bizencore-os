@@ -11,7 +11,7 @@ const { outputFiles } = await build({ stdin: { resolveDir: process.cwd(), loader
   const launches = new Map();
   const source = id => {
     const item = taskStore.getState().items[id];
-    return { id, text: item.text, done: item.done, note: item.note, locked: item.locked, completion_criteria: item.completionCriteria,
+    return { id, text: item.text, done: item.done, note: item.note, completion_criteria: item.completionCriteria,
       attachments: item.attachments?.filter(a => !a.deletedAt), subtasks: Object.values(taskStore.getState().items).filter(item => !item.deletedAt && item.parentId === id).map(item => source(item.id)) };
   };
   const response = request => {

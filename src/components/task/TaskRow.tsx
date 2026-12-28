@@ -9,7 +9,7 @@ import { DeadlineField } from './DeadlineField';
 import { LabelColorPicker } from './LabelColorPicker';
 import { LabelGrokBotMark } from './LabelGrokBot';
 import { TaskTreeGuides } from './TaskTreeGuides';
-import { TaskLockMark } from './TaskLockMark';
+import { TaskFold } from './TaskFold';
 import { useTaskContextDrop } from '../../lib/taskContextDropReact';
 
 /**
@@ -22,14 +22,12 @@ function CheckBox({
   bursting,
   todayNumber,
   onToggle,
-  blocked,
 }: {
   done: boolean;
   completedByAi: boolean;
   bursting: boolean;
   todayNumber?: number;
   onToggle: () => void;
-  blocked: boolean;
 }) {
   return (
     <button
@@ -38,9 +36,8 @@ function CheckBox({
       onClick={onToggle}
       tabIndex={-1}
       aria-pressed={done}
-      disabled={!done && blocked}
       aria-label={done ? (completedByAi ? 'AIが完了・未完了に戻す' : '未完了に戻す') : '完了にする'}
-      title={!done && blocked ? 'ロック中の子タスクがあるため完了できません' : '⌘Enter'}
+      title="⌘Enter"
     >
       <span className="check-fill" aria-hidden />
       <svg className="check-mark" viewBox="0 0 16 16" aria-hidden>
@@ -57,7 +54,6 @@ export interface TaskRowProps {
   hasChildren?: boolean;
   guideContinuations?: readonly boolean[];
   firstTaskDepth?: number;
-  collapsed?: boolean;
   hiddenCount?: number;
   onToggleCollapse?: (id: string) => void;
   /** 親から離れて棚に置かれたサブタスクに添える親の名前 */
@@ -73,7 +69,6 @@ export interface TaskRowProps {
   deadlineOpen: boolean;
   colorOpen: boolean;
   isFocusedLabel: boolean;
-  completionBlocked?: boolean;
   registerTitle: (id: string, el: HTMLTextAreaElement | null) => void;
   registerNote: (id: string, el: HTMLTextAreaElement | null) => void;
   onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>, item: Item) => void;
@@ -102,7 +97,6 @@ export function TaskRow(props: TaskRowProps) {
     hasChildren = false,
     guideContinuations,
     firstTaskDepth = 0,
-    collapsed = false,
     hiddenCount = 0,
     onToggleCollapse,
     context,
@@ -115,7 +109,6 @@ export function TaskRow(props: TaskRowProps) {
     deadlineOpen,
     colorOpen,
     isFocusedLabel,
-    completionBlocked = false,
     registerTitle,
     registerNote,
     onKeyDown,
@@ -162,7 +155,6 @@ export function TaskRow(props: TaskRowProps) {
       className={[
         'row',
         isSection ? 'row--section' : 'row--task',
-        item.locked ? 'row--locked' : '',
         depth <= firstTaskDepth ? 'row--root' : '',
         item.done ? 'is-done' : '',
         isActive ? 'is-active' : '',
@@ -187,9 +179,6 @@ export function TaskRow(props: TaskRowProps) {
         <div className="row-mark">
           {isSection ? (
             <span className="row-section-mark" aria-hidden />
-          ) : item.locked ? (
-            <TaskLockMark text={item.text} hasChildren={hasChildren} collapsed={collapsed} hiddenCount={hiddenCount}
-              onToggle={onToggleCollapse ? () => onToggleCollapse(item.id) : undefined} />
           ) : (
             <CheckBox
               done={item.done}
@@ -197,7 +186,6 @@ export function TaskRow(props: TaskRowProps) {
               bursting={burstIndex !== undefined}
               todayNumber={todayNumber}
               onToggle={() => onToggleDone(item.id)}
-              blocked={completionBlocked}
             />
           )}
         </div>
@@ -252,6 +240,8 @@ export function TaskRow(props: TaskRowProps) {
           <ChevronDown size={18} />
         </button>}
         <div className={`row-meta${isSection ? ' row-meta--section' : ''}`}>
+          {!isSection && !item.done && (hasChildren || hiddenCount > 0) && onToggleCollapse &&
+            <TaskFold text={item.text} hidden={hiddenCount} onToggle={() => onToggleCollapse(item.id)} />}
           {isSection ? <LabelGrokBotMark labelId={item.id} labelName={item.text} onFocus={() => onFocusRow(item.id)} /> : null}
           {isSection ? (
             <LabelColorPicker

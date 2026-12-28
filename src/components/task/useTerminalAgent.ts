@@ -41,10 +41,11 @@ const presentation = {
   cancelled: { state: 'idle', label: undefined },
 } as const;
 
-export function runStatus(run: Run, dotAuto?: boolean) {
+export function runStatus(run: Run, dotAuto?: boolean | 'setup') {
   if (run.state === 'queued' && dotAuto !== undefined) {
     if (!run.requestId) return { state: 'failed', label: '再依頼が必要' } as const;
-    if (!dotAuto) return { state: 'waiting', label: '実行文をDotに送る' } as const;
+    if (dotAuto === 'setup') return { state: 'waiting', label: '設定後に自動送信' } as const;
+    if (!dotAuto) return { state: 'waiting', label: 'Dotの自動受取を設定' } as const;
     if (!run.delivery) return { state: 'waiting', label: 'Dotに通知する' } as const;
     if (run.delivery === 'failed') return { state: 'failed', label: '通知失敗' } as const;
     if (run.delivery === 'pending') return { state: 'queued', label: '通知中' } as const;
@@ -59,6 +60,15 @@ export function useTerminalAgent(account: string | null) {
   const [requests, setRequests] = useState(new Map<string, Submission>());
   const inflight = useRef(new Set<string>());
   const bots = feed?.bots ?? [];
+  const dot = bots.find(bot => bot.viaMcp);
+  const automatic = useBeforeExpiry(dot?.autoUntil);
+  const settingUp = useBeforeExpiry(dot?.autoPendingUntil);
+  const pendingIds = settingUp && dot?.autoRequestIds ? new Set(dot.autoRequestIds) : undefined;
+  function dotMode(run?: Run) {
+    if (!dot || run?.botId !== dot.id) return undefined;
+    if (run.requestId && pendingIds?.has(run.requestId)) return 'setup' as const;
+    return automatic;
+  }
   const key = 'terminal.swipeBot.v1.' + account;
   const [saved, setQuick] = useState(() => {
     try { return localStorage.getItem(key); } catch { return null; }
@@ -101,5 +111,5 @@ export function useTerminalAgent(account: string | null) {
       inflight.current.delete(id);
     }
   }
-  return { account, bots, dotPending: feed?.dotPending, ready: !!feed, runs, quick, remember, send, requests };
+  return { account, bots, dot, dotMode, automatic, settingUp, pendingIds, dotPending: feed?.dotPending, ready: !!feed, runs, quick, remember, send, requests };
 }

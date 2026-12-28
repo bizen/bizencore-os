@@ -8,7 +8,7 @@ function notificationState(row?: SyncPayload | null) {
   if (!row || row.deletedAt) return '';
   try {
     const task = JSON.parse(row.payload);
-    if (!task || task.type === 'section' || task.filed === true || task.locked === true ||
+    if (!task || task.type === 'section' || task.filed === true ||
         typeof task.text !== 'string' || !task.text.trim()) return '';
     if (task.done === true) {
       return task.completedBy === 'ai' && Number.isFinite(task.stamps?.done) ? `done:${task.stamps.done}` : '';

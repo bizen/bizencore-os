@@ -361,7 +361,7 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
       const children = task ? Object.values(items).filter(item => isLive(item) && item.type === 'task' && item.parentId === task.id) : [];
       return <div className="agent-assignment" key={assignment.taskId}>
         <div><button type="button" className="agent-assignment-title" disabled={!task || !inspector?.openTask} title="担当タスクの詳細を開く" aria-label="担当タスクの詳細を開く" onClick={() => task && inspector?.openTask?.(task.id)}>{task?.text || 'タスクが見つかりません'}</button><button type="button" className="icon-btn" title="担当タスクを外す（実行中の作業は停止しません）" aria-label="担当タスクを外す" onClick={() => update({ ...pane, assignments: assignments.filter(value => value.taskId !== assignment.taskId) })}><X size={13} /></button></div>
-        <small>{task ? items[labelOf(task, items)]?.text || 'ラベルなし' : 'ラベル不明'} · {assignment.intent === 'consult' ? '検討' : '実行'} · {assignment.mode === 'mcp' ? 'MCP' : '内容のみ'} · {task?.done ? '完了' : task?.locked ? '常設' : assignment.sentAt ? '送信済み' : '未送信'}{children.length ? ` · サブタスク ${children.filter(item => item.done).length}/${children.length}` : ''}</small>
+        <small>{task ? items[labelOf(task, items)]?.text || 'ラベルなし' : 'ラベル不明'} · {assignment.intent === 'consult' ? '検討' : '実行'} · {assignment.mode === 'mcp' ? 'MCP' : '内容のみ'} · {task?.done ? '完了' : assignment.sentAt ? '送信済み' : '未送信'}{children.length ? ` · サブタスク ${children.filter(item => item.done).length}/${children.length}` : ''}</small>
       </div>;
     })}
     {executable && (!executable.path || executable.problem) ? <AgentSetup diagnostic={executable} /> : null}

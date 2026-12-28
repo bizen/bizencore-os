@@ -1,9 +1,10 @@
-import { Check, ChevronRight, CircleDot, LockKeyhole } from 'lucide-react';
+import { Check, CircleDot } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { taskProgressDocument } from '../../lib/attachments';
 import type { TaskActivity } from '../../lib/taskActivity';
 import { formatEstimate } from '../../lib/taskEstimate';
 import type { Item } from '../../lib/taskModel';
+import { TaskFold } from './TaskFold';
 import { runStatus, type Run } from './useTerminalAgent';
 
 type RowActions = {
@@ -17,11 +18,10 @@ type RowActions = {
 
 type RowContent = {
   selected?: boolean;
-  dotAuto?: boolean;
+  dotAuto?: boolean | 'setup';
   item: Item;
   context?: string;
   todayDate: string;
-  blocked: boolean;
   hidden?: number;
   activity?: TaskActivity;
   run?: Run;
@@ -32,22 +32,22 @@ type RowContent = {
 };
 
 export function TodoRow(props: RowContent & RowActions) {
-  const { item, context, todayDate, blocked, hidden, activity, run, submitting, submitError, result, agent } = props;
+  const { item, context, todayDate, hidden, activity, run, submitting, submitError, result, agent } = props;
   // Inline actions capture the current list and Bot settings. Keep the latest committed handlers even on skipped paints.
   const actions = useRef<RowActions>(props);
   useLayoutEffect(() => { actions.current = props; });
-  return <Row item={item} context={context} todayDate={todayDate} blocked={blocked} hidden={hidden}
+  return <Row item={item} context={context} todayDate={todayDate} hidden={hidden}
     dotAuto={props.dotAuto} activity={activity} run={run} submitting={submitting} submitError={submitError} result={result}
     agent={agent} selected={props.selected} selecting={!!props.onSelect} actions={actions} collapsible={!!props.onCollapse} />;
 }
 
-function subtitle({ item, todayDate, context, hidden }: RowContent) {
+function subtitle({ item, todayDate, context, hidden, selected }: RowContent) {
   const due = item.dueDate;
   const date = due && (due === todayDate ? '今日'
     : (due.slice(0, 4) === todayDate.slice(0, 4) ? due.slice(5) : due).replaceAll('-', '/'));
   const deadline = date && [date, item.dueTime].filter(Boolean).join(' ');
   const note = item.note?.trim().split('\n')[0];
-  return [hidden && `${hidden}件`, deadline, context, note || (item.estimate && formatEstimate(item.estimate))].filter(Boolean).join(' · ');
+  return [selected !== undefined && hidden ? `${hidden}件` : undefined, deadline, context, note || (item.estimate && formatEstimate(item.estimate))].filter(Boolean).join(' · ');
 }
 
 const pullThreshold = 88;
@@ -55,13 +55,13 @@ type Pull = { id: number; x: number; y: number; horizontal: boolean };
 const rest = { '--pull': '0px' } as CSSProperties;
 
 const Row = memo(function Row(props: RowContent & { actions: RefObject<RowActions>; collapsible: boolean; selecting: boolean }) {
-  const { item, blocked, actions, collapsible, activity, result, run, submitting, submitError } = props;
+  const { item, actions, collapsible, activity, result, run, submitting, submitError } = props;
   const row = useRef<HTMLLIElement>(null);
   const reveal = useRef<HTMLDivElement>(null);
   const pull = useRef<Pull | null>(null);
   const dragged = useRef(false);
   const title = item.text.trim() || '無題';
-  const canPull = !props.selecting && !item.locked && (!item.done || run?.state === 'result');
+  const canPull = !props.selecting && (!item.done || run?.state === 'result');
   const cancel = () => {
     const gesture = pull.current;
     pull.current = null;
@@ -98,13 +98,13 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   };
   if (props.selecting) {
     const meta = subtitle(props);
-    const selected = !!props.selected && !item.locked;
+    const selected = !!props.selected;
     return <li className="todo-row" data-row-id={item.id} data-compact={!meta || undefined}
       data-selecting data-selected={selected || undefined} ref={row} style={rest}>
       <div className="todo-track">
         <button type="button" className="todo-select" role="checkbox" aria-checked={selected} aria-label={title}
-          disabled={item.locked} onClick={() => actions.current.onSelect?.(item.id)}>
-          <span className="todo-ring">{item.locked ? <LockKeyhole size={16} /> : selected && <Check size={16} strokeWidth={3.2} />}</span>
+          onClick={() => actions.current.onSelect?.(item.id)}>
+          <span className="todo-ring">{selected && <Check size={16} strokeWidth={3.2} />}</span>
           <span className="todo-selection-copy">
             <span className="todo-title">{title}</span>
             {meta && <span className="todo-sub">{meta}</span>}
@@ -125,8 +125,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   const detail = (item.done ? result || (run?.state === 'result' && run.headline) : submitError || report) || subtitle(props);
   const agentAction = activity ? `${title}のBotとのやりとり` : native ? `${title}の依頼を開く` : `${title}をAgentに依頼`;
   const needsInput = canPull && (state === 'waiting' || (state === 'failed' && !!(run || activity)) || state === 'result' || ((state === 'queued' || state === 'sent') && !!run));
-  const toggleLabel = collapsible ? (props.hidden ? 'サブタスクを展開' : 'サブタスクを収納')
-    : state === 'result' ? '成果を開く' : needsInput ? `${label}の内容を開く` : blocked ? 'ロック中・完了不可' : item.done ? '未完了に戻す' : '完了にする';
+  const toggleLabel = state === 'result' ? '成果を開く' : needsInput ? `${label}の内容を開く` : item.done ? '未完了に戻す' : '完了にする';
   const open = () => actions.current.onAgent();
 
   return <li className="todo-row" data-compact={!label && !detail || undefined} data-row-id={item.id} data-state={state}
@@ -159,17 +158,10 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
         <CircleDot size={24} strokeWidth={2.2} /><span>Agent</span>
       </div>}
       <div className="todo-front">
-        <button type="button" className="todo-check" disabled={blocked && !collapsible && !needsInput}
-          aria-label={toggleLabel}
-          aria-haspopup={needsInput ? 'dialog' : undefined} aria-pressed={blocked || needsInput ? undefined : item.done}
-          aria-expanded={collapsible ? !props.hidden : undefined}
-          onClick={() => {
-            if (collapsible) actions.current.onCollapse?.();
-            else if (needsInput) open();
-            else actions.current.onToggle();
-          }}>
-          {blocked ? collapsible ? <ChevronRight className="todo-fold" size={22} /> : <LockKeyhole size={18} />
-            : <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>}
+        <button type="button" className="todo-check" aria-label={toggleLabel}
+          aria-haspopup={needsInput ? 'dialog' : undefined} aria-pressed={needsInput ? undefined : item.done}
+          onClick={needsInput ? open : () => actions.current.onToggle()}>
+          <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>
         </button>
         <button type="button" className="todo-text" aria-haspopup="dialog" onClick={event => {
           if ((run?.state === 'result' && item.done) || (run?.state === 'queued' && props.dotAuto !== undefined)) open();
@@ -178,6 +170,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
           <span className="todo-title">{title}</span>
           {(label || detail) && <span className="todo-sub" key={state + detail} aria-live="polite">{label && <strong>{label}</strong>}{label && detail && ' · '}{detail}</span>}
         </button>
+        {collapsible && <TaskFold text={title} hidden={props.hidden} onToggle={() => actions.current.onCollapse?.()} />}
         {canPull && <button type="button" className="todo-agent" aria-label={agentAction} aria-haspopup="dialog" title={agentAction} onClick={open}>
           <CircleDot size={21} />
         </button>}

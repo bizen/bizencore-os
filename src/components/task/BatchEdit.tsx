@@ -14,7 +14,7 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string) {
   const confirm = useRef<HTMLDialogElement>(null);
   const exit = useRef<HTMLButtonElement>(null);
   const active = selection !== null;
-  const available = active ? tasks.filter(({ item }) => !item.locked).map(({ item }) => item.id) : [];
+  const available = active ? tasks.map(({ item }) => item.id) : [];
   const selected = available.filter(id => selection?.has(id));
   const all = !!selected.length && selected.length === available.length;
   const scheduled = !!selected.length && selected.every(id => {
@@ -60,7 +60,7 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string) {
 
   function request(action: BatchAction) {
     const targets = batchTargets(items, selected, action);
-    if (!targets) return setError('ロック中の子タスクを含むため変更できません。');
+    if (!targets) return setError('一覧が更新されました。対象を確認してもう一度操作してください。');
     const extra = targets.length - selected.length;
     if (action === 'delete' || (action === 'complete' && extra)) {
       setConfirmation({ action, targets, extra, snapshot: items });

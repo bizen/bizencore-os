@@ -735,7 +735,7 @@ export const assignedTasks = internalQuery({
         const page = tasks.slice(offset, offset + 50);
         const count = async (id: string, status: Work['status']) => (await taskDecisions(ctx, userId, id, status, { assignmentId })).length;
         return { label: assigned.label.text, tasks: await Promise.all(page.map(async task => ({
-            id: task.id, title: task.text, parent_id: task.parentId, locked: !!task.locked,
+            id: task.id, title: task.text, parent_id: task.parentId,
             ...await roleOf(task.id),
             due_date: task.dueDate, due_time: task.dueTime,
             awaiting_reply: await count(task.id, 'waiting'),
@@ -974,7 +974,6 @@ export const approveReview = mutation({
         if (row.status !== 'review') throw new ConvexError('この確認依頼はすでに対応済みです。');
         const assigned = await requireScope(ctx, userId, row.assignmentId);
         const task = taskInScope(assigned, row.taskId);
-        if (task.locked) throw new ConvexError('タスクがロックされています。ロックを外してから承認してください。');
         if (subtreeOf(assigned.items, task.id).slice(1).some(child => child.type !== 'task' || !assigned.tasks.has(child.id) || !child.done)) {
             throw new ConvexError('未完了のサブタスクがあるため完了できません。サブタスクを片付けるか、差し戻してください。');
         }
@@ -1336,7 +1335,6 @@ export const rejectTaskWithLearning = mutation({
         const byId = new Map(items.map(item => [item.id, item]));
         const task = byId.get(taskId);
         if (task?.type !== 'task' || !open(task)) throw new ConvexError('タスクが見つからないか、すでに完了しています。');
-        if (task.locked) throw new ConvexError('タスクがロックされています。ロックを外してからボツにしてください。');
         const label = labelIn(byId, task);
         let spawnedTaskId: string | undefined;
         if (spawnTitle) {
@@ -1687,7 +1685,7 @@ export const allTasks = internalQuery({
         return {
             labels: items.filter(item => item.type === 'section').map(label => ({ id: label.id, name: label.text, has_bot: !!botOf(label.id) })),
             tasks: page.map(task => ({ id: task.id, title: task.text, parent_id: task.parentId && byId.has(task.parentId) ? task.parentId : null,
-                ...placeOf(task), locked: !!task.locked, due_date: task.dueDate, due_time: task.dueTime,
+                ...placeOf(task), due_date: task.dueDate, due_time: task.dueTime,
                 awaiting_reply: awaitingReply.get(task.id) ?? 0, awaiting_review: awaitingReview.get(task.id) ?? 0 })),
             deferred_tasks: openTasks.length - tasks.length,
             next_offset: offset + page.length < tasks.length ? offset + page.length : null,

@@ -115,12 +115,6 @@ test('text handoff carries a snapshot and discloses that it cannot sync', () => 
   assert.match(prompt, /Wait for the user's answer before implementation or task changes/);
 });
 
-test('text handoff discloses a locked persistent container rather than inviting its completion', () => {
-  const locked = { ...task, locked: true };
-  const prompt = buildTaskHandoff(locked, { [locked.id]: locked }, 'text');
-  assert.match(prompt, /ロック: 完了不可/);
-});
-
 for (const mode of ['mcp', 'text']) {
   test(`${mode} consultation handoff carries confirmed intent without authorizing implementation`, () => {
     const prompt = buildTaskHandoff(task, { [task.id]: task }, mode, 'consult');
@@ -141,14 +135,13 @@ for (const mode of ['mcp', 'text']) {
     }
   });
 
-  test(`${mode} execution handoff proceeds while retaining clarification, verification and locks`, () => {
-    const locked = { ...task, locked: true };
-    const prompt = buildTaskHandoff(locked, { [task.id]: locked }, mode, 'execute');
+  test(`${mode} execution handoff proceeds while retaining clarification and verification`, () => {
+    const prompt = buildTaskHandoff(task, { [task.id]: task }, mode, 'execute');
     assert.match(prompt, /explicitly selected "実行する"/);
     assert.match(prompt, /Do the actual work within the agreed scope/);
     assert.match(prompt, /only when essential information is missing/);
     assert.match(prompt, /Verify the outcome against the completion criteria/);
     assert.doesNotMatch(prompt, /Then ask one focused question|今回どう進めたいか確認/);
-    assert.match(prompt, mode === 'mcp' ? /do not complete them or try to unlock them/ : /ロック: 完了不可/);
+    assert.doesNotMatch(prompt, /\blocked\b|ロック: 完了不可/i);
   });
 }

@@ -39,6 +39,11 @@ const { outputFiles } = await build({
         const runs = previous.filter(run => run.taskId !== args.taskId);
         const dot = (args.command.botId ?? previous.find(r => r.taskId === args.taskId)?.botId) === 'dot';
         const bot = dot ? { botName: 'ChatGPT Dots', botId: 'dot', requestId: crypto.randomUUID() } : { botName: 'OrcaBot', botId: 'orca' };
+        if (dot && window.dot?.autoUntil > Date.now()) {
+          bot.delivery = 'pending';
+        } else if (dot && window.dot?.autoPendingUntil > Date.now() && window.dot.autoRequestIds) {
+          window.setDot({ ...window.dot, autoRequestIds: [...window.dot.autoRequestIds, bot.requestId] });
+        }
         window.updateDrafts([...runs, { ...bot, taskId: args.taskId, taskVersion: args.taskVersion,
           state: args.command.kind === 'cancel' ? 'cancelled' : 'queued', attempt: args.expectedAttempt + 1, headline: '', answers: [] }]);
         return 'ok';
@@ -55,7 +60,7 @@ const { outputFiles } = await build({
         window.setDot({ id: 'dot', expiresAt: Date.now() + 600000 });
       } : getFunctionName(ref) === 'agent:setDotAuto' ? async args => {
         window.dotAutoArgs = args;
-        window.setDot({ ...window.dot, autoUntil: undefined, autoPendingUntil: args.enabled ? Date.now() + 600000 : undefined });
+        window.setDot({ ...window.dot, autoUntil: undefined, autoRequestIds: args.includeRequestIds, autoPendingUntil: args.enabled ? Date.now() + 600000 : undefined });
       } : getFunctionName(ref) === 'agent:renotify' ? async args => {
         window.renotifyArgs = args;
         window.updateDrafts(JSON.parse(drafts()).map(run => run.taskId === args.taskId

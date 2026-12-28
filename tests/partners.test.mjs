@@ -82,10 +82,12 @@ test('completed tasks remain in place and only filed completed subtrees enter th
   assert.deepEqual(done.map(row => [row.item.id, row.depth]), [['filed', 0], ['filed-child', 1]]);
 });
 
-test('locked containers are never displayed as complete or filed, even with inconsistent old payloads', () => {
+test('partner view ignores obsolete lock flags and respects actual completion and filing', () => {
   const items = publicPartnerItems([row('label'), row('locked', 'label', { locked: true, done: true, filed: true })], ['label']);
-  assert.equal(items[1].locked, true); assert.equal(items[1].done, false); assert.equal(items[1].filed, undefined);
-  assert.deepEqual(partnerDisplayRows(items).done, []);
+  assert.equal(items[1].locked, undefined);
+  assert.equal(items[1].done, true);
+  assert.equal(items[1].filed, true);
+  assert.deepEqual(partnerDisplayRows(items).done.map(row => row.item.id), ['locked']);
 });
 
 test('invite parsing does not navigate and rejects executable or malformed links', () => {

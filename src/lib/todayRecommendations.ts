@@ -24,7 +24,7 @@ export function todayRecommendations(items: ItemMap, todayDate: string, todayTim
     const hiddenByCompletion = ancestors.some(ancestor => ancestor.type === 'task' && (ancestor.done || ancestor.filed));
     const context = ancestors.map(ancestor => ancestor.text.trim()).filter(Boolean).join(' › ');
     ancestors[depth] = item;
-    if (item.type !== 'task' || item.done || item.filed || item.locked || !item.text.trim() ||
+    if (item.type !== 'task' || item.done || item.filed || !item.text.trim() ||
       hiddenByCompletion || todayIds.has(item.id) ||
       !item.dueDate || !isDateString(item.dueDate) || item.dueDate > cutoffDate) continue;
 

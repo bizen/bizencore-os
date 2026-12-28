@@ -20,7 +20,7 @@ const { outputFiles } = await build({
       globalThis.updateDocumentFixture = () => setItem(previous => ({ ...previous, attachments: [{ ...document, text: '# 更新された本文\n\n新しい内容', revision: 1 }] }));
       return <TaskInspector item={item} items={{ task: item }} initialFocus="title" todayDate="2026-10-05"
         onClose={() => globalThis.closeCount++} onTextChange={noop} onNoteChange={noop} onCompletionCriteriaChange={noop}
-        onSetDeadline={noop} onToggleToday={noop} onSetLocked={noop} onSetEstimate={noop} onSetKind={noop} onRemove={noop} onRemoveAttachment={noop}
+        onSetDeadline={noop} onToggleToday={noop} onSetEstimate={noop} onSetKind={noop} onRemove={noop} onRemoveAttachment={noop}
         onAddAttachment={(id, input) => {
           const attachment = attachmentFrom(input, 'human', 'new', 2);
           if (!attachment || contextStorageError([...item.attachments, attachment])) return false;

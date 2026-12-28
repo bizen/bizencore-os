@@ -545,18 +545,18 @@ a {
 }
 
 .board .row--task .row-main {
-  grid-template-columns: 22px minmax(0, 1fr) 28px;
+  grid-template-columns: 22px minmax(0, 1fr) max-content;
 }
 
 .board .row--task .row-meta {
   grid-column: 3;
   grid-row: 1;
-  grid-template-columns: 28px;
+  grid-template-columns: none;
   gap: 0;
   padding-top: 0;
 }
 
-.board .row--task .row-meta > :not(.meta-inspect) {
+.board .row--task .row-meta > :not(.meta-inspect, .task-fold) {
   display: none;
 }
 
@@ -1031,64 +1031,27 @@ a {
   gap: 0.05rem;
 }
 
-.row-lock-mark {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  flex: none;
-  border: 1.5px solid var(--control-border, var(--border-color));
-  border-radius: 7px;
-  color: var(--text-secondary);
-}
-
-.row--locked .row-title { font-weight: 500; }
-.row-lock-toggle { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--text-secondary); cursor: pointer; }
-.row-lock-toggle:hover { background: rgba(var(--surface-rgb), 0.09); color: var(--text-primary); }
-.row-lock-toggle:hover .row-lock-mark { color: inherit; border-color: var(--text-secondary); }
-.row-lock-toggle:focus-visible { outline: 1px solid var(--accent-color); outline-offset: 3px; }
-.row-lock-count { position: absolute; top: -7px; right: -4px; min-width: 12px; height: 12px; padding: 0 2px; border-radius: 3px; background: var(--bg-color); color: var(--text-secondary); font-family: var(--font-mono); font-size: 0.56rem; line-height: 12px; white-space: nowrap; pointer-events: none; }
-.check:disabled { cursor: not-allowed; opacity: 0.45; }
-
-.task-lock-toggle {
+.task-fold {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
-  min-height: 2rem;
-  padding: 0.25rem;
+  justify-content: center;
+  flex: none;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
-  background: transparent;
+  border-radius: 8px;
   color: var(--text-secondary);
+  background: transparent;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-
-.task-lock-track {
-  display: flex;
-  align-items: center;
-  width: 2rem;
-  height: 1.15rem;
-  padding: 0.15rem;
-  border-radius: 1rem;
-  background: var(--hairline);
+.task-fold[aria-expanded='true'] svg { transform: rotate(90deg); }
+.task-fold:focus-visible { outline: 2px solid var(--focus-outline); }
+@media (prefers-reduced-motion: no-preference) {
+  .task-fold svg { transition: transform 180ms ease-out; }
 }
-
-.task-lock-track > span {
-  width: 0.85rem;
-  height: 0.85rem;
-  border-radius: 50%;
-  background: var(--text-secondary);
-  transition: transform 0.15s ease;
-}
-
-.task-lock-toggle[aria-checked='true'] { color: var(--accent-color); }
-.task-lock-toggle[aria-checked='true'] .task-lock-track { background: var(--text-primary); }
-.task-lock-toggle[aria-checked='true'] .task-lock-track > span {
-  transform: translateX(0.85rem);
-  background: var(--bg-color);
-}
-.task-lock-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
-.task-lock-toggle:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 2px; }
 
 /* 完了済みの棚で、親から離れて置かれたサブタスクの親の名前 */
 .row-context {
@@ -2832,8 +2795,8 @@ button.mascot-idle-thought:focus-visible { outline: 2px solid var(--focus-outlin
     padding-top: 0;
   }
 
-  .row--task .row-meta > :not(.meta-inspect),
-  .board .row--task .row-meta > :not(.meta-inspect) {
+  .row--task .row-meta > :not(.meta-inspect, .task-fold),
+  .board .row--task .row-meta > :not(.meta-inspect, .task-fold) {
     display: none;
   }
 
@@ -2842,6 +2805,7 @@ button.mascot-idle-thought:focus-visible { outline: 2px solid var(--focus-outlin
     display: grid;
   }
 
+  .row--task .row-meta .task-fold { min-width: 44px; height: 44px; margin-block: -8px; }
   .row--task .row-meta .meta-inspect,
   .board .row--task .row-meta .meta-inspect {
     display: grid;
@@ -3960,6 +3924,7 @@ a.context-title:hover {
 }
 :root[data-theme='white'] .app-shell--todo { --todo-wait: #ae5400; }
 .app-shell--todo > .app-main { padding: max(18px, env(safe-area-inset-top)) 20px max(32px, env(safe-area-inset-bottom)); }
+.app-shell--todo > .app-main:has(.todo-list + .todo-composer:not([hidden])) { padding-bottom: 0; }
 .app-shell--todo .page:not(:has(.todo[data-editing])) { min-width: 0; max-width: 640px; }
 .app-shell--todo .page:has(.todo[data-editing]) { --toolbar-sticky-top: 60px; gap: 0; }
 .todo[data-editing] { position: sticky; top: 0; background: var(--todo-bg); padding: 8px 0; z-index: 12; }
@@ -4114,8 +4079,8 @@ a.context-title:hover {
   width: 55px;
   padding: 13px 0 0 3px;
 }
-.todo-check:disabled { color: var(--todo-muted); cursor: default; }
-.todo-check[aria-expanded='true'] svg { transform: rotate(90deg); }
+.todo .task-fold { min-width: 44px; height: auto; color: var(--todo-muted); margin-right: 4px; }
+.todo-front:has(.task-fold) .todo-agent { right: 48px; }
 .todo-ring {
   display: grid;
   place-items: center;
@@ -4190,7 +4155,7 @@ a.context-title:hover {
 @media (hover: hover) and (pointer: fine) {
   .todo-front:hover .todo-agent { opacity: 1; pointer-events: auto; }
   .todo-front:has(.todo-agent) .todo-text { padding-right: 52px; }
-  .todo-front:hover .todo-check:not(:disabled) .todo-ring { border-color: currentColor; }
+  .todo-front:hover .todo-check .todo-ring { border-color: currentColor; }
 }
 .todo-row[data-pulling] .todo-agent { visibility: hidden; }
 .todo-row[data-compact] .todo-text { justify-content: center; }
@@ -4208,7 +4173,22 @@ a.context-title:hover {
   border-radius: 26px;
   background: var(--todo-surface);
 }
-.todo-list + .todo-composer { border-radius: 0 0 26px 26px; }
+/* Keep the moving rows behind an opaque backdrop, including the two rounded corners. */
+.todo-list + .todo-composer {
+  --todo-end-gap: max(16px, calc(env(safe-area-inset-bottom) - 16px));
+  background: var(--todo-bg);
+  border-radius: 0;
+  padding-bottom: var(--todo-end-gap);
+}
+.todo-list + .todo-composer::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -14px 0 var(--todo-end-gap);
+  border-radius: 0 0 26px 26px;
+  pointer-events: none;
+  background: linear-gradient(transparent, var(--todo-surface) 14px);
+}
 .todo-compose-title {
   grid-column: 1 / 3;
   display: grid;
@@ -4354,7 +4334,7 @@ a.context-title:hover {
   .todo-options[open] nav { transform-origin: top right; animation: todo-menu 240ms cubic-bezier(.2,.88,.26,1.15); }
   .todo-options summary svg { transition: transform 280ms ease; }
   .todo-options[open] summary svg { transform: rotate(90deg); }
-  .todo :is(.todo-round, .todo-finish, .todo-ring, .todo-fold, .inspector-ai-btn, .inspector-handoff-mode button) {
+  .todo :is(.todo-round, .todo-finish, .todo-ring, .inspector-ai-btn, .inspector-handoff-mode button) {
     transition: transform 230ms cubic-bezier(.15,.9,.26,1.35), background-color 180ms, color 180ms, border-color 180ms;
   }
   .todo :is(.todo-round, .todo-finish, .inspector-ai-btn):active,
@@ -4471,8 +4451,7 @@ a.context-title:hover {
   align-content: center;
 }
 .todo-select .todo-ring { margin-left: 17px; border-radius: 8px; }
-.todo-select:disabled .todo-ring { color: var(--todo-muted); border: 0; }
-.todo-select:disabled, .batch-header button:disabled { opacity: .62; cursor: default; }
+.batch-header button:disabled { opacity: .62; cursor: default; }
 .todo-selection-copy { display: flex; flex-direction: column; }
 .todo-row[data-selecting]:not(:first-child)::before {
   content: '';
@@ -4636,7 +4615,7 @@ a.context-title:hover {
   .app-shell--todo .row--task .row-main { min-height: 56px; padding-block: 15px; }
   .app-shell--todo .row--task { --tree-anchor-y: 28px; --tree-step: 17px; }
   .app-shell--todo .row--task .row-tree-stem { top: calc(var(--tree-anchor-y) + 11px); }
-  .app-shell--todo .row--task :is(.check, .row-lock-toggle)::after {
+  .app-shell--todo .row--task .check::after {
     content: '';
     position: absolute;
     inset: calc(50% - 22px);

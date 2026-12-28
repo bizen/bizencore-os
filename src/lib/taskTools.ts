@@ -57,7 +57,7 @@ export function matchesWorkSource(items: ItemMap, id: string, source: unknown): 
   const item = items[id];
   if (!isLive(item) || !source || typeof source !== 'object') return false;
   const task = source as Record<string, unknown>;
-  if (task.id !== id || task.text !== item.text || Boolean(task.done) !== item.done || Boolean(task.locked) !== Boolean(item.locked) ||
+  if (task.id !== id || task.text !== item.text || Boolean(task.done) !== item.done ||
       (task.note ?? '') !== (item.note ?? '') || (task.completion_criteria ?? '') !== (item.completionCriteria ?? '') ||
       (task.due_date ?? '') !== (item.dueDate ?? '') || (task.due_time ?? '') !== (item.dueTime ?? '')) return false;
   const sourceAttachments = task.attachments as { id: string; text?: string; title?: string; revision?: number }[] | undefined;

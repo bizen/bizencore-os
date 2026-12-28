@@ -21,7 +21,7 @@ const { outputFiles } = await build({
       { id: 'label', type: 'section', parentId: null, order: 0, text: 'ハンドオフ' },
       { id: 'task-a', type: 'task', parentId: 'label', order: 0, text: 'チルノの操作を確認する', note: "Private note: user's task" },
       { id: 'child', type: 'task', parentId: 'task-a', order: 0, text: '子タスクを確認する' },
-      { id: 'task-b', type: 'task', parentId: 'label', order: 1, text: '長いタスク名'.repeat(35), locked: true },
+      { id: 'task-b', type: 'task', parentId: 'label', order: 1, text: '長いタスク名'.repeat(35) },
     ];
     if (!params.has('retain')) taskStore.mergeRemote(rows.map(item => ({ itemId: item.id, updatedAt: 1,
       payload: JSON.stringify({ done: false, createdAt: 1, updatedAt: 1, ...item }) })));

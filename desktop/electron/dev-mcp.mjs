@@ -40,8 +40,8 @@ export async function createDesktopMcp({ access, readApp, startTask, convexUrl =
       if (capability.policy && operation === 'complete') {
         const current = await readTask(body.taskId);
         if (taskTreeIds(current.task).some(id => !capability.policy.taskIds.includes(id))) throw new Error('サブタスクが変更されました。実行範囲を再確認してください');
-        const unfinished = node => (node.subtasks ?? []).some(child => !child.done || child.locked || unfinished(child));
-        if (body.done === false || current.task.locked || unfinished(current.task)) throw new Error('未完了・ロックされたサブタスクをまとめて完了にはできません');
+        const unfinished = node => (node.subtasks ?? []).some(child => !child.done || unfinished(child));
+        if (body.done === false || unfinished(current.task)) throw new Error('未完了のサブタスクをまとめて完了にはできません');
       }
       if (!capabilities.has(token) || access().generation !== capability.generation) throw new Error('Desktop MCP access expired');
       const response = await fetchData(`${site}/desktop-mcp/${operation}`, {

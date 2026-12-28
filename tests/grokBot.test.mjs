@@ -1144,17 +1144,11 @@ test('killing an idea removes the task, records why, and can spawn a follow-up a
   assert.ok(removed('draft'));
 
   // From a deletion proposal.
-  f.seed('old', 'label');
+  f.seed('old', 'label', 'task', 'alice', { locked: true });
   const proposed = await (await f.http('propose', proposal('delete', { task_id: 'old' }))).json();
   await f.call('rejectTaskWithLearning', { ...web, proposalId: proposed.id, reason: '古い' });
   assert.ok(removed('old'));
   assert.equal(f.rows.grokBotProposals[0].status, 'adopted');
-
-  // A locked task is never removed.
-  f.seed('locked', 'label', 'task', 'alice', { locked: true });
-  const locked = await (await f.http('request_decision', { task_id: 'locked', ...infoCard('進める？'), idempotency_key: 'l' })).json();
-  await assert.rejects(f.call('rejectTaskWithLearning', { ...web, workId: locked.id, reason: '不要' }), /ロックを外して/);
-  assert.ok(!removed('locked'));
 
   assert.equal(f.rows.grokBotNorms.length, 1);
   const metrics = await bot.workMetrics(f.ctx, 'alice', Date.now());

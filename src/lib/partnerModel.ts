@@ -8,7 +8,6 @@ export interface PartnerItem {
   order: number;
   text: string;
   done: boolean;
-  locked?: boolean;
   filed?: boolean;
   color?: LabelColor;
   dueDate?: string;
@@ -31,10 +30,9 @@ function readPublicFields(row: PartnerSourceRow): PartnerItem | null {
     // Construct a whitelist, never forward payloads or spread private task fields.
     return {
       id: row.itemId, type: item.type, parentId: item.parentId, order: item.order, text: item.text,
-      done: item.type === 'task' && item.locked !== true && item.done === true,
+      done: item.type === 'task' && item.done === true,
       ...(item.type === 'section' && isLabelColor(item.color) ? { color: item.color } : {}),
-      ...(item.type === 'task' && item.locked === true ? { locked: true } : {}),
-      ...(item.type === 'task' && item.locked !== true && item.filed === true ? { filed: true } : {}),
+      ...(item.type === 'task' && item.filed === true ? { filed: true } : {}),
       ...(item.type === 'task' && typeof item.dueDate === 'string' && isDateString(item.dueDate)
         ? { dueDate: item.dueDate, ...(typeof item.dueTime === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(item.dueTime) ? { dueTime: item.dueTime } : {}) } : {}),
     };

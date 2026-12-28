@@ -52,7 +52,6 @@
   border-radius: 50%;
 }
 .intent-complete[aria-pressed=true] span { background: var(--todo-ink); color: var(--todo-bg); border-color: transparent; }
-.inspector[data-intent] .intent-complete:disabled { color: var(--todo-muted); cursor: default; }
 .app-shell--todo .inspector[data-intent] .intent-main textarea {
   border: none;
   background: transparent;
@@ -107,7 +106,8 @@
   list-style: none;
 }
 .intent-tools summary::-webkit-details-marker { display: none; }
-.intent-tools > button span, .intent-tools summary span { margin-left: auto; font-size: 14px; color: var(--todo-muted); }
+.intent-tools > button span { margin-left: auto; font-size: 14px; color: var(--todo-muted); }
+.intent-tools summary svg:last-child { margin-left: auto; }
 .intent-tools > button svg, .intent-tools summary svg { color: var(--intent-muted); }
 .intent-tools > button svg:last-child, .intent-tools summary svg:last-child { width: 16px; color: var(--todo-muted); }
 .intent-tools > button[aria-expanded=true] svg:last-child, .intent-tools details[open] summary svg:last-child { transform: rotate(90deg); }

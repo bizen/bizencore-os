@@ -16,8 +16,8 @@ test('recommendations rank deadlines, cap at three and replenish after Today ass
   assert.equal(items.today.assignedDate, undefined, 'recommendation does not mutate tasks');
 });
 
-test('completed, filed, deleted, locked, unnamed, invalid and distant tasks are excluded', () => {
-  const items = map(item('done', { done: true }), item('filed', { filed: true }), item('deleted', { deletedAt: 2 }), item('locked', { locked: true }), item('blank', { text: '  ' }), item('invalid', { dueDate: '2026-02-30' }), item('no-deadline', { dueDate: undefined }), item('distant', { dueDate: '2026-10-09' }), item('section', { type: 'section' }));
+test('completed, filed, deleted, unnamed, invalid and distant tasks are excluded', () => {
+  const items = map(item('done', { done: true }), item('filed', { filed: true }), item('deleted', { deletedAt: 2 }), item('blank', { text: '  ' }), item('invalid', { dueDate: '2026-02-30' }), item('no-deadline', { dueDate: undefined }), item('distant', { dueDate: '2026-10-09' }), item('section', { type: 'section' }));
   assert.deepEqual(recommend(items), []);
   assert.deepEqual(todayRecommendations(items, 'invalid', '12:00'), []);
 });
@@ -28,7 +28,7 @@ test('Today descendants are excluded even without their own assignment date', ()
 });
 
 test('actionable children replace containers and preserve label and parent context', () => {
-  const items = map(item('label', { type: 'section', text: 'ビルド' }), item('container', { parentId: 'label', locked: true, text: 'OS' }), item('parent', { parentId: 'container' }), item('child', { parentId: 'parent', text: '詳細の確認' }));
+  const items = map(item('label', { type: 'section', text: 'ビルド' }), item('container', { parentId: 'label', text: 'OS' }), item('parent', { parentId: 'container' }), item('child', { parentId: 'parent', text: '詳細の確認' }));
   assert.deepEqual(recommend(items).map(c => [c.item.id, c.context]), [['child', 'ビルド › OS › parent']]);
 });
 

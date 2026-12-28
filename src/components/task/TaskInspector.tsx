@@ -1,4 +1,4 @@
-import { CalendarDays, CalendarClock, ChevronRight, CircleDot, Flag, SlidersHorizontal, AppWindow, Check, Copy, ExternalLink, FileText, Globe, Link2, ListChecks, LockKeyhole, Paperclip, Settings, TerminalSquare, Trash2, Workflow, X } from 'lucide-react';
+import { CalendarDays, CalendarClock, ChevronRight, CircleDot, Flag, SlidersHorizontal, AppWindow, Check, Copy, ExternalLink, FileText, Globe, Link2, ListChecks, Paperclip, Settings, TerminalSquare, Trash2, Workflow, X } from 'lucide-react';
 import { SignedIn, SignedOut } from '@clerk/clerk-react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { AI_TARGETS, aiConversationLink, buildTaskHandoff, readHandoffPreferences, saveHandoffPreferences, type HandoffPreferences } from '../../lib/aiHandoff';
@@ -19,7 +19,7 @@ import { useAutoGrow } from '../../lib/useAutoGrow';
 import { DesktopInspectorContext } from '../../lib/desktopInspector';
 
 export interface TaskInspectorProps {
-  intent?: { blocked: boolean; complete: () => void; delegate?: () => void };
+  intent?: { complete: () => void; delegate?: () => void };
   item: Item;
   items: ItemMap;
   initialFocus: 'title' | 'estimate';
@@ -31,7 +31,6 @@ export interface TaskInspectorProps {
   onCompletionCriteriaChange: (id: string, value: string) => void;
   onSetDeadline: (id: string, dueDate: string | undefined, dueTime: string | undefined) => void;
   onToggleToday: (id: string) => void;
-  onSetLocked: (id: string, locked: boolean) => void;
   onSetEstimate: (id: string, estimate: number | undefined) => void;
   onSetKind: (id: string, kind: TaskKind | undefined) => void;
   onRemove: (id: string) => void;
@@ -214,7 +213,6 @@ export function TaskInspector(props: TaskInspectorProps) {
     onCompletionCriteriaChange,
     onSetDeadline,
     onToggleToday,
-    onSetLocked,
     onSetEstimate,
     onSetKind,
     onRemove,
@@ -296,24 +294,6 @@ export function TaskInspector(props: TaskInspectorProps) {
         </div>
       ) : null}
     </dl>
-  );
-  const lock = (
-    <div className="inspector-prop">
-      <span className="inspector-label">タスクロック</span>
-      <button
-        type="button"
-        role="switch"
-        className="task-lock-toggle"
-        aria-label="タスクロック"
-        aria-checked={!!item.locked}
-        disabled={item.done && !item.locked}
-        title={item.done && !item.locked ? '未完了に戻してからロックできます' : item.locked ? 'ロックを解除する' : 'タスクをロックする'}
-        onClick={() => onSetLocked(item.id, !item.locked)}
-      >
-        <LockKeyhole size={14} aria-hidden />
-        <span className="task-lock-track" aria-hidden><span /></span>
-      </button>
-    </div>
   );
   const note = (
     <textarea
@@ -499,10 +479,10 @@ export function TaskInspector(props: TaskInspectorProps) {
     return <InspectorDialog label="タスクの詳細" heading={parent || 'To do'} onClose={onClose}>
       <div className="intent-main">
         <div className="intent-heading">
-          <button type="button" className="intent-complete" aria-pressed={item.done} disabled={intent.blocked || item.locked}
-            aria-label={item.locked ? 'ロック中' : intent.blocked ? '子タスクがロック中' : item.done ? '未完了に戻す' : '完了にする'}
+          <button type="button" className="intent-complete" aria-pressed={item.done}
+            aria-label={item.done ? '未完了に戻す' : '完了にする'}
             onClick={intent.complete}>
-            {intent.blocked || item.locked ? <LockKeyhole size={19} /> : <span>{item.done && <Check size={17} />}</span>}
+            <span>{item.done && <Check size={17} />}</span>
           </button>
           {title}
         </div>
@@ -532,17 +512,16 @@ export function TaskInspector(props: TaskInspectorProps) {
         </button>
         {showFiles && materials}
         <details>
-          <summary><SlidersHorizontal />その他<span>{item.locked ? 'ロック中' : ''}</span><ChevronRight /></summary>
+          <summary><SlidersHorizontal />その他<ChevronRight /></summary>
           <div className="intent-more">
-            {lock}
             {preferences}
             {attribution}
             <TaskWorkSection taskId={item.id} />
             <details className="intent-external"><summary>ほかのAIに渡す</summary><TaskHandoff item={item} items={items} /></details>
-            {!item.locked && deleting !== items && <button type="button" className="intent-delete" onClick={() => setDeleting(items)}>
+            {deleting !== items && <button type="button" className="intent-delete" onClick={() => setDeleting(items)}>
               <Trash2 />タスクを削除
             </button>}
-            {deleting === items && !item.locked && <div className="intent-delete-confirm">
+            {deleting === items && <div className="intent-delete-confirm">
               <p>このタスクと子タスクを削除しますか？</p>
               <button type="button" onClick={() => setDeleting(null)}>キャンセル</button>
               <button type="button" className="intent-delete" onClick={() => onRemove(item.id)}>削除する</button>
@@ -559,7 +538,6 @@ export function TaskInspector(props: TaskInspectorProps) {
   return (
     <InspectorDialog label="タスクの詳細" onClose={onClose}>
       <div className="inspector-identity">{title}{attribution}</div>
-      {lock}
       <section className="inspector-section">
         <h3 className="inspector-label">メモ</h3>
         {note}
