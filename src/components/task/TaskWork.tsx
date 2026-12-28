@@ -881,7 +881,7 @@ const noRepeat = (event: ReactKeyboardEvent) => { if (event.key === 'Enter' && e
  * check, evidence, then actions. Rows without a headline predate cards and show their question as written.
  * With keyRoot the card answers to the inbox keys.
  */
-function WorkCard({ row, botMode, userId, canReply, keyRoot, onResolved, onRejected }: {
+export function WorkCard({ row, botMode, userId, canReply, keyRoot, onResolved, onRejected }: {
   row: Omit<Work, 'canReply'> & Partial<Pick<Placed, 'taskId' | 'title' | 'label' | 'stalled' | 'openTasks'>>;
   botMode?: Role; userId: string; canReply: boolean; keyRoot?: RefObject<HTMLElement | null>; onResolved?: () => void; onRejected?: () => void;
 }) {

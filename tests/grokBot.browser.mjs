@@ -622,6 +622,7 @@ async function completionsAndTeam(width) {
   assert.equal(await switcher.getByRole('link', { name: '対応待ち' }).getAttribute('aria-current'), 'page');
   await switcher.getByRole('link', { name: 'Bot社員' }).click();
   assert.match(page.url(), /\/inbox\?view=team$/);
+  await switcher.locator('a[aria-current="page"]').filter({ hasText: 'Bot社員' }).waitFor();
   assert.equal(await switcher.getByRole('link', { name: 'Bot社員' }).getAttribute('aria-current'), 'page');
   await page.getByRole('heading', { name: '受信箱', level: 1 }).waitFor();
   const press = page.locator('.bot-employee-card').filter({ has: page.getByRole('heading', { name: '広報Bot' }) });

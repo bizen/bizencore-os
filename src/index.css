@@ -3932,7 +3932,7 @@ a.context-title:hover {
   font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'Hiragino Sans', system-ui, sans-serif;
   min-width: 0;
 }
-.todo :where(button, input, summary):not(:where(.inspector-handoff *, .app-settings-btn, .todo-account *)) {
+.todo :where(button, input, summary):not(:where(.inspector-handoff *, .work-card *, .app-settings-btn, .todo-account *)) {
   font: inherit;
   color: inherit;
   background: none;
@@ -4069,15 +4069,15 @@ a.context-title:hover {
 }
 .todo-row[data-state='done'] .todo-ring { background: var(--todo-ink); color: var(--todo-bg); border-color: transparent; }
 .todo-row[data-state='done'] .todo-ring svg { stroke-dasharray: 22; }
-.todo-row:is([data-state='waiting'], [data-state='agent']) .todo-ring { border: 2px solid var(--todo-line); }
-.todo-row:is([data-state='waiting'], [data-state='agent']) .todo-ring::before {
+.todo-row:is([data-state='waiting'], [data-state='failed'], [data-state='sent'], [data-state='queued'], [data-state='agent']) .todo-ring { border: 2px solid var(--todo-line); }
+.todo-row:is([data-state='waiting'], [data-state='failed'], [data-state='sent'], [data-state='queued'], [data-state='agent']) .todo-ring::before {
   content: '';
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: currentColor;
 }
-.todo-row[data-state='agent'] .todo-ring::after {
+.todo-row:is([data-state='queued'], [data-state='agent']) .todo-ring::after {
   content: '';
   position: absolute;
   inset: -2px;
@@ -4085,7 +4085,7 @@ a.context-title:hover {
   border: 2px solid;
   border-color: currentColor currentColor transparent transparent;
 }
-.todo-row[data-state='waiting'] :is(.todo-ring, .todo-sub, .todo-sub strong) { color: var(--todo-wait); border-color: currentColor; }
+.todo-row:is([data-state='waiting'], [data-state='failed']) :is(.todo-ring, .todo-sub, .todo-sub strong) { color: var(--todo-wait); border-color: currentColor; }
 .todo .todo-text {
   display: flex;
   flex: 1;
@@ -4257,6 +4257,9 @@ a.context-title:hover {
 .todo-picker form svg + svg { margin-left: auto; color: var(--todo-ink); }
 .todo-panel { display: grid; grid-template-rows: 1fr; scroll-margin-bottom: 96px; }
 .todo-panel > div { position: relative; overflow: hidden; min-width: 0; padding: 0 16px; }
+.todo-panel .work-card { padding: 12px 0 18px; background: transparent; border: 0; }
+.todo-panel .work-card :is(button, input:not([type=checkbox])) { min-height: 44px; border-radius: 14px; }
+.todo-panel .work-card :is(textarea, input) { font-size: 16px; }
 .todo-panel header { border-top: 1px solid var(--todo-line); padding-top: 8px; }
 .todo-panel .todo-sub { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 .todo-panel .inspector-handoff { gap: 12px; margin: 16px 0 20px; }
@@ -4312,7 +4315,8 @@ a.context-title:hover {
   .todo-agent { transition: opacity 160ms; }
   .todo-row[data-state='done'] .todo-ring { animation: todo-pop 330ms ease-out; }
   .todo-row[data-state='done'] .todo-ring svg { animation: todo-tick 260ms 60ms ease-out backwards; }
-  .todo-row[data-state='agent'] .todo-ring::after { animation: todo-spin 1.05s linear infinite; }
+  .todo-row[data-state='queued'] .todo-ring::after { animation: todo-spin 1.05s linear infinite; }
+  .todo-row[data-state='agent'] .todo-ring::after { animation: todo-spin 1s ease-out; }
   .todo-row[data-state='waiting'] .todo-ring::before { animation: todo-pop 340ms ease-out; }
   .todo-digits:has(i) { --travel: -100%; animation: todo-roll 340ms cubic-bezier(.2,.78,.25,1); }
   .todo-digits[data-down] { --travel: 100%; }

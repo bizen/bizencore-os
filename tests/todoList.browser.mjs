@@ -26,7 +26,10 @@ const { outputFiles } = await build({
       import { getFunctionName } from 'convex/server';
       const mutate = async () => ({});
       mutate.withOptimisticUpdate = () => mutate;
-      export const useMutation = () => mutate, useAction = () => mutate;
+      window.botActions = [];
+      export const useMutation = ref => getFunctionName(ref).startsWith('grokBot:')
+        ? async args => window.botActions.push([getFunctionName(ref), args]) : mutate;
+      export const useAction = () => mutate;
       export const useAuth = () => ({ userId: 'alice', isSignedIn: true, isLoaded: true });
       export const useClerk = () => ({});
       export const useConvexAuth = () => ({ isAuthenticated: true, isLoading: false });
@@ -37,8 +40,15 @@ const { outputFiles } = await build({
         switch (getFunctionName(query)) {
           case 'accountDeletion:status': return { userId: 'alice', phase: 'active' };
           case 'grokBot:inbox': return {
-            pending: [{ taskId: '3', status: 'review', headline: '署名と写真が必要です' }],
-            answered: [], recentCompletions: [{ taskId: '0', headline: '土曜 19:30 · 6名' }],
+            pending: [{ id: 'review-3', taskId: '3', status: 'review', headline: '署名と写真が必要です',
+              text: '申請書の内容を確認してください', title: 'パスポートを更新する', label: '生活', createdAt: 100 },
+              { id: 'second', taskId: '3', status: 'waiting', text: '次の確認事項', createdAt: 200 }],
+            answered: [
+              { id: 'older', taskId: '3', status: 'returned', wakeStatus: 'failed' },
+              { id: 'sent', taskId: '4', status: 'answered', wakeStatus: 'accepted', text: '月曜' },
+              { id: 'prior', taskId: '5', status: 'answered', wakeStatus: 'accepted' },
+              { id: 'failed', taskId: '5', status: 'answered', wakeStatus: 'failed', text: '宿を再検索', createdAt: 1 },
+            ], recentCompletions: [{ taskId: '0', headline: '土曜 19:30 · 6名' }],
           };
         }
       }
@@ -144,6 +154,25 @@ try {
   assert.match(decodeURIComponent(await chat.getAttribute('href')), /タスクID: 2/);
   assert.equal(page.context().pages().length, 1, 'swiping alone never opens an external target');
   await sheet.getByRole('button', { name: '閉じる', exact: true }).tap();
+  await sheet.waitFor({ state: 'detached' });
+  assert.equal(await row(4).getAttribute('data-state'), 'sent');
+  assert.equal(await row(5).getAttribute('data-state'), 'failed');
+  assert.match(await row(5).innerText(), /再開通知に失敗/);
+  await row(3).getByRole('button', { name: '確認待ちの内容を開く' }).tap();
+  await count(5);
+  await sheet.getByText('申請書の内容を確認してください', { exact: true }).waitFor();
+  assert.equal(await sheet.getByRole('link', { name: 'ChatGPT' }).count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.botActions), []);
+  await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  await page.screenshot({ path: '/private/tmp/bizencore-todo-review.png' });
+  await sheet.getByRole('button', { name: '承認して完了', exact: true }).tap();
+  assert.deepEqual(await page.evaluate(() => window.botActions), [['grokBot:approveReview', { id: 'review-3', expectedUserId: 'alice' }]]);
+  await sheet.getByRole('button', { name: '閉じる', exact: true }).tap();
+  await sheet.waitFor({ state: 'detached' });
+  await row(5).getByRole('button', { name: /Botとのやりとり/ }).press('Enter');
+  await sheet.getByRole('button', { name: '担当Botに再通知' }).tap();
+  assert.deepEqual(await page.evaluate(() => window.botActions.at(-1)), ['grokBot:retry', { id: 'failed', expectedUserId: 'alice' }]);
+  await page.keyboard.press('Escape');
   await sheet.waitFor({ state: 'detached' });
   await row(2).getByRole('button', { name: '完了にする' }).tap();
   await count(4);

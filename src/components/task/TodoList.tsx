@@ -1,6 +1,7 @@
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useQuery } from 'convex/react';
-import type { FunctionReturnType } from 'convex/server';
+import { activitiesByTask, type AgentInbox, type TaskActivity } from '../../lib/taskActivity';
+import { WorkCard } from './TaskWork';
 import { ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, LockKeyhole, Plus, Search, Settings2, Tag, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -35,40 +36,31 @@ type Props = {
   onInspect: (id: string, origin: HTMLElement) => void;
 };
 
-type Inbox = FunctionReturnType<typeof api.grokBot.inbox>;
-type Activity = { state: 'waiting' | 'agent'; label: string; detail?: string };
-
 export function TodoList(props: Props) {
-  return isCloudConfigured ? <ConnectedList {...props} /> : <List {...props} inbox={null} />;
+  return isCloudConfigured ? <ConnectedList {...props} /> : <List {...props} account={null} inbox={null} />;
 }
 
 function ConnectedList(props: Props) {
   const { userId } = useAuth();
   const { isAuthenticated } = useConvexAuth();
-  const account = isAuthenticated ? userId : null;
+  const account = isAuthenticated ? userId ?? null : null;
   const inbox = useQuery(api.grokBot.inbox, account ? { expectedUserId: account } : 'skip');
-  return <List key={account || 'offline'} {...props} inbox={inbox ?? null} />;
+  return <List key={account || 'offline'} {...props} account={account} inbox={inbox ?? null} />;
 }
 
 function List({ openSettings, editing, onEdit, items, rows, remaining, view, labels, todayDate, blocked, hiddenCounts, onCollapse,
-  onView, onSearch, onToggle, onInspect, inbox }: Props & { inbox: Inbox }) {
-  const [agentId, setAgentId] = useState<string | null>(null);
-  const closeAgent = useCallback(() => setAgentId(null), []);
+  onView, onSearch, onToggle, onInspect, account, inbox }: Props & { account: string | null; inbox: AgentInbox }) {
+  const [panel, setPanel] = useState<{ taskId: string; workId?: string } | null>(null);
+  const closeAgent = useCallback(() => setPanel(null), []);
+  const agentId = panel?.taskId;
   const task = agentId ? items[agentId] : undefined;
   const menu = useRef<HTMLDetailsElement>(null);
   const picker = useRef<HTMLDialogElement>(null);
   const label = view.startsWith('label:') ? items[view.slice(6)] : undefined;
   const today = view === 'today';
   const heading = label ? label.text.trim() || '無題のラベル' : today ? 'Today' : 'To do';
-  const activity = new Map<string, Activity>();
-  for (const row of inbox?.answered ?? []) {
-    const label = row.status === 'merging' ? 'マージ中' : row.status === 'returned' ? '差し戻し済み' : '回答済み';
-    activity.set(row.taskId, { state: 'agent', label, detail: row.headline ?? row.text });
-  }
-  for (const row of inbox?.pending ?? []) {
-    activity.set(row.taskId, { state: 'waiting', label: row.status === 'review' ? '確認待ち' : '回答待ち', detail: row.headline ?? row.text });
-  }
-  if (isLive(task) && !task.done && !task.locked && !activity.has(task.id)) activity.set(task.id, { state: 'agent', label: 'Agentを選択' });
+  const activity = activitiesByTask(inbox);
+  const selected = agentId ? activity.get(agentId) : undefined;
   const completions = new Map(inbox?.recentCompletions?.map(row => [row.taskId, row.headline || row.summary]));
   const tasks = rows.filter(row => row.item.type === 'task');
 
@@ -80,7 +72,8 @@ function List({ openSettings, editing, onEdit, items, rows, remaining, view, lab
     return () => document.removeEventListener('pointerdown', dismiss);
   }, []);
 
-  if (agentId && (editing || !isLive(task) || task.done || task.locked || !tasks.some(row => row.item.id === agentId))) setAgentId(null);
+  if (panel && (editing || !isLive(task) || task.done || task.locked ||
+    selected?.work.id !== panel.workId || !tasks.some(row => row.item.id === agentId))) setPanel(null);
 
   return <div className="todo" data-editing={editing || undefined}>
     <header className="todo-header">
@@ -137,8 +130,13 @@ function List({ openSettings, editing, onEdit, items, rows, remaining, view, lab
           return <TodoRow key={item.id} item={item} context={context} todayDate={todayDate}
             blocked={blocked.has(item.id)} hidden={hidden} onCollapse={canCollapse ? () => onCollapse(item.id) : undefined}
             activity={activity.get(item.id)} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
-            onInspect={origin => onInspect(item.id, origin)} onAgent={() => setAgentId(item.id)}
-            agent={task?.id === item.id && <AgentPanel item={task} items={items} onClose={closeAgent} />} />;
+            onInspect={origin => onInspect(item.id, origin)} onAgent={() => setPanel({ taskId: item.id, workId: activity.get(item.id)?.work.id })}
+            agent={task?.id === item.id && <AgentPanel item={task} onClose={closeAgent}>
+              {selected && account
+                ? <WorkCard key={selected.work.id} row={selected.work} canReply userId={account}
+                    botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />
+                : <TaskHandoff item={item} items={items} />}
+            </AgentPanel>} />;
         })}
       </ul>}
     </>}
@@ -208,7 +206,7 @@ function Composer({ today, todayDate, parentId, hidden }: { today: boolean; toda
   </form>;
 }
 
-function AgentPanel({ item, items, onClose }: { item: Item; items: ItemMap; onClose: () => void }) {
+function AgentPanel({ item, children, onClose }: { item: Item; children: React.ReactNode; onClose: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => {
     const node = panel.current;
@@ -229,7 +227,7 @@ function AgentPanel({ item, items, onClose }: { item: Item; items: ItemMap; onCl
     if (opening) void opening.finished.then(reveal, () => {});
     else node.scrollIntoView({ block: 'nearest' });
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open], .inspector, .task-search-panel, #app-settings-panel')) close();
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented && !(event.target instanceof HTMLTextAreaElement) && !document.querySelector('dialog[open], .inspector, .task-search-panel, #app-settings-panel')) close();
     };
     document.addEventListener('keydown', escape);
     return () => {
@@ -241,7 +239,7 @@ function AgentPanel({ item, items, onClose }: { item: Item; items: ItemMap; onCl
     <div>
       <header><CircleDot size={21} />Agent<button type="button" className="todo-round" aria-label="閉じる" onClick={close}><X size={18} /></button></header>
       <span className="todo-sub">{item.text}</span>
-      <TaskHandoff item={item} items={items} />
+      {children}
     </div>
   </div>;
 }
@@ -253,7 +251,7 @@ type RowProps = {
   blocked: boolean;
   hidden?: number;
   onCollapse?: () => void;
-  activity?: Activity;
+  activity?: TaskActivity;
   result?: string;
   onToggle: () => void;
   onInspect: (origin: HTMLElement) => void;
@@ -283,10 +281,12 @@ function TodoRow(props: RowProps) {
   const state = item.done ? 'done' : activity?.state ?? (progress ? 'agent' : 'idle');
   const completion = item.completedBy === 'ai' ? 'AIが完了' : '完了';
   const label = item.done ? completion : activity?.label;
-  const detail = (item.done ? result : activity?.detail ?? progress) || subtitle(props);
+  const detail = (item.done ? result : activity ? activity.work.headline || activity.work.text : progress) || subtitle(props);
   const canPull = !item.done && !item.locked;
+  const agentAction = activity ? `${title}のBotとのやりとり` : `${title}をAgentに依頼`;
+  const needsInput = canPull && (state === 'waiting' || state === 'failed');
   const toggleLabel = onCollapse ? (props.hidden ? 'サブタスクを展開' : 'サブタスクを収納')
-    : blocked ? 'ロック中・完了不可' : item.done ? '未完了に戻す' : '完了にする';
+    : needsInput ? `${label}の内容を開く` : blocked ? 'ロック中・完了不可' : item.done ? '未完了に戻す' : '完了にする';
   const move = (event: PointerEvent<HTMLButtonElement>) => {
     const start = pull.current;
     if (!start || event.pointerId !== start.id) return;
@@ -310,10 +310,11 @@ function TodoRow(props: RowProps) {
         <CircleDot size={24} strokeWidth={2.2} /><span>Agent</span>
       </div>}
       <div className="todo-front">
-        <button type="button" className="todo-check" disabled={blocked && !onCollapse}
+        <button type="button" className="todo-check" disabled={blocked && !onCollapse && !needsInput}
           aria-label={toggleLabel}
-          aria-pressed={blocked ? undefined : item.done} aria-expanded={onCollapse ? !props.hidden : undefined}
-          onClick={onCollapse ?? onToggle}>
+          aria-haspopup={needsInput ? 'dialog' : undefined} aria-pressed={blocked || needsInput ? undefined : item.done}
+          aria-expanded={onCollapse ? !props.hidden : undefined}
+          onClick={onCollapse ?? (needsInput ? onAgent : onToggle)}>
           {blocked ? onCollapse ? <ChevronRight className="todo-fold" size={22} /> : <LockKeyhole size={18} />
             : <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>}
         </button>
@@ -336,7 +337,7 @@ function TodoRow(props: RowProps) {
           <span className="todo-title">{title}</span>
           {(label || detail) && <span className="todo-sub" key={state + detail} aria-live="polite">{label && <strong>{label}</strong>}{label && detail && ' · '}{detail}</span>}
         </button>
-        {canPull && <button type="button" className="todo-agent" aria-label={`${title}をAgentに依頼`} aria-haspopup="dialog" title="Agentに依頼" onClick={onAgent}>
+        {canPull && <button type="button" className="todo-agent" aria-label={agentAction} aria-haspopup="dialog" title={agentAction} onClick={onAgent}>
           <CircleDot size={21} />
         </button>}
       </div>
