@@ -59,9 +59,9 @@ try {
     const geometry = await composer.evaluate(node => {
       const shape = getComputedStyle(node, '::after');
       const gap = innerHeight - node.getBoundingClientRect().bottom + parseFloat(shape.bottom);
-      return [shape.borderBottomLeftRadius, shape.borderBottomRightRadius, Math.round(gap)];
+      return [shape.borderBottomLeftRadius, shape.borderBottomRightRadius, Math.round(gap), getComputedStyle(node, '::before').content];
     });
-    assert.deepEqual(geometry, ['26px', '26px', 16]);
+    assert.deepEqual(geometry, ['26px', '26px', 16, 'none']);
     await page.screenshot({ path: '/private/tmp/terminal-compose-' + position + '.png' });
   }
   await page.evaluate(() => scrollTo(0, 0));
@@ -178,13 +178,13 @@ try {
   await page.keyboard.press('Escape');
   await agent.waitFor({ state: 'detached' });
   const touch = await page.context().newCDPSession(page);
-  const swipe = async n => {
+  const swipe = async (n, left = false) => {
     const row = page.locator('[data-row-id="demo' + n + '"] .todo-text');
     await row.scrollIntoViewIfNeeded();
     const box = await row.boundingBox();
     for (let i = 0; i <= 7; i++) {
       await touch.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart',
-        touchPoints: [{ x: box.x + 12 + 20 * i, y: box.y + 19 }] });
+        touchPoints: [{ x: box.x + (left ? box.width - 16 - 20 * i : 12 + 20 * i), y: box.y + 19 }] });
     }
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     return row;
@@ -204,6 +204,24 @@ try {
   assert.equal(await page.evaluate(() => window.setupPrompt), null);
   assert.deepEqual(await page.evaluate(() => window.draftActions.map(a => [a.taskId, a.command.botId])),
     [['demo1', 'dot'], ['demo2', 'dot'], ['demo5', 'dot']]);
+  await swipe(5, true);
+  await page.getByText(/Botに依頼中のタスク/).waitFor();
+  await button('キャンセル').tap();
+  assert.ok(!(await item(5)).deletedAt);
+  await button('撮影の準備のサブタスクを収納').tap();
+  await swipe(3, true);
+  await page.getByText(/子タスク1件/).waitFor();
+  await button('キャンセル').tap();
+  assert.ok(!(await item(3)).deletedAt && !(await item(4)).deletedAt);
+  await swipe(3, true);
+  await button('2件を削除').tap();
+  assert.ok((await item(3)).deletedAt && (await item(4)).deletedAt);
+  await button('元に戻す').tap();
+  assert.ok((await item(3)).collapsed && !(await item(4)).deletedAt);
+  await swipe(0, true);
+  await button('元に戻す').waitFor();
+  assert.equal(await page.locator('.todo').evaluate(node => node.getAnimations({ subtree: true }).length), 0);
+  await button('元に戻す').tap();
   await swipe(5);
   await agent.waitFor();
   assert.equal(await page.evaluate(() => window.draftActions.length), 3);

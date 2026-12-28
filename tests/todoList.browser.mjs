@@ -81,16 +81,26 @@ try {
   await note.fill('');
   await note.press('Escape');
   const touch = await page.context().newCDPSession(page);
-  const drag = async (dx, dy, end = 'touchEnd') => {
-    const box = await row(2).boundingBox();
+  const drag = async (dx, dy, end = 'touchEnd', id = 2) => {
+    const box = await row(id).boundingBox();
+    const start = dx < 0 ? box.width - 64 : 86;
     const send = (type, t) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: t === null ? [] :
-      [{ x: box.x + 86 + dx * t, y: box.y + 30 + dy * t }] });
+      [{ x: box.x + start + dx * t, y: box.y + 30 + dy * t }] });
     await send('touchStart', 0);
     for (let step = 1; step <= 8; step++) await send('touchMove', step / 8);
     if (dx > 120 && end === 'touchEnd') {
       const reveal = row(2).locator('.todo-reveal');
       assert.ok((await reveal.boundingBox()).width > 100);
       await page.screenshot({ path: '/private/tmp/bizencore-todo-pull.png' });
+    }
+    if (dx < -120 && end === 'touchEnd') {
+      assert.equal(await row(id).getAttribute('data-ready'), 'true');
+      assert.ok((await row(id).locator('.todo-delete').boundingBox()).width > 100);
+      if (id === 2) await page.screenshot({ path: '/private/tmp/terminal-swipe-delete.png' });
+    }
+    if (end === 'reverse') {
+      await send('touchMove', 0.3);
+      end = 'touchEnd';
     }
     await send(end, null);
   };
@@ -99,6 +109,24 @@ try {
   await drag(128, 0, 'touchCancel');
   await drag(4, -92);
   assert.equal(await page.getByRole('dialog').count(), 0);
+  const undoDelete = page.getByRole('button', { name: '元に戻す', exact: true });
+  await drag(-55, 0);
+  await drag(-150, 0, 'touchCancel');
+  await drag(-150, 0, 'reverse');
+  assert.equal(await undoDelete.count(), 0);
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  for (const id of [2, 0]) {
+    await drag(-150, 1, 'touchEnd', id);
+    await row(id).waitFor({ state: 'detached' });
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    await count(id === 0 ? 5 : 4);
+    await undoDelete.tap();
+    await row(id).waitFor();
+    await count(5);
+  }
+  assert.match(await row(2).innerText(), /木曜まで/);
+  assert.equal(await row(0).getAttribute('data-state'), 'done');
+  assert.deepEqual(await page.evaluate(() => window.draftActions), []);
   await page.evaluate(() => {
     window.transitions = [];
     document.addEventListener('animationstart', event => window.transitions.push(event.animationName));

@@ -1,4 +1,4 @@
-import { Check, CircleDot } from 'lucide-react';
+import { Check, CircleDot, Trash2 } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { taskProgressDocument } from '../../lib/attachments';
 import type { TaskActivity } from '../../lib/taskActivity';
@@ -11,6 +11,7 @@ type RowActions = {
   onSelect?: (id: string) => void;
   onCollapse?: () => void;
   onPull: () => void;
+  onDelete: () => boolean;
   onToggle: () => void;
   onInspect: (origin: HTMLElement) => void;
   onAgent: () => void;
@@ -50,14 +51,13 @@ function subtitle({ item, todayDate, context, hidden, selected }: RowContent) {
   return [selected !== undefined && hidden ? `${hidden}件` : undefined, deadline, context, note || (item.estimate && formatEstimate(item.estimate))].filter(Boolean).join(' · ');
 }
 
-const pullThreshold = 88;
-type Pull = { id: number; x: number; y: number; horizontal: boolean };
+const thresholds = { agent: 88, delete: 108 };
+type Pull = { id: number; x: number; y: number; action?: keyof typeof thresholds };
 const rest = { '--pull': '0px' } as CSSProperties;
 
 const Row = memo(function Row(props: RowContent & { actions: RefObject<RowActions>; collapsible: boolean; selecting: boolean }) {
   const { item, actions, collapsible, activity, result, run, submitting, submitError } = props;
   const row = useRef<HTMLLIElement>(null);
-  const reveal = useRef<HTMLDivElement>(null);
   const pull = useRef<Pull | null>(null);
   const dragged = useRef(false);
   const title = item.text.trim() || '無題';
@@ -65,33 +65,37 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   const cancel = () => {
     const gesture = pull.current;
     pull.current = null;
-    if (!gesture?.horizontal || !row.current) return;
+    if (!gesture?.action || !row.current) return;
     delete row.current.dataset.pulling;
+    delete row.current.dataset.ready;
     row.current.style.setProperty('--pull', '0px');
-    if (reveal.current) reveal.current.dataset.ready = 'false';
   };
   useLayoutEffect(() => {
-    if (!canPull) cancel();
-  }, [canPull]);
+    cancel();
+  }, [item.updatedAt, props.selecting]);
   const move = (event: PointerEvent<HTMLDivElement>) => {
     const gesture = pull.current;
     if (!gesture || event.pointerId !== gesture.id) return;
     const dx = event.clientX - gesture.x;
     const dy = Math.abs(event.clientY - gesture.y);
-    if (!gesture.horizontal) {
+    if (!gesture.action) {
       if (Math.hypot(dx, dy) < 7) return;
       dragged.current = true;
-      if (!canPull || dx <= dy * 1.4) return cancel();
-      gesture.horizontal = true;
-      row.current!.dataset.pulling = 'true';
+      if (Math.abs(dx) <= dy * 1.4 || (dx > 0 && !canPull)) return cancel();
+      gesture.action = dx < 0 ? 'delete' : 'agent';
+      row.current!.dataset.pulling = gesture.action;
     }
-    if (dy > Math.max(24, dx)) return cancel();
+    // A reversal cancels the gesture instead of switching to the opposite action.
+    const sign = gesture.action === 'delete' ? -1 : 1;
+    const distance = sign * dx;
+    if (distance < 0 || dy > Math.max(24, distance / 1.4)) return cancel();
+    const threshold = thresholds[gesture.action];
     // Track the finger 1:1 until armed, then progressively resist overshoot. No layout read or React render.
-    const overshoot = Math.max(0, dx - pullThreshold);
-    const offset = Math.max(0, dx - overshoot) + overshoot / (1 + overshoot / pullThreshold);
-    row.current!.style.setProperty('--pull', offset + 'px');
-    const ready = String(dx >= pullThreshold);
-    if (reveal.current && reveal.current.dataset.ready !== ready) reveal.current.dataset.ready = ready;
+    const overshoot = Math.max(0, distance - threshold);
+    const offset = Math.min(distance, threshold) + overshoot / (1 + overshoot / threshold);
+    row.current!.style.setProperty('--pull', sign * offset + 'px');
+    const ready = String(distance >= threshold);
+    if (row.current!.dataset.ready !== ready) row.current!.dataset.ready = ready;
   };
   const interrupted = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerId === pull.current?.id) cancel();
@@ -141,22 +145,40 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
         // The track stays put while the previous swipe springs back underneath the next touch.
         const button = (event.target as Element).closest('button');
         (button ?? event.currentTarget).setPointerCapture(event.pointerId);
-        pull.current = { id: event.pointerId, x: event.clientX, y: event.clientY, horizontal: false };
+        pull.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       }}
       onPointerMove={move}
       onPointerUp={event => {
         const gesture = pull.current;
         if (!gesture || gesture.id !== event.pointerId) return;
-        const dx = event.clientX - gesture.x;
-        const trigger = canPull && gesture.horizontal && dx >= pullThreshold && Math.abs(event.clientY - gesture.y) < dx;
+        const action = gesture.action;
+        const distance = (event.clientX - gesture.x) * (action === 'delete' ? -1 : 1);
+        const armed = row.current?.dataset.ready === 'true';
         cancel();
-        if (trigger) actions.current.onPull();
+        if (!action || !armed || distance < thresholds[action] || Math.abs(event.clientY - gesture.y) * 1.4 >= distance) return;
+        if (action === 'agent') {
+          if (canPull) actions.current.onPull();
+          return;
+        }
+        const node = row.current!;
+        const next = node.nextElementSibling;
+        const list = node.parentElement!;
+        const height = node.offsetHeight;
+        if (actions.current.onDelete() && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+          // Commit immediately. Animate only the gap left by the removed row.
+          const timing = { duration: 190, easing: 'cubic-bezier(.2,.8,.24,1)' };
+          if (next) next.animate({ marginTop: [height + 'px', '0px'] }, timing);
+          else list.animate({ paddingBottom: [height + 'px', '0px'] }, timing);
+        }
       }}
       onPointerCancel={interrupted} onLostPointerCapture={interrupted}
       onKeyDown={event => { if (event.key === 'Escape') cancel(); }}>
-      {canPull && <div ref={reveal} className="todo-reveal" aria-hidden="true" data-ready="false">
+      {canPull && <div className="todo-reveal" aria-hidden="true">
         <CircleDot size={24} strokeWidth={2.2} /><span>Agent</span>
       </div>}
+      <div className="todo-delete" aria-hidden="true">
+        <Trash2 size={22} strokeWidth={2.1} /><span>削除</span>
+      </div>
       <div className="todo-front">
         <button type="button" className="todo-check" aria-label={toggleLabel}
           aria-haspopup={needsInput ? 'dialog' : undefined} aria-pressed={needsInput ? undefined : item.done}

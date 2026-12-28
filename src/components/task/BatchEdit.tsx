@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { batchTargets, taskStore, type BatchAction } from '../../lib/taskStore';
 import type { ItemMap, Row } from '../../lib/taskModel';
 
-type Confirmation = { action: 'delete' | 'complete'; targets: string[]; snapshot: ItemMap; extra: number };
+type Confirmation = { action: 'delete' | 'complete'; targets: string[]; snapshot: ItemMap; extra: number; botWork: boolean };
 type Receipt = { text: string; rev: number };
 
-export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string) {
+export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string, hasBotWork: (id: string) => boolean) {
   const [selection, setSelection] = useState<Set<string> | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -44,33 +44,44 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string) {
   }, [confirmation]);
 
   useEffect(() => {
-    if (!receipt) return;
-    const timer = window.setTimeout(() => setReceipt(null), 6000);
+    if (!receipt && !error) return;
+    const timer = window.setTimeout(() => { setReceipt(null); setError(''); }, 6000);
     return () => clearTimeout(timer);
-  }, [receipt]);
+  }, [receipt, error]);
 
   function apply(action: BatchAction, targets: string[]) {
     const count = taskStore.batch(targets, action, todayDate);
     setConfirmation(null);
-    if (!count) return setError('変更できませんでした。選択したタスクを確認してください。');
+    if (!count) {
+      setError('変更できませんでした。対象のタスクを確認してください。');
+      return false;
+    }
     const text = { delete: '削除しました', complete: '完了しました', today: '今日に追加しました', unschedule: '今日から外しました' };
     setReceipt({ text: count + (action === 'complete' ? '件' : '件を') + text[action], rev: taskStore.getState().rev });
     finish();
+    return true;
   }
 
-  function request(action: BatchAction) {
-    const targets = batchTargets(items, selected, action);
-    if (!targets) return setError('一覧が更新されました。対象を確認してもう一度操作してください。');
-    const extra = targets.length - selected.length;
-    if (action === 'delete' || (action === 'complete' && extra)) {
-      setConfirmation({ action, targets, extra, snapshot: items });
-    } else apply(action, targets);
+  function request(action: BatchAction, ids = selected) {
+    const targets = batchTargets(items, ids, action);
+    if (!targets || items !== taskStore.getState().items) {
+      setError('一覧が更新されました。対象を確認してもう一度操作してください。');
+      return false;
+    }
+    const extra = targets.length - ids.length;
+    const botWork = action === 'delete' && targets.some(hasBotWork);
+    if ((action === 'delete' && (active || extra || botWork)) || (action === 'complete' && extra)) {
+      setConfirmation({ action, targets, extra, snapshot: items, botWork });
+      return false;
+    }
+    return apply(action, targets);
   }
 
   return {
     active,
     selection,
-    start() { setSelection(new Set()); setReceipt(null); },
+    start() { setSelection(new Set()); setReceipt(null); setError(''); },
+    swipeDelete(id: string) { return request('delete', [id]); },
     toggle(id: string) {
       setError('');
       setSelection(current => {
@@ -88,8 +99,8 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string) {
       <strong aria-live="polite">{selected.length ? selected.length + '件を選択' : '一括編集'}</strong>
       <button type="button" className="batch-exit" ref={exit} onClick={finish}>終了</button>
     </header>,
-    controls: active ? <>
-      <div className="batch-bottom">
+    controls: <>
+      {active && <div className="batch-bottom">
         {error && <p role="alert">{error}</p>}
         <div className="batch-bar" role="group" aria-label="選択したタスクの操作">
           <button type="button" disabled={!selected.length} onClick={() => request(scheduled ? 'unschedule' : 'today')}>
@@ -98,12 +109,13 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string) {
           <button type="button" disabled={!canComplete} onClick={() => request('complete')}><CircleCheck />完了</button>
           <button type="button" className="batch-danger" disabled={!selected.length} onClick={() => request('delete')}><Trash2 />削除</button>
         </div>
-      </div>
+      </div>}
       {confirmation && <dialog className="todo-sheet batch-confirm" ref={confirm} aria-labelledby="batch-confirm-title"
         onCancel={() => setConfirmation(null)} onClick={event => { if (event.target === event.currentTarget) setConfirmation(null); }}>
         <div>
           <h2 id="batch-confirm-title">{confirmation.targets.length}件を{confirmation.action === 'delete' ? '削除' : '完了'}しますか？</h2>
           {confirmation.extra > 0 && <p>選択したタスクのほかに、子タスク{confirmation.extra}件も含まれます。</p>}
+          {confirmation.botWork && <p>Botに依頼中のタスクがあります。削除してもBot側の作業が続く場合があります。</p>}
           <button type="button" autoFocus onClick={() => setConfirmation(null)}>キャンセル</button>
           <button type="button" className={confirmation.action === 'delete' ? 'batch-danger' : ''} onClick={() => {
             if (confirmation.snapshot !== taskStore.getState().items) {
@@ -113,12 +125,14 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string) {
           }}>{confirmation.targets.length}件を{confirmation.action === 'delete' ? '削除' : '完了'}</button>
         </div>
       </dialog>}
-    </> : receipt && receipt.rev === taskStore.getState().rev && <div className="batch-receipt" role="status">
-      <Check size={18} />{receipt.text}
-      <button type="button" onClick={() => {
-        if (receipt.rev === taskStore.getState().rev) taskStore.undo();
-        setReceipt(null);
-      }}><Undo2 size={17} />元に戻す</button>
-    </div>,
+      {!active && error && <div className="batch-receipt" role="alert">{error}</div>}
+      {!active && !error && receipt && receipt.rev === taskStore.getState().rev && <div className="batch-receipt" role="status">
+        <Check size={18} />{receipt.text}
+        <button type="button" onClick={() => {
+          if (receipt.rev === taskStore.getState().rev) taskStore.undo();
+          setReceipt(null);
+        }}><Undo2 size={17} />元に戻す</button>
+      </div>}
+    </>,
   };
 }

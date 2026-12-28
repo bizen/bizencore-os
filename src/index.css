@@ -4044,7 +4044,6 @@ a.context-title:hover {
   background: var(--todo-surface);
   transform: translateX(var(--pull));
 }
-.todo-list + .todo-composer::before,
 .todo-row:not(:first-child) .todo-front::before {
   content: '';
   position: absolute;
@@ -4052,10 +4051,10 @@ a.context-title:hover {
   height: 1px;
   background: var(--todo-line);
 }
-.todo-reveal {
+.todo-reveal, .todo-delete {
   position: absolute;
   inset: 0 auto 0 0;
-  width: var(--pull);
+  width: max(0px, var(--pull));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4067,9 +4066,19 @@ a.context-title:hover {
   font-size: 16px;
   letter-spacing: -0.5px;
   font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
 }
-.todo-reveal > * { flex: none; opacity: .66; transform: scale(.9); }
-.todo-reveal[data-ready='true'] > * { opacity: 1; transform: none; }
+.todo-delete {
+  inset: 0 0 0 auto;
+  width: max(0px, 0px - var(--pull));
+  color: #fff;
+  background: #bf312d;
+  font-size: 13px;
+}
+.todo-row[data-ready='true'] .todo-delete { background: #de352e; }
+:is(.todo-reveal, .todo-delete) > * { flex: none; opacity: .66; transform: scale(.9); }
+.todo-row[data-ready='true'] :is(.todo-reveal, .todo-delete) > * { opacity: 1; transform: none; }
 .todo-reveal svg circle:last-child { fill: currentColor; stroke-width: 4; }
 .todo .todo-check {
   display: grid;
@@ -4340,8 +4349,9 @@ a.context-title:hover {
   .todo :is(.todo-round, .todo-finish, .inspector-ai-btn):active,
   .todo-check:active .todo-ring { transform: scale(.88); }
   .todo-row:not([data-pulling]) .todo-front { transition: transform 265ms cubic-bezier(.21,.85,.19,1); }
-  .todo-row:not([data-pulling]) .todo-reveal { transition: width 265ms cubic-bezier(.21,.85,.19,1); }
-  .todo-reveal > * { transition: opacity 120ms, transform 210ms cubic-bezier(.15,1,.35,1.7); }
+  .todo-row:not([data-pulling]) :is(.todo-reveal, .todo-delete) { transition: width 265ms cubic-bezier(.21,.85,.19,1); }
+  .todo-row[data-pulling] .todo-delete { transition: background-color 120ms; }
+  :is(.todo-reveal, .todo-delete) > * { transition: opacity 120ms, transform 210ms cubic-bezier(.15,1,.35,1.7); }
   .todo-agent { transition: opacity 160ms; }
   .todo-row[data-state='done'] .todo-ring { animation: todo-pop 330ms ease-out; }
   .todo-row[data-state='done'] .todo-ring svg { animation: todo-tick 260ms 60ms ease-out backwards; }

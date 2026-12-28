@@ -75,7 +75,11 @@ function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remain
   const selected = agentId ? activity.get(agentId) : undefined;
   const completions = new Map(inbox?.recentCompletions?.map(row => [row.taskId, row.headline || row.summary]));
   const tasks = rows.filter(row => row.item.type === 'task');
-  const batch = useBatchEdit(tasks, items, todayDate);
+  const batch = useBatchEdit(tasks, items, todayDate, id => {
+    const state = agent?.runs.get(id)?.state;
+    return activity.has(id) || !!agent?.requests.get(id)?.pending ||
+      state === 'queued' || state === 'running' || state === 'question';
+  });
 
   useEffect(() => {
     const dismiss = (event: globalThis.PointerEvent) => {
@@ -162,7 +166,7 @@ function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remain
           const open = () => setPanel({ taskId: item.id, workId: work?.work.id });
           const quickStart = showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error && agent.quick;
           return <TodoRow key={item.id} selected={batch.selection?.has(item.id)} onSelect={batch.active ? batch.toggle : undefined} run={showDraft ? run : undefined}
-            dotAuto={agent?.dotMode(run)} submitting={!work && request?.pending}
+            onDelete={() => batch.swipeDelete(item.id)} dotAuto={agent?.dotMode(run)} submitting={!work && request?.pending}
             submitError={!work ? request?.error : undefined} onPull={quickStart ? () => {
               if (agent.dot?.id === quickStart && !agent.automatic && !agent.pendingIds) open();
               else setPanel(null);
@@ -187,7 +191,7 @@ function List({ openAgentRef, openSettings, editing, onEdit, items, rows, remain
     </>}
     <Composer today={today} todayDate={todayDate} parentId={label?.id ?? null} hidden={editing || batch.active} />
     {batch.controls}
-    {!editing && !batch.active && !tasks.length && <p className="todo-empty">タスクを右にスワイプすると、AIに依頼できます。</p>}
+    {!editing && !batch.active && !tasks.length && <p className="todo-empty">右スワイプでAIに依頼、左スワイプで削除できます。</p>}
   </div>;
 }
 
