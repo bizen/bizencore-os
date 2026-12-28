@@ -1,3 +1,4 @@
+import { enterTaskEditing } from './taskEditing.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -55,6 +56,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => route.request().url() === 'https://todo.test/'
     ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
+  await page.addInitScript(() => localStorage.setItem('bizencore.taskLayout', 'editor'));
   await page.goto('https://todo.test/');
   const input = page.getByRole('textbox', { name: '新しいタスク', exact: true });
   const note = page.getByRole('textbox', { name: '新しいタスクのメモ' });
@@ -115,7 +117,7 @@ try {
     await send('touchStart', 0);
     for (let step = 1; step <= 8; step++) await send('touchMove', step / 8);
     if (dx > 120 && end === 'touchEnd') {
-      const reveal = row(2).getByText('Agent', { exact: true });
+      const reveal = row(2).locator('.todo-reveal');
       assert.ok((await reveal.boundingBox()).width > 100);
       await page.screenshot({ path: '/private/tmp/bizencore-todo-pull.png' });
     }
@@ -126,6 +128,10 @@ try {
   await drag(128, 0, 'touchCancel');
   await drag(4, -92);
   assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.evaluate(() => {
+    window.transitions = [];
+    document.addEventListener('animationstart', event => window.transitions.push(event.animationName));
+  });
   await drag(158, 2);
   await sheet.waitFor();
   await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
@@ -139,6 +145,8 @@ try {
   await row(2).getByRole('button', { name: '完了にする' }).tap();
   await count(4);
   assert.match(await row(2).innerText(), /完了/);
+  await page.waitForFunction(() => ['todo-expand', 'todo-collapse', 'todo-roll', 'todo-tick'].every(name => window.transitions.includes(name)));
+  assert.equal(await page.locator('.todo-digits i').getAttribute('data-value'), '5');
   await row(2).getByRole('button', { name: '未完了に戻す' }).tap();
   await count(5);
   await row(2).getByText('ランニングシューズを返品する').tap();
@@ -151,6 +159,13 @@ try {
   await input.fill('ミーティングの資料を送る');
   await input.press('Enter');
   await page.getByText('ミーティングの資料を送る', { exact: true }).waitFor();
+  await input.fill('書きかけ');
+  await enterTaskEditing(page);
+  assert.equal(await page.getByRole('tab', { name: /today/ }).getAttribute('aria-selected'), 'true');
+  assert.equal(await page.locator('.app-nav').count(), 0);
+  await page.getByRole('button', { name: '編集を終了' }).tap();
+  assert.equal(await input.inputValue(), '書きかけ');
+  await input.fill('');
   await page.getByRole('button', { name: 'To do に戻る' }).tap();
   await count(6);
   await page.reload();
@@ -162,10 +177,19 @@ try {
   await page.keyboard.press('Enter');
   await inspector.waitFor();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '編集画面に戻る' }).tap();
+  await enterTaskEditing(page);
   await page.getByRole('tab', { name: 'board' }).click();
-  await page.getByRole('button', { name: 'To do リストを開く' }).click();
+  await page.getByRole('button', { name: '編集を終了' }).click();
   await count(6);
+  await page.evaluate(() => store.insertAfter(null, { type: 'section', text: '旅行' }));
+  await page.getByRole('button', { name: 'リストを選択' }).tap();
+  await page.getByRole('button', { name: '旅行', exact: true }).tap();
+  await input.fill('航空券を検索');
+  await input.press('Enter');
+  await page.getByText('航空券を検索', { exact: true }).waitFor();
+  assert.equal(await page.locator('.todo-row').count(), 1);
+  await page.getByRole('button', { name: 'To do に戻る' }).tap();
+  await count(7);
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     for (const theme of ['black', 'original', 'white']) {
@@ -207,6 +231,16 @@ try {
   await page.reload();
   await last.waitFor();
   await page.getByText('連続入力', { exact: true }).waitFor();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await row(2).getByRole('button', { name: /Agentに依頼/ }).press('Enter');
+  await sheet.waitFor();
+  assert.equal(await page.locator('.todo').evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  await enterTaskEditing(page);
+  await page.reload();
+  await input.waitFor();
+  assert.equal(await page.locator('.tasks-toolbar').count(), 0);
   assert.deepEqual(errors, []);
-  console.log('Passed: To do, real touch gestures, agent selection, progress, completion, editing, today, search, persistence and editor navigation.');
+  console.log('Passed: To do, real touch gestures, agent selection, progress, completion, editing, today, search, persistence, label filters, batch editing, motion and reduced motion.');
 } finally { await browser.close(); }

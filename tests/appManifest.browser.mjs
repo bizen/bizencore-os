@@ -1,3 +1,4 @@
+import { enterTaskEditing } from './taskEditing.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -109,14 +110,14 @@ try {
   await page.reload();
   await page.locator('.splash-root').waitFor({ state: 'detached' });
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#0a0b0c');
-  await page.getByRole('button', { name: '編集画面に戻る' }).click();
+  await enterTaskEditing(page);
   for (const width of [390, 320, 844, 1280]) {
     await page.setViewportSize({ width, height: width === 844 ? 390 : 844 });
     await page.evaluate(() => scrollTo(0, 0));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
     await page.locator('.row--task').last().scrollIntoViewIfNeeded();
     assert.ok(await page.evaluate(() => scrollY > 0), 'task list still scrolls');
-    assert.equal(await page.locator('.app-header').evaluate(el => Math.round(el.getBoundingClientRect().top)), 0, 'header remains sticky');
+    assert.equal(await page.locator('.todo[data-editing]').evaluate(el => Math.round(el.getBoundingClientRect().top)), 0, 'header remains sticky');
     await page.evaluate(() => scrollTo(0, 0));
     await page.screenshot({ path: `/private/tmp/bizencore-home-screen-${width}.png` });
   }

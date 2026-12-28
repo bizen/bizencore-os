@@ -21,7 +21,6 @@ import { DesktopUpdateButton } from './components/DesktopUpdateButton';
 import { initialPartnerInvite } from './lib/partnerModel';
 import { AccountDeletionBoundary } from './components/AccountDeletionBoundary';
 import { DesktopHeaderContext } from './lib/desktopHeader';
-import { TaskScrollRail } from './components/TaskScrollRail';
 import { TaskWorkInbox, TaskWorkInboxLink } from './components/task/TaskWork';
 import { notificationDesktop } from './lib/notificationClient';
 
@@ -49,20 +48,7 @@ function usePageSwitchShortcut(onSwitch?: () => void) {
 export default function App({ desktop = false }: { desktop?: boolean }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [listMode, setListMode] = useState(() => {
-    try {
-      const saved = localStorage.getItem('bizencore.taskLayout');
-      return saved ? saved === 'list' : !desktop;
-    } catch { return !desktop; }
-  });
-  const switchLayout = () => {
-    setListMode(!listMode);
-    try { localStorage.setItem('bizencore.taskLayout', listMode ? 'editor' : 'list'); }
-    catch { /* The choice still works in this window. */ }
-    window.scrollTo(0, 0);
-  };
-  const showingList = listMode && location.pathname === '/';
-  const taskScroll = !desktop && location.pathname === '/' && !listMode;
+  const showingList = !desktop && location.pathname === '/';
   const confirmingTaskAction = location.pathname.startsWith('/task-actions/') || location.pathname === grokBotOAuthPath;
   const desktopHeader = useContext(DesktopHeaderContext);
   const headerHost = desktopHeader?.host;
@@ -111,7 +97,7 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
         <nav className="app-nav">
           <TaskWorkInboxLink onClick={desktop ? desktopHeader?.showTasks : undefined} />
           <NavLink to="/" end onClick={desktop ? desktopHeader?.showTasks : undefined} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-            tasks
+            {desktop ? 'tasks' : 'To do'}
           </NavLink>
           <NavLink to="/count" onClick={desktop ? desktopHeader?.showTasks : undefined} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
             count
@@ -147,12 +133,12 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
       <AccountDeletionBoundary>
       {confirmingTaskAction ? null : <><SyncBridge /><TaskNotificationBridge /></>}
 
-      <div className={`app-shell${taskScroll ? ' app-shell--task-scroll' : ''}${showingList ? ' app-shell--todo' : ''}`}>
-        {desktop && headerHost ? createPortal(header, headerHost) : showingList && !desktop ? null : header}
+      <div className={`app-shell${showingList ? ' app-shell--todo' : ''}`}>
+        {desktop && headerHost ? createPortal(header, headerHost) : showingList ? null : header}
 
         <main className="app-main" id="task-scroll-content">
           <Routes>
-            <Route path="/" element={<TasksPage layout={{ listMode, switchLayout, desktop, openSettings: () => setSettingsOpen(true) }} />} />
+            <Route path="/" element={<TasksPage openSettings={desktop ? undefined : () => setSettingsOpen(true)} />} />
             <Route path="/count" element={<CountPage />} />
             <Route path="/inbox" element={<TaskWorkInbox />} />
             <Route path="/task-actions/:requestId" element={<TaskActionPage />} />
@@ -162,7 +148,6 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
-        {taskScroll ? <TaskScrollRail controls="task-scroll-content" /> : null}
 
         {!confirmingTaskAction && !showingList ? <Mascot key={location.pathname === '/' ? 'tasks' : 'count'} handoff={location.pathname === '/'} /> : null}
         {settingsOpen ? <SettingsPanel onClose={() => setSettingsOpen(false)} theme={theme} onThemeChange={changeTheme} /> : null}

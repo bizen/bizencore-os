@@ -1,13 +1,13 @@
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
-import { ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, CircleDot, Ellipsis, ListChecks, LockKeyhole, Plus, Search, Settings2, X } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Hash, Inbox as InboxIcon, ListChecks, LockKeyhole, Plus, Search, Settings2, Tag, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../../convex/_generated/api';
 import { taskProgressDocument } from '../../lib/attachments';
 import { isCloudConfigured } from '../../lib/cloudConfig';
-import { useDesktopHandoff } from '../../lib/desktopHandoff';
+import type { ViewMode } from '../../pages/TasksPage';
 import { formatEstimate } from '../../lib/taskEstimate';
 import { isLive, type Item, type ItemMap, type Row } from '../../lib/taskModel';
 import { taskStore } from '../../lib/taskStore';
@@ -16,24 +16,20 @@ import { AppHeaderAuth } from '../AppHeaderAuth';
 import { AppUpdateButton } from '../AppUpdateButton';
 import { TaskHandoff } from './TaskInspector';
 
-export type TaskLayout = {
-  listMode: boolean;
-  switchLayout: () => void;
-  desktop: boolean;
-  openSettings: () => void;
-};
-
 type Props = {
-  layout: TaskLayout;
+  openSettings: () => void;
+  editing: boolean;
+  onEdit: () => void;
+  view: ViewMode;
+  labels: Item[];
+  onView: (view: ViewMode) => void;
   items: ItemMap;
   rows: Row[];
   remaining: number;
-  today: boolean;
   todayDate: string;
   blocked: ReadonlySet<string>;
   hiddenCounts: ReadonlyMap<string, number>;
   onCollapse: (id: string) => void;
-  onChangeDay: (today: boolean) => void;
   onSearch: () => void;
   onToggle: (id: string) => void;
   onInspect: (id: string, origin: HTMLElement) => void;
@@ -54,16 +50,17 @@ function ConnectedList(props: Props) {
   return <List key={account || 'offline'} {...props} inbox={inbox ?? null} />;
 }
 
-function List({ layout, items, rows, remaining, today, todayDate, blocked, hiddenCounts, onCollapse,
-  onChangeDay, onSearch, onToggle, onInspect, inbox }: Props & { inbox: Inbox }) {
+function List({ openSettings, editing, onEdit, items, rows, remaining, view, labels, todayDate, blocked, hiddenCounts, onCollapse,
+  onView, onSearch, onToggle, onInspect, inbox }: Props & { inbox: Inbox }) {
   const [agentId, setAgentId] = useState<string | null>(null);
+  const closeAgent = useCallback(() => setAgentId(null), []);
   const task = agentId ? items[agentId] : undefined;
   const menu = useRef<HTMLDetailsElement>(null);
-  const desktop = useDesktopHandoff();
+  const picker = useRef<HTMLDialogElement>(null);
+  const label = view.startsWith('label:') ? items[view.slice(6)] : undefined;
+  const today = view === 'today';
+  const heading = label ? label.text.trim() || '無題のラベル' : today ? 'Today' : 'To do';
   const activity = new Map<string, Activity>();
-  for (const pane of desktop?.panes ?? []) {
-    for (const id of pane.taskIds ?? []) activity.set(id, { state: 'agent', label: pane.name, detail: pane.busy ? '起動中' : '割り当て済み' });
-  }
   for (const row of inbox?.answered ?? []) {
     const label = row.status === 'merging' ? 'マージ中' : row.status === 'returned' ? '差し戻し済み' : '回答済み';
     activity.set(row.taskId, { state: 'agent', label, detail: row.headline ?? row.text });
@@ -71,7 +68,7 @@ function List({ layout, items, rows, remaining, today, todayDate, blocked, hidde
   for (const row of inbox?.pending ?? []) {
     activity.set(row.taskId, { state: 'waiting', label: row.status === 'review' ? '確認待ち' : '回答待ち', detail: row.headline ?? row.text });
   }
-  if (isLive(task) && !task.done && !task.locked) activity.set(task.id, { state: 'agent', label: 'Agentを選択' });
+  if (isLive(task) && !task.done && !task.locked && !activity.has(task.id)) activity.set(task.id, { state: 'agent', label: 'Agentを選択' });
   const completions = new Map(inbox?.recentCompletions?.map(row => [row.taskId, row.headline || row.summary]));
   const tasks = rows.filter(row => row.item.type === 'task');
 
@@ -83,15 +80,16 @@ function List({ layout, items, rows, remaining, today, todayDate, blocked, hidde
     return () => document.removeEventListener('pointerdown', dismiss);
   }, []);
 
-  if (agentId && (!isLive(task) || task.done || task.locked)) setAgentId(null);
+  if (agentId && (editing || !isLive(task) || task.done || task.locked || !tasks.some(row => row.item.id === agentId))) setAgentId(null);
 
-  return <div className="todo">
+  return <div className="todo" data-editing={editing || undefined}>
     <header className="todo-header">
-      <button type="button" className="todo-round" aria-label={today ? 'To do に戻る' : '編集画面に戻る'}
-        title={today ? 'To do' : '編集画面'} onClick={() => today ? onChangeDay(false) : layout.switchLayout()}>
-        <ChevronLeft size={26} strokeWidth={2.3} />
-      </button>
-      {!layout.desktop && <AppUpdateButton />}
+      {editing ? <button className="todo-finish" type="button" onClick={onEdit}><Check size={18} />編集を終了</button> :
+        <button type="button" className="todo-round" aria-label={view === 'all' ? 'リストを選択' : 'To do に戻る'}
+          onClick={() => view === 'all' ? picker.current?.showModal() : onView('all')}>
+          <ChevronLeft size={26} strokeWidth={2.3} />
+        </button>}
+      <AppUpdateButton />
       <details ref={menu} className="todo-options" onKeyDown={event => {
         if (event.key === 'Escape') {
           event.currentTarget.open = false;
@@ -103,45 +101,70 @@ function List({ layout, items, rows, remaining, today, todayDate, blocked, hidde
           const action = (event.target as Element).closest('button, a');
           if (menu.current && action?.parentElement === event.currentTarget) menu.current.open = false;
         }}>
-          <button type="button" onClick={onSearch}><Search />検索</button>
-          <button type="button" onClick={() => onChangeDay(!today)}><CalendarDays />{today ? 'すべてのタスク' : '今日のタスク'}</button>
-          <button type="button" onClick={layout.switchLayout}><ListChecks />編集画面</button>
-          {inbox && <Link to="/inbox">受信箱（{inbox.pending.length}）</Link>}
-          {!layout.desktop && <>
-            <Link to="/count">count</Link>
-            <button type="button" onClick={layout.openSettings}><Settings2 />設定</button>
-            {isCloudConfigured && <div className="todo-account"><AppHeaderAuth /></div>}
+          {!editing && <>
+            <button type="button" onClick={onSearch}><Search />検索</button>
+            <button type="button" onClick={() => onView(today ? 'all' : 'today')}><CalendarDays />{today ? 'すべてのタスク' : '今日のタスク'}</button>
+            <button type="button" onClick={onEdit}><ListChecks />一括編集</button>
           </>}
+          {inbox && <Link to="/inbox"><InboxIcon />受信箱（{inbox.pending.length}）</Link>}
+          <Link to="/count"><Hash />count</Link>
+          <button type="button" onClick={openSettings}><Settings2 />設定</button>
+          {isCloudConfigured && <div className="todo-account"><AppHeaderAuth /></div>}
         </nav>
       </details>
     </header>
-    <h1>{today ? 'Today' : 'To do'}<span aria-live="polite" aria-atomic="true">
-      <span key={remaining} aria-label={`残り${remaining}件`}>{remaining}</span>
-    </span></h1>
-    {tasks.length > 0 && <ul className="todo-list">
-      {tasks.map(({ item }, index) => {
-        const parent = item.parentId ? items[item.parentId] : undefined;
-        const context = isLive(parent) ? parent.text : undefined;
-        const hidden = hiddenCounts.get(item.id);
-        const canCollapse = item.locked && (!!hidden || tasks[index + 1]?.item.parentId === item.id);
-        return <TodoRow key={item.id} item={item} context={context} todayDate={todayDate}
-          blocked={blocked.has(item.id)} hidden={hidden} onCollapse={canCollapse ? () => onCollapse(item.id) : undefined}
-          activity={activity.get(item.id)} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
-          onInspect={origin => onInspect(item.id, origin)} onAgent={() => setAgentId(item.id)} />;
-      })}
-    </ul>}
-    <Composer today={today} todayDate={todayDate} />
-    {!tasks.length && <p className="todo-empty">{today ? 'タスクの詳細から「today」に追加できます。' : 'タスクを右にスワイプすると、AIに依頼できます。'}</p>}
-    {isLive(task) && !task.done && <AgentSheet key={task.id} item={task} items={items} onClose={() => setAgentId(null)} />}
+    <dialog className="todo-sheet todo-picker" ref={picker} aria-label="リスト" onClick={event => {
+      if (event.target === event.currentTarget) picker.current?.close();
+    }}>
+      <div>
+        <header>リスト<button type="button" className="todo-round" aria-label="閉じる" onClick={() => picker.current?.close()}><X size={19} /></button></header>
+        <form method="dialog">
+          <button type="submit"><ListChecks />To do<Check /></button>
+          <button type="submit" onClick={() => onView('today')}><CalendarDays />Today</button>
+          {labels.map(item => <button key={item.id} type="submit" onClick={() => onView(`label:${item.id}`)}>
+            <Tag />{item.text.trim() || '無題のラベル'}
+          </button>)}
+        </form>
+      </div>
+    </dialog>
+    {!editing && <>
+      <h1><b key={view}>{heading}</b><Remaining value={remaining} /></h1>
+      {tasks.length > 0 && <ul key={view} className="todo-list">
+        {tasks.map(({ item }, index) => {
+          const parent = item.parentId ? items[item.parentId] : undefined;
+          const context = isLive(parent) && parent.id !== label?.id ? parent.text : undefined;
+          const hidden = hiddenCounts.get(item.id);
+          const canCollapse = item.locked && (!!hidden || tasks[index + 1]?.item.parentId === item.id);
+          return <TodoRow key={item.id} item={item} context={context} todayDate={todayDate}
+            blocked={blocked.has(item.id)} hidden={hidden} onCollapse={canCollapse ? () => onCollapse(item.id) : undefined}
+            activity={activity.get(item.id)} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
+            onInspect={origin => onInspect(item.id, origin)} onAgent={() => setAgentId(item.id)}
+            agent={task?.id === item.id && <AgentPanel item={task} items={items} onClose={closeAgent} />} />;
+        })}
+      </ul>}
+    </>}
+    <Composer today={today} todayDate={todayDate} parentId={label?.id ?? null} hidden={editing} />
+    {!editing && !tasks.length && <p className="todo-empty">タスクを右にスワイプすると、AIに依頼できます。</p>}
   </div>;
 }
 
-function Composer({ today, todayDate }: Pick<Props, 'today' | 'todayDate'>) {
+function Remaining({ value }: { value: number }) {
+  const [count, setCount] = useState({ current: value, previous: value });
+  if (count.current !== value) setCount({ current: value, previous: count.current });
+  return <span aria-live="polite" aria-atomic="true">
+    <span key={value} className="todo-digits" data-down={value < count.previous || undefined} aria-label={`残り${value}件`}>
+      {value !== count.previous && <i aria-hidden="true" data-value={count.previous} />}
+      {value}
+    </span>
+  </span>;
+}
+
+function Composer({ today, todayDate, parentId, hidden }: { today: boolean; todayDate: string; parentId: string | null; hidden: boolean }) {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const input = useAutoGrow(title);
 
-  return <form className="todo-composer" data-draft={!!(title || note) || undefined}
+  return <form hidden={hidden} className="todo-composer" data-draft={!!(title || note) || undefined}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape' && event.target instanceof HTMLElement) event.target.blur();
@@ -156,14 +179,20 @@ function Composer({ today, todayDate }: Pick<Props, 'today' | 'todayDate'>) {
         input.current?.focus();
         return;
       }
-      const id = taskStore.insertAfter(null, {
-        text: title.trim(), note: note.trim(), assignedDate: today ? todayDate : undefined,
+      const id = taskStore.insertAfter(parentId, {
+        asChild: !!parentId, text: title.trim(), note: note.trim(), assignedDate: today ? todayDate : undefined,
       });
       setTitle('');
       setNote('');
       input.current?.focus({ preventScroll: true });
       requestAnimationFrame(() => {
-        document.querySelector(`[data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+        const row = document.querySelector(`[data-row-id="${CSS.escape(id)}"]`);
+        if (!row) return;
+        row.scrollIntoView({ block: 'nearest' });
+        if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+          row.animate([{ clipPath: 'inset(0 0 80%)', opacity: 0 }, { clipPath: 'inset(0)', opacity: 1 }],
+            { duration: 300, easing: 'cubic-bezier(.2,.85,.22,1)' });
+        }
       });
     }}>
     <label className="todo-compose-title">
@@ -180,21 +209,42 @@ function Composer({ today, todayDate }: Pick<Props, 'today' | 'todayDate'>) {
   </form>;
 }
 
-function AgentSheet({ item, items, onClose }: { item: Item; items: ItemMap; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+function AgentPanel({ item, items, onClose }: { item: Item; items: ItemMap; onClose: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => {
+    const node = panel.current;
+    if (!node || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return onClose();
+    node.dataset.closing = 'true';
+    const animation = node.getAnimations().find(a => a instanceof CSSAnimation && a.animationName === 'todo-collapse');
+    if (!animation) return onClose();
+    void animation.finished.then(onClose, () => {});
+  }, [onClose]);
   useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
-  return <dialog ref={dialog} className="todo-sheet" aria-label="Agent" onCancel={onClose}
-    onClick={event => { if (event.target === event.currentTarget) onClose(); }}>
+    const node = panel.current!;
+    const origin = document.activeElement;
+    node.querySelector('button')?.focus({ preventScroll: true });
+    const reveal = () => {
+      if (node.isConnected && !node.dataset.closing) node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
+    const opening = node.getAnimations().find(a => a instanceof CSSAnimation && a.animationName === 'todo-expand');
+    if (opening) void opening.finished.then(reveal, () => {});
+    else node.scrollIntoView({ block: 'nearest' });
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open], .inspector, .task-search-panel, #app-settings-panel')) close();
+    };
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('keydown', escape);
+      if (origin instanceof HTMLElement && document.activeElement === document.body) origin.focus({ preventScroll: true });
+    };
+  }, [close]);
+  return <div ref={panel} role="dialog" className="todo-panel" aria-label="Agent">
     <div>
-      <header><CircleDot size={23} />Agent<button type="button" className="todo-round" aria-label="閉じる" onClick={onClose}><X size={19} /></button></header>
-      <p>{item.text || '無題'}</p>
+      <header><CircleDot size={21} />Agent<button type="button" className="todo-round" aria-label="閉じる" onClick={close}><X size={18} /></button></header>
+      <span className="todo-sub">{item.text}</span>
       <TaskHandoff item={item} items={items} />
     </div>
-  </dialog>;
+  </div>;
 }
 
 type RowProps = {
@@ -209,6 +259,7 @@ type RowProps = {
   onToggle: () => void;
   onInspect: (origin: HTMLElement) => void;
   onAgent: () => void;
+  agent: React.ReactNode;
 };
 
 function subtitle({ item, todayDate, context, hidden }: RowProps) {
@@ -221,7 +272,7 @@ function subtitle({ item, todayDate, context, hidden }: RowProps) {
 }
 
 const pullThreshold = 88;
-type Pull = { id: number; x: number; y: number; distance: number };
+type Pull = { id: number; x: number; y: number; distance: number; limit: number };
 
 function TodoRow(props: RowProps) {
   const { item, blocked, onToggle, onAgent, onInspect, onCollapse, activity, result } = props;
@@ -248,45 +299,49 @@ function TodoRow(props: RowProps) {
       if (dx < 0 || Math.abs(dy) > dx) { pull.current = null; return; }
     }
     start.distance = Math.max(0, dx);
-    setOffset(Math.min(start.distance, 158 + Math.max(0, dx - 158) * 0.2));
+    const limit = start.limit;
+    setOffset(Math.min(start.distance, limit + Math.max(0, dx - limit) * 0.18));
   };
   const cancel = () => { pull.current = null; setOffset(0); };
 
   return <li className="todo-row" data-compact={!label && !detail || undefined} data-row-id={item.id} data-state={state}
     style={{ '--pull': `${offset}px` } as CSSProperties} data-pulling={offset > 0 || undefined}>
-    {canPull && <div className="todo-reveal" aria-hidden="true" data-ready={offset >= pullThreshold}>
-      <CircleDot size={24} strokeWidth={2.2} />Agent
-    </div>}
-    <div className="todo-front">
-      <button type="button" className="todo-check" disabled={blocked && !onCollapse}
-        aria-label={toggleLabel}
-        aria-pressed={blocked ? undefined : item.done} aria-expanded={onCollapse ? !props.hidden : undefined}
-        onClick={onCollapse ?? onToggle}>
-        {blocked ? onCollapse ? <ChevronRight className="todo-fold" size={22} /> : <LockKeyhole size={18} />
-          : <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>}
-      </button>
-      <button type="button" className="todo-text" aria-haspopup="dialog" onClick={event => {
-        if (!dragged.current || event.detail === 0) onInspect(event.currentTarget);
-      }} onPointerDown={event => {
-        if (!event.isPrimary || event.button !== 0) return;
-        dragged.current = false;
-        if (canPull) {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          pull.current = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0 };
-        }
-      }} onPointerMove={move} onPointerUp={event => {
-        if (event.pointerId !== pull.current?.id) return;
-        const trigger = canPull && pull.current.distance >= pullThreshold;
-        cancel();
-        if (trigger) onAgent();
-      }} onPointerCancel={cancel} onLostPointerCapture={cancel}
-        onKeyDown={event => { if (event.key === 'Escape') cancel(); }}>
-        <span className="todo-title">{title}</span>
-        {(label || detail) && <span className="todo-sub">{label && <strong>{label}</strong>}{label && detail && ' · '}{detail}</span>}
-      </button>
-      {canPull && <button type="button" className="todo-agent" aria-label={`${title}をAgentに依頼`} aria-haspopup="dialog" title="Agentに依頼" onClick={onAgent}>
-        <CircleDot size={21} />
-      </button>}
+    <div className="todo-track">
+      {canPull && <div className="todo-reveal" aria-hidden="true" data-ready={offset >= pullThreshold}>
+        <CircleDot size={24} strokeWidth={2.2} /><span>Agent</span>
+      </div>}
+      <div className="todo-front">
+        <button type="button" className="todo-check" disabled={blocked && !onCollapse}
+          aria-label={toggleLabel}
+          aria-pressed={blocked ? undefined : item.done} aria-expanded={onCollapse ? !props.hidden : undefined}
+          onClick={onCollapse ?? onToggle}>
+          {blocked ? onCollapse ? <ChevronRight className="todo-fold" size={22} /> : <LockKeyhole size={18} />
+            : <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>}
+        </button>
+        <button type="button" className="todo-text" aria-haspopup="dialog" onClick={event => {
+          if (!dragged.current || event.detail === 0) onInspect(event.currentTarget);
+        }} onPointerDown={event => {
+          if (!event.isPrimary || event.button !== 0) return;
+          dragged.current = false;
+          if (canPull) {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            pull.current = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0, limit: event.currentTarget.parentElement!.clientWidth / 2 };
+          }
+        }} onPointerMove={move} onPointerUp={event => {
+          if (event.pointerId !== pull.current?.id) return;
+          const trigger = canPull && pull.current.distance >= pullThreshold;
+          cancel();
+          if (trigger) onAgent();
+        }} onPointerCancel={cancel} onLostPointerCapture={cancel}
+          onKeyDown={event => { if (event.key === 'Escape') cancel(); }}>
+          <span className="todo-title">{title}</span>
+          {(label || detail) && <span className="todo-sub" key={state + detail} aria-live="polite">{label && <strong>{label}</strong>}{label && detail && ' · '}{detail}</span>}
+        </button>
+        {canPull && <button type="button" className="todo-agent" aria-label={`${title}をAgentに依頼`} aria-haspopup="dialog" title="Agentに依頼" onClick={onAgent}>
+          <CircleDot size={21} />
+        </button>}
+      </div>
     </div>
+    {props.agent}
   </li>;
 }

@@ -1,9 +1,11 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { DesktopInspectorContext } from '../lib/desktopInspector';
-import { ChevronRight, ListChecks, Search, X } from 'lucide-react';
+import { ChevronRight, Search, X } from 'lucide-react';
 import { KeyboardHelp } from '../components/KeyboardHelp';
 import { notificationDesktop } from '../lib/notificationClient';
-import { TodoList, type TaskLayout } from '../components/task/TodoList';
+import { TaskScrollRail } from '../components/TaskScrollRail';
+import { Mascot } from '../components/Mascot';
+import { TodoList } from '../components/task/TodoList';
 import { TaskInspector } from '../components/task/TaskInspector';
 import { firstTaskDepths, treeContinuations } from '../lib/taskTreeGuides';
 import { TaskRow } from '../components/task/TaskRow';
@@ -33,7 +35,7 @@ import { collapseRows } from '../lib/collapsedRows';
 import { FocusedLabelsProvider } from '../components/FocusedLabelsProvider';
 import { useFocusedLabels } from '../lib/focusedLabelsContext';
 
-type ViewMode = 'all' | 'today' | 'board' | `label:${string}`;
+export type ViewMode = 'all' | 'today' | 'board' | `label:${string}`;
 
 interface BoardColumn {
   key: string;
@@ -197,26 +199,26 @@ function matchesQuery(item: Item, needle: string): boolean {
     (item.note ?? '').toLowerCase().includes(needle);
 }
 
-export function TasksPage({ layout }: { layout?: TaskLayout }) {
-  return <FocusedLabelsProvider><TaskContextDropProvider><LabelGrokBotProvider><TasksPageContent layout={layout} /></LabelGrokBotProvider></TaskContextDropProvider></FocusedLabelsProvider>;
+type TasksPageProps = { openSettings?: () => void };
+
+export function TasksPage(props: TasksPageProps) {
+  return <FocusedLabelsProvider><TaskContextDropProvider><LabelGrokBotProvider><TasksPageContent {...props} /></LabelGrokBotProvider></TaskContextDropProvider></FocusedLabelsProvider>;
 }
 
-function TasksPageContent({ layout }: { layout?: TaskLayout }) {
-  const listMode = layout?.listMode ?? false;
+function TasksPageContent({ openSettings }: TasksPageProps) {
+  const [editing, setEditing] = useState(false);
+  const listMode = !!openSettings && !editing;
   const pageRef = useRef<HTMLElement>(null);
   const { items } = useTaskState();
   const timeZone = useUserTimeZone();
   const { todayDate, todayTime } = useTodayClock(timeZone);
 
-  const [editorView, setEditorView] = useState<ViewMode>(loadView);
-  const [listView, setListView] = useState<ViewMode>('all');
-  const selectedView = listMode ? listView : editorView;
-  const setView = listMode ? setListView : setEditorView;
+  const [selectedView, setView] = useState<ViewMode>(() => openSettings ? 'all' : loadView());
   const { ids: focusedLabelIds, change: changeLabelFocus, error: focusSaveError } = useFocusedLabels();
   const selectedLabelId = selectedView.startsWith('label:') ? selectedView.slice(6) : null;
   const selectedLabel = selectedLabelId ? items[selectedLabelId] : undefined;
   const view: ViewMode = selectedLabelId && (
-    !focusedLabelIds.includes(selectedLabelId) || !isLive(selectedLabel) || selectedLabel.type !== 'section'
+    (!openSettings && !focusedLabelIds.includes(selectedLabelId)) || !isLive(selectedLabel) || selectedLabel.type !== 'section'
   ) ? 'all' : selectedView;
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -305,10 +307,11 @@ function TasksPageContent({ layout }: { layout?: TaskLayout }) {
   const allRows = useMemo(() => flattenAll(items), [items]);
   const todayRows = useMemo(() => flattenToday(items, todayDate, timeZone), [items, todayDate, timeZone]);
   const focusedLabelId = view.startsWith('label:') ? view.slice(6) : null;
-  const focusedLabels = useMemo(
-    () => focusedLabelIds.map((id) => items[id]).filter((item): item is Item => isLive(item) && item.type === 'section'),
-    [focusedLabelIds, items]
-  );
+  const focusedLabels = useMemo(() => {
+    const labels = focusedLabelIds.map(id => items[id]).filter((item): item is Item => isLive(item) && item.type === 'section');
+    if (editing && focusedLabelId && !focusedLabelIds.includes(focusedLabelId)) labels.push(items[focusedLabelId]);
+    return labels;
+  }, [focusedLabelIds, items, editing, focusedLabelId]);
   const focusRows = useMemo(
     () => focusedLabelId ? rowsForLabel(allRows, focusedLabelId) : [],
     [allRows, focusedLabelId]
@@ -402,12 +405,13 @@ function TasksPageContent({ layout }: { layout?: TaskLayout }) {
   }, [completedOpen]);
 
   useEffect(() => {
+    if (openSettings) return;
     try {
-      localStorage.setItem(VIEW_KEY, editorView);
+      localStorage.setItem(VIEW_KEY, selectedView);
     } catch {
       // 保存できなくても表示には困らない
     }
-  }, [editorView]);
+  }, [openSettings, selectedView]);
 
   useEffect(() => {
     const nav = viewSwitchRef.current;
@@ -537,10 +541,10 @@ function TasksPageContent({ layout }: { layout?: TaskLayout }) {
       seeded.current = false;
       return;
     }
-    if (listMode || seeded.current) return; // StrictMode の二重実行で空行が増えないように
+    if (openSettings || seeded.current) return; // StrictMode の二重実行で空行が増えないように
     seeded.current = true;
     requestFocus(taskStore.insertAfter(null));
-  }, [allRows.length, listMode, requestFocus]);
+  }, [allRows.length, openSettings, requestFocus]);
 
   const rowIndexOf = useCallback(
     (id: string) => rows.findIndex((row) => row.item.id === id),
@@ -1076,6 +1080,7 @@ function TasksPageContent({ layout }: { layout?: TaskLayout }) {
   );
 
   const inspected = inspector ? items[inspector.id] : undefined;
+  const showInspector = isLive(inspected) && inspected.type === 'task';
   const closeInspector = () => {
     const id = inspector?.id;
     setInspector(null);
@@ -1084,21 +1089,28 @@ function TasksPageContent({ layout }: { layout?: TaskLayout }) {
 
   return (
     <section ref={pageRef} className={`page${view === 'board' ? ' page--board' : ''}${indexLabels.length > 0 ? ' page--indexed' : ''}`}>
-      {layout?.listMode ? (
-        <TodoList layout={layout} items={items} rows={activeRows} todayDate={todayDate}
-          today={view === 'today'} remaining={stats.remaining} blocked={completionBlocked}
+      {openSettings && (
+        <TodoList openSettings={openSettings} items={items} rows={activeRows} todayDate={todayDate}
+          view={view} labels={allRows.filter(row => row.item.type === 'section').map(row => row.item)}
+          editing={editing} onEdit={() => {
+            if (view === 'board') setViewMode('all');
+            setPartnerSide('self');
+            setEditing(!editing);
+            window.scrollTo(0, 0);
+          }}
+          remaining={stats.remaining} blocked={completionBlocked}
           hiddenCounts={hiddenCounts} onCollapse={toggleCollapse}
-          onChangeDay={today => setViewMode(today ? 'today' : 'all')}
+          onView={setViewMode}
           onSearch={() => setSearchOpen(true)} onToggle={toggleDone}
           onInspect={(id, origin) => openInspector({ id, focus: 'title', returnFocus: () => {
             if (!origin.isConnected) return false;
             origin.focus({ preventScroll: true });
             return true;
           } })} />
-      ) : <>
+      )}
+      {editing && <><TaskScrollRail controls="task-scroll-content" /><Mascot handoff /></>}
+      {!listMode && <>
       <div className="tasks-toolbar">
-        {layout ? <button type="button" className="ghost-btn todo-switch" onClick={layout.switchLayout}
-          aria-label="To do リストを開く" title="To do リストを開く"><ListChecks size={18} aria-hidden />To do</button> : null}
         <div ref={viewSwitchRef} className="view-switch" role="tablist" aria-label="表示">
           <button
             type="button"
@@ -1242,7 +1254,11 @@ function TasksPageContent({ layout }: { layout?: TaskLayout }) {
         <ul className="row-list">{renderRows(activeRows)}</ul>
       )}
 
-      {activeRows.length === 0 ? (
+      {editing && !activeRows.length && !query && view !== 'board' ? (
+        <button className="ghost-btn" type="button" onClick={() => requestFocus(taskStore.insertAfter(focusedLabelId, {
+          asChild: !!focusedLabelId, assignedDate: view === 'today' ? todayDate : undefined,
+        }))}>＋ 新しいタスク</button>
+      ) : activeRows.length === 0 ? (
         <p className="muted row-list-empty">
           {query
             ? '一致するタスクはありません。'
@@ -1419,7 +1435,8 @@ function TasksPageContent({ layout }: { layout?: TaskLayout }) {
         </div>
       ) : null}
 
-      {inspected && !inspected.deletedAt && inspected.type === 'task' ? (
+      {listMode && showInspector && <div className="todo-scrim" onClick={closeInspector} />}
+      {showInspector ? (
         <TaskInspector
           key={inspected.id}
           item={inspected}

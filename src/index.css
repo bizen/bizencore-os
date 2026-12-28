@@ -287,9 +287,9 @@ a {
 
 /* ---------- Page ---------- */
 
-:root:has(.app-shell--task-scroll) { scrollbar-width: none; }
-:root:has(.app-shell--task-scroll)::-webkit-scrollbar { width: 0; }
-.app-shell--task-scroll > .app-main { padding-left: 3rem; }
+:root:has(.todo[data-editing]) { scrollbar-width: none; }
+:root:has(.todo[data-editing])::-webkit-scrollbar { width: 0; }
+.app-shell--todo > .app-main:has(.todo[data-editing]) { padding-left: 3rem; }
 .task-scroll-rail { position: fixed; top: 50%; left: 38px; transform: translateY(-50%); z-index: 9; display: flex; flex-direction: column; align-items: flex-start; width: 32px; padding: 8px 4px; touch-action: none; cursor: grab; user-select: none; }
 .task-scroll-rail:active { cursor: grabbing; }
 .task-scroll-rail:focus-visible { outline: 1px solid var(--focus-outline); outline-offset: 2px; border-radius: 4px; }
@@ -298,7 +298,7 @@ a {
 .task-scroll-mark.is-current::before { width: 24px; background: var(--text-primary); opacity: 0.9; }
 .task-scroll-rail:hover .task-scroll-mark:not(.is-current)::before { opacity: 0.6; }
 @media (max-width: 640px) {
-  .app-shell--task-scroll > .app-main { padding-left: 30px; }
+  .app-shell--todo > .app-main:has(.todo[data-editing]) { padding-left: 30px; }
   .task-scroll-rail { left: 12px; width: 22px; }
   .task-scroll-mark::before { width: 10px; }
   .task-scroll-mark.is-current::before { width: 14px; }
@@ -4050,7 +4050,7 @@ a.context-title:hover {
 .label-bot-copy > textarea { flex-basis: 100%; }
 
 /* To do */
-.todo-switch { display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; }
+
 .app-shell--todo {
   --todo-bg: var(--bg-color);
   --todo-surface: var(--card-bg);
@@ -4072,7 +4072,31 @@ a.context-title:hover {
 }
 :root[data-theme='white'] .app-shell--todo { --todo-wait: #ae5400; }
 .app-shell--todo > .app-main { padding: max(18px, env(safe-area-inset-top)) 20px max(32px, env(safe-area-inset-bottom)); }
-.app-shell--todo .page { min-width: 0; max-width: 640px; }
+.app-shell--todo .page:not(:has(.todo[data-editing])) { min-width: 0; max-width: 640px; }
+.app-shell--todo .page:has(.todo[data-editing]) { --toolbar-sticky-top: 60px; gap: 0; }
+.todo[data-editing] { position: sticky; top: 0; background: var(--todo-bg); padding: 8px 0; z-index: 12; }
+.todo[data-editing] .todo-header { max-width: 720px; margin: auto; }
+.todo .todo-finish { display: flex; gap: 6px; align-items: center; border-radius: 24px; background: var(--todo-surface); font-size: 15px; font-weight: 600; height: 44px; padding: 0 16px; }
+.todo-composer[hidden] { display: none; }
+.app-shell--todo :is(.tasks-toolbar, .tasks-layout, .inspector, .task-search-panel) {
+  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'Hiragino Sans', system-ui, sans-serif;
+}
+.app-shell--todo .tasks-toolbar { background: var(--todo-bg); border: none; margin-bottom: 10px; }
+.app-shell--todo .view-switch { background: var(--todo-surface); border: none; border-radius: 22px; }
+.app-shell--todo .view-switch-btn { border-radius: 20px; min-height: 36px; }
+.app-shell--todo .view-switch-btn.active { background: rgba(var(--surface-rgb), .12); }
+.app-shell--todo .tasks-toolbar .ghost-btn { border: 0; background: var(--todo-surface); border-radius: 50%; width: 40px; height: 40px; flex-basis: 40px; }
+.app-shell--todo .tasks-content > .row-list:not(:empty) { background: var(--todo-surface); border-radius: 24px; padding: 6px 10px; }
+.app-shell--todo .row--task .row-main { min-height: 62px; padding-block: 10px; border-radius: 14px; }
+.app-shell--todo .row--task { --tree-anchor-y: 22px; }
+.app-shell--todo .row--task + .row--task::before { content: ''; position: absolute; inset: 0 0 auto 42px; height: 1px; background: var(--todo-line); }
+.app-shell--todo .row--task .row-title { font-size: 17px; line-height: 23px; letter-spacing: -.35px; font-weight: 400; }
+.app-shell--todo .row-note { font-size: 14px; line-height: 20px; }
+.app-shell--todo .check { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--todo-ring); }
+.app-shell--todo .check.is-checked { border-color: var(--todo-ink); }
+.app-shell--todo .check-fill { border-radius: 50%; background: var(--todo-ink); inset: -1px; }
+.app-shell--todo .check-mark path { stroke: var(--todo-bg); }
+.app-shell--todo .tasks-footer-actions button { border-radius: 20px; border: none; background: var(--todo-surface); }
 .todo {
   color: var(--todo-ink);
   font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'Hiragino Sans', system-ui, sans-serif;
@@ -4140,7 +4164,9 @@ a.context-title:hover {
   font-weight: 700;
   letter-spacing: -0.65px;
 }
+.todo h1 b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo h1 > span {
+  flex: none;
   display: grid;
   place-items: center;
   background: var(--todo-surface);
@@ -4157,6 +4183,7 @@ a.context-title:hover {
 }
 .todo-list { background: var(--todo-surface); border-radius: 26px 26px 0 0; list-style: none; overflow: hidden; }
 .todo-row { position: relative; overflow: hidden; scroll-margin-bottom: 100px; }
+.todo-track { position: relative; overflow: hidden; }
 .todo-front {
   display: flex;
   position: relative;
@@ -4187,9 +4214,9 @@ a.context-title:hover {
   font-size: 16px;
   letter-spacing: -0.5px;
   font-weight: 600;
-  opacity: 0.7;
 }
-.todo-reveal[data-ready='true'] { opacity: 1; }
+.todo-reveal > * { flex: none; opacity: .66; transform: scale(.9); }
+.todo-reveal[data-ready='true'] > * { opacity: 1; transform: none; }
 .todo-reveal svg circle:last-child { fill: currentColor; stroke-width: 4; }
 .todo .todo-check {
   display: grid;
@@ -4210,7 +4237,8 @@ a.context-title:hover {
   border-radius: 50%;
   position: relative;
 }
-.todo-row[data-state='done'] .todo-ring { background: var(--todo-ink); color: var(--todo-bg); border: 0; }
+.todo-row[data-state='done'] .todo-ring { background: var(--todo-ink); color: var(--todo-bg); border-color: transparent; }
+.todo-row[data-state='done'] .todo-ring svg { stroke-dasharray: 22; }
 .todo-row:is([data-state='waiting'], [data-state='agent']) .todo-ring { border: 2px solid var(--todo-line); }
 .todo-row:is([data-state='waiting'], [data-state='agent']) .todo-ring::before {
   content: '';
@@ -4357,10 +4385,11 @@ a.context-title:hover {
   padding-top: 14px;
 }
 .todo-composer:is(:focus-within, [data-draft]) .todo-ring { background: transparent; border-color: var(--compose-blue); }
-.todo-composer:is(:focus-within, [data-draft]) .todo-ring svg { transform: scale(0); }
+.todo-composer:is(:focus-within, [data-draft]) .todo-ring svg { transform: rotate(90deg) scale(0); }
 @media (prefers-reduced-motion: no-preference) {
-  .todo-composer .todo-ring { transition: background 160ms, border-color 160ms; }
-  .todo-composer .todo-ring svg { transition: transform 160ms ease-out; }
+  .todo-compose-title { transition: min-height 220ms ease; }
+  .todo-composer .todo-ring { transition: background 180ms, border-color 180ms; }
+  .todo-composer .todo-ring svg { transition: transform 220ms cubic-bezier(.3, .9, .28, 1.3); }
   .todo-composer button, .todo-compose-note { animation: todo-count 180ms ease-out; }
   .todo-composer button { transition: opacity 150ms, transform 150ms; }
   .todo-composer button:active:not(:disabled) { transform: scale(.9); }
@@ -4380,29 +4409,104 @@ a.context-title:hover {
 }
 .todo-sheet::backdrop { background: rgba(0,0,0,0.55); }
 .todo-sheet > div { padding: 18px 20px max(24px, env(safe-area-inset-bottom)); }
-.todo-sheet header { display: flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 650; }
-.todo-sheet .todo-round { margin-left: auto; background: rgba(var(--surface-rgb), 0.07); }
-.todo-sheet > div > p { margin: 10px 0 20px; overflow-wrap: anywhere; }
-.todo-sheet .inspector-handoff { gap: 14px; }
-.todo-sheet .inspector-ai-btn { min-height: 48px; border-radius: 14px; font-size: 15px; }
-.todo-sheet .inspector-handoff-mode button { min-height: 40px; font-size: 14px; }
-.todo-sheet .handoff-settings-toggle { width: 40px; height: 40px; }
-@media (max-width: 540px) {
+.todo :is(.todo-sheet, .todo-panel) header { display: flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 650; }
+.todo :is(.todo-sheet, .todo-panel) .todo-round { margin-left: auto; background: rgba(var(--surface-rgb), 0.07); }
+.todo-picker form { display: grid; padding-top: 12px; }
+.todo-picker form button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 4px;
+  min-height: 54px;
+  border-bottom: 1px solid var(--todo-line);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.todo-picker form button:last-child { border: none; }
+.todo-picker form svg { width: 20px; flex: none; color: var(--todo-muted); }
+.todo-picker form svg + svg { margin-left: auto; color: var(--todo-ink); }
+.todo-panel { display: grid; grid-template-rows: 1fr; scroll-margin-bottom: 96px; }
+.todo-panel > div { position: relative; overflow: hidden; min-width: 0; padding: 0 16px; }
+.todo-panel header { border-top: 1px solid var(--todo-line); padding-top: 8px; }
+.todo-panel .todo-sub { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+.todo-panel .inspector-handoff { gap: 12px; margin: 16px 0 20px; }
+.todo-panel .handoff-heading { position: absolute; right: 64px; top: 9px; }
+.todo-panel .handoff-heading h3, .todo-panel .inspector-handoff > .handoff-option > span { display: none; }
+.todo-panel .inspector-handoff > .handoff-option { display: block; }
+.todo-panel .inspector-ai-btn { min-height: 48px; border-radius: 14px; font-size: 15px; }
+.todo-panel .inspector-handoff-mode { border-radius: 14px; }
+.todo-panel .inspector-handoff-mode button { min-height: 40px; font-size: 14px; border-radius: 11px; }
+.todo-panel .handoff-settings-toggle { width: 44px; height: 44px; }
+.todo-panel .handoff-settings-toggle svg { width: 18px; height: 18px; }
+.todo-panel .inspector-handoff-mode button.is-on { background: rgba(var(--surface-rgb), .12); color: var(--todo-ink); }
+.todo-scrim { position: fixed; inset: 0; z-index: 54; background: rgba(0, 0, 0, .55); }
+.app-shell--todo :is(.task-search-panel, .inspector, .settings-panel) { background: var(--todo-surface); color: var(--todo-ink); }
+.app-shell--todo .task-search-panel { border-radius: 22px; }
+.app-shell--todo .task-search-field input { font-size: 17px; }
+.todo:not([data-editing]) ~ .inspector { overscroll-behavior: contain; gap: 18px; }
+.todo:not([data-editing]) ~ .inspector .inspector-head {
+  position: sticky;
+  top: -1.1rem;
+  background: var(--todo-surface);
+  z-index: 2;
+  padding: 8px 0;
+  margin-top: -8px;
+}
+.app-shell--todo .inspector-head button { border-radius: 50%; width: 44px; height: 44px; background: rgba(var(--surface-rgb), .08); }
+.app-shell--todo :is(.inspector-kicker, .inspector-label) { font-weight: 500; font-family: inherit; font-size: 14px; letter-spacing: normal; text-transform: none; }
+.app-shell--todo .inspector-kicker { font-size: 19px; font-weight: 600; color: var(--todo-ink); }
+.app-shell--todo .inspector :is(textarea, input) { border-radius: 13px; padding: 11px 12px; background: rgba(var(--surface-rgb), .04); }
+.app-shell--todo .inspector .inspector-title { font-size: 20px; letter-spacing: -.35px; line-height: 1.35; }
+@media (max-width: 640px) {
   .todo-sheet { margin: auto auto 0; border-radius: 26px 26px 0 0; }
+  .app-shell--todo .inspector { max-height: 90dvh; border-radius: 26px 26px 0 0; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
 }
 @media (min-width: 760px) {
   .app-shell--todo > .app-main { padding-top: 6vh; }
 }
+.todo-digits { display: block; position: relative; }
 @media (prefers-reduced-motion: no-preference) {
-  .todo-sub { animation: todo-count 180ms ease-out; }
-  .todo-row:not([data-pulling]) .todo-front { transition: transform 320ms cubic-bezier(.2,.85,.18,1); }
-  .todo-row:not([data-pulling]) .todo-reveal { transition: width 320ms cubic-bezier(.2,.85,.18,1); }
-  .todo-reveal[data-ready='true'] svg, .todo-row[data-state='done'] .todo-ring svg { animation: todo-pop 260ms ease-out; }
+  .todo h1 b, .todo-sub { animation: todo-count 250ms ease-out; }
+  .todo-list, .app-shell--todo .tasks-layout { animation: todo-arrive 300ms cubic-bezier(.2,.8,.24,1); }
+  .todo-options[open] nav { transform-origin: top right; animation: todo-menu 240ms cubic-bezier(.2,.88,.26,1.15); }
+  .todo-options summary svg { transition: transform 280ms ease; }
+  .todo-options[open] summary svg { transform: rotate(90deg); }
+  .todo :is(.todo-round, .todo-finish, .todo-ring, .todo-fold, .inspector-ai-btn, .inspector-handoff-mode button) {
+    transition: transform 230ms cubic-bezier(.15,.9,.26,1.35), background-color 180ms, color 180ms, border-color 180ms;
+  }
+  .todo :is(.todo-round, .todo-finish, .inspector-ai-btn):active,
+  .todo-check:active .todo-ring { transform: scale(.88); }
+  .todo-row:not([data-pulling]) .todo-front { transition: transform 400ms cubic-bezier(.21,.85,.19,1); }
+  .todo-row:not([data-pulling]) .todo-reveal { transition: width 400ms cubic-bezier(.21,.85,.19,1); }
+  .todo-reveal > * { transition: opacity 120ms, transform 210ms cubic-bezier(.15,1,.35,1.7); }
+  .todo-agent { transition: opacity 160ms; }
+  .todo-row[data-state='done'] .todo-ring { animation: todo-pop 330ms ease-out; }
+  .todo-row[data-state='done'] .todo-ring svg { animation: todo-tick 260ms 60ms ease-out backwards; }
   .todo-row[data-state='agent'] .todo-ring::after { animation: todo-spin 1.05s linear infinite; }
-  .todo h1 > span > span { animation: todo-count 240ms ease-out; }
-  .todo-sheet[open] { animation: todo-rise 220ms ease-out; }
+  .todo-row[data-state='waiting'] .todo-ring::before { animation: todo-pop 340ms ease-out; }
+  .todo-digits:has(i) { --travel: -100%; animation: todo-roll 340ms cubic-bezier(.2,.78,.25,1); }
+  .todo-digits[data-down] { --travel: 100%; }
+  .todo-digits i::before { content: attr(data-value); position: absolute; inset: 0; font-style: normal; transform: translateY(calc(-1 * var(--travel))); }
+  .todo-sheet[open], .app-shell--todo .task-search-panel { animation: todo-rise 290ms cubic-bezier(.22,.88,.21,1); }
+  .todo-sheet[open]::backdrop, .todo-scrim { animation: todo-fade 200ms ease-out; }
+  .todo-panel { animation: todo-expand 340ms cubic-bezier(.22,.85,.24,1); }
+  .todo-panel[data-closing] { animation: todo-collapse 200ms ease-in forwards; }
+  .todo-panel .inspector-ai-btn { animation: todo-arrive 240ms 100ms ease-out backwards; }
+  .todo-panel .inspector-ai-btn:nth-child(n+3) { animation-delay: 145ms; }
+  .todo-panel .handoff-settings { animation: todo-arrive 220ms ease-out; }
+  @media (max-width: 640px) {
+    .app-shell--todo .inspector, .todo-sheet[open] { animation: todo-slide 360ms cubic-bezier(.2,.85,.22,1); }
+  }
 }
 @keyframes todo-spin { to { transform: rotate(360deg); } }
-@keyframes todo-count { from { transform: translateY(65%); opacity: 0; } }
-@keyframes todo-pop { 0% { transform: scale(.65); } 60% { transform: scale(1.12); } }
+@keyframes todo-roll { from { transform: translateY(var(--travel)); } }
+@keyframes todo-tick { from { stroke-dashoffset: 22; } }
+@keyframes todo-count { from { transform: translateY(30%); opacity: 0; } }
+@keyframes todo-pop { 0% { transform: scale(.78); } 55% { transform: scale(1.12); } }
 @keyframes todo-rise { from { transform: translateY(32px); opacity: 0; } }
+@keyframes todo-slide { from { transform: translateY(100%); } }
+@keyframes todo-arrive { from { transform: translateY(9px); opacity: 0; } }
+@keyframes todo-menu { from { transform: scale(.83); opacity: 0; } }
+@keyframes todo-fade { from { opacity: 0; } }
+@keyframes todo-expand { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+@keyframes todo-collapse { to { grid-template-rows: 0fr; opacity: 0; } }

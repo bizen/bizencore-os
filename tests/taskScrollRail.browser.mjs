@@ -1,3 +1,4 @@
+import { enterTaskEditing } from './taskEditing.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -10,7 +11,6 @@ const { outputFiles } = await build({
     import App from './src/App';
     import { applyTheme } from './src/lib/theme';
     applyTheme('black');
-    localStorage.setItem('bizencore.taskLayout', 'editor');
     createRoot(document.getElementById('root')).render(<MemoryRouter><App /></MemoryRouter>);
   ` },
   bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic',
@@ -36,7 +36,7 @@ try {
   for (const width of [1440, 860, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('http://127.0.0.1/');
-    await page.locator('.splash-root').waitFor({ state: 'detached' });
+    await enterTaskEditing(page);
     const rail = page.getByRole('scrollbar', { name: 'タスクリストのスクロール位置' });
     await rail.waitFor();
     assert.equal(await rail.locator('.task-scroll-mark').count(), 8);
@@ -79,16 +79,18 @@ try {
       assert.equal(await rail.locator('.is-current').evaluate(element => getComputedStyle(element, '::before').backgroundColor), await page.locator('body').evaluate(element => getComputedStyle(element).color));
       await page.screenshot({ path: `/private/tmp/bizencore-scroll-rail-${width}-${theme}.png` });
     }
+    await page.locator('summary[aria-label="リストのメニュー"]').click();
     await page.getByRole('link', { name: 'count', exact: true }).click();
     await rail.waitFor({ state: 'detached' });
     assert.equal(await rail.count(), 0, 'count keeps its native scrolling behavior');
     assert.notEqual(await page.locator('html').evaluate(element => getComputedStyle(element).scrollbarWidth), 'none');
-    await page.getByRole('link', { name: 'tasks', exact: true }).click();
+    await page.getByRole('link', { name: 'To do', exact: true }).click();
+    await enterTaskEditing(page);
     await rail.waitFor();
   }
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('http://127.0.0.1/?short');
-  await page.locator('.splash-root').waitFor({ state: 'detached' });
+  await enterTaskEditing(page);
   assert.equal(await page.getByRole('scrollbar').count(), 0, 'short lists have no unnecessary scroll control');
   assert.deepEqual(errors, []);
   console.log('Passed: web scroll rail at four widths, three themes, click/drag/wheel/keyboard, hidden short list and count isolation.');

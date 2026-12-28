@@ -1,3 +1,4 @@
+import { enterTaskEditing } from './taskEditing.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -14,7 +15,6 @@ const { outputFiles } = await build({
     const item = { id: 'update-fixture', text: 'Sample task', type: 'task', parentId: null,
       order: 0, done: false, createdAt: 1, updatedAt: 1 };
     taskStore.mergeRemote([{ itemId: item.id, updatedAt: 1, payload: JSON.stringify(item) }]);
-    localStorage.setItem('bizencore.taskLayout', 'editor');
     createRoot(document.getElementById('root')).render(<MemoryRouter><App /></MemoryRouter>);
   ` }, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', loader: { '.png': 'dataurl' },
   define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}', 'import.meta.env.VITE_APP_BUILD_ID': 'window.__fixtureBuild' },
@@ -44,7 +44,7 @@ try {
     return route.fulfill({ contentType: 'text/html', body: html });
   });
   await page.goto('http://app-update.test/');
-  await page.locator('.splash-root').waitFor({ state: 'detached' });
+  await enterTaskEditing(page);
   await page.evaluate(async () => { await document.fonts.load('17px "Instrument Serif"'); await document.fonts.load('italic 17px "Instrument Serif"'); });
   const update = page.getByRole('button', { name: '新版に更新', exact: true });
   assert.equal(await update.count(), 0, 'current build has no update button');
@@ -53,19 +53,15 @@ try {
   await page.clock.fastForward(180_001);
   await update.waitFor({ state: 'visible' });
   assert.equal(navigations, 1, 'publishing never reloads without user action');
-  await page.locator('.app-header-end').evaluate(el => {
-    const avatar = document.createElement('span'); avatar.className = 'app-header-auth';
-    avatar.style.cssText = 'width:28px;height:28px;border:1px solid var(--border-color);border-radius:50%'; el.append(avatar);
-  });
   for (const theme of ['black', 'white', 'original']) {
     await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
     for (const width of [390, 375, 320, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      const [brand, controls] = await page.locator('.app-header > .brand, .app-header-end').evaluateAll(elements => elements.map(el => {
+      const [finish, updateButton, menu] = await page.locator('.todo-finish, .todo-header .app-update-btn, .todo-header summary').evaluateAll(elements => elements.map(el => {
         const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
       }));
-      assert.ok(brand.right <= controls.left + 1 || brand.bottom <= controls.top + 1, `header does not overlap: ${theme}/${width}`);
-      assert.ok(controls.right <= width + 1 && controls.left >= 0, 'header controls fit');
+      assert.ok(finish.right <= updateButton.left + 1 && updateButton.right <= menu.left + 1, `header does not overlap: ${theme}/${width}`);
+      assert.ok(menu.right <= width + 1 && finish.left >= 0, 'header controls fit');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
       await page.screenshot({ path: `/private/tmp/bizencore-update-${theme}-${width}.png` });
     }
@@ -125,10 +121,10 @@ try {
   served = 'next';
   const navigation = page.waitForEvent('framenavigated');
   await update.click(); await navigation;
-  await page.locator('.splash-root').waitFor({ state: 'detached' });
+  await enterTaskEditing(page);
   assert.equal(navigations, 2, 'one explicit click reloads once');
   assert.equal(await title.inputValue(), 'Saved before manual update', 'latest edits survive reload');
   assert.equal(await update.count(), 0, 'new build no longer offers an update');
   assert.deepEqual(errors, []);
-  console.log('Passed: current/new builds, polling, no automatic reload, IME protection, save failure and draft cancellation, rollback/failure/reconnect, one manual reload with preserved task text, real fonts and signed-in header width in 3 themes/390/375/320/1280px.');
+  console.log('Passed: current/new builds, polling, no automatic reload, IME protection, save failure and draft cancellation, rollback/failure/reconnect, one manual reload with preserved task text, real fonts and task header width in 3 themes/390/375/320/1280px.');
 } finally { await browser.close(); }

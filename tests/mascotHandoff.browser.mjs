@@ -1,3 +1,4 @@
+import { enterTaskEditing } from './taskEditing.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
@@ -37,7 +38,6 @@ const { outputFiles } = await build({
         },
       } : null}><App desktop={params.has('desktop')} /></DesktopHandoffContext.Provider>;
     }
-    localStorage.setItem('bizencore.taskLayout', 'editor');
     createRoot(document.getElementById('root')).render(<MemoryRouter><Fixture /></MemoryRouter>);
   ` },
   bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', loader: { '.png': 'dataurl' },
@@ -118,6 +118,7 @@ try {
   };
 
   await page.goto('https://mascot.test/');
+  await enterTaskEditing(page);
   await row().waitFor();
   assert.equal(await page.locator('.mascot').evaluate(el => getComputedStyle(el).scale), 'none', 'provided artwork keeps its original orientation');
   assert.equal(await page.locator('.mascot').evaluate(el => getComputedStyle(el).width), '108px', 'mascot is only ten percent smaller');
@@ -162,7 +163,7 @@ try {
   await page.keyboard.press('Escape');
   await drag('[data-row-id="label"]');
   assert.equal(await handoff().count(), 0, 'labels do not accept the mascot');
-  await drag('.app-header');
+  await drag('.todo-header');
   assert.equal(await handoff().count(), 0, 'missing a task does nothing');
   await drag('[data-row-id="child"] .row-title', async () => { await page.keyboard.press('Escape'); });
   assert.equal(await handoff().count(), 0, 'Escape cancels a drag');
@@ -206,6 +207,7 @@ try {
   await settings().getByLabel('エージェント', { exact: true }).selectOption('codex');
   await settings().getByLabel('渡し方', { exact: true }).selectOption('mcp');
   await page.goto('https://mascot.test/?retain');
+  await enterTaskEditing(page);
   await openSettings();
   assert.equal(await settings().getByLabel('エージェント', { exact: true }).inputValue(), 'codex');
   assert.equal(await settings().getByRole('button', { name: '検討する', exact: true }).getAttribute('aria-pressed'), 'true', 'execution intent is not saved across reloads');
@@ -231,6 +233,7 @@ try {
   assert.equal(await handoff().count(), 0, 'switching accounts clears the selected task');
 
   await page.goto('https://mascot.test/?retain&signedOut');
+  await enterTaskEditing(page);
   await openSettings();
   assert.equal(await settings().getByLabel('渡し方', { exact: true }).inputValue(), 'text');
   assert.equal(await settings().locator('option[value="mcp"]').evaluate(el => el.disabled), true);
@@ -309,6 +312,7 @@ try {
   for (const desktop of [false, true]) for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('https://mascot.test/?idle' + (desktop ? '&desktop' : ''));
+    if (!desktop) await enterTaskEditing(page);
     await page.clock.runFor(2000);
     await row().waitFor();
     await page.evaluate(theme => document.documentElement.dataset.theme = theme, width === 390 ? 'white' : 'black');
