@@ -112,14 +112,14 @@ try {
     assert.ok(style[2] >= 1);
   };
   await input.waitFor();
-  await checkOutline(page.locator('.todo-compose-title .todo-ring'));
-  const plus = page.locator('.todo-compose-title .todo-ring svg');
-  assert.equal(await plus.evaluate(el => getComputedStyle(el).stroke), 'rgb(255, 255, 255)');
+  const composerRing = page.locator('.todo-compose-title .todo-ring');
+  await checkOutline(composerRing);
+  assert.equal(await composerRing.locator('svg').count(), 0);
   await page.keyboard.press('Control+k');
   assert.equal(await input.isVisible(), true);
   assert.equal(await page.locator('a[href="/count"]').count(), 0);
   assert.equal(await note.isVisible(), false);
-  await page.locator('.todo-compose-title .todo-ring').tap();
+  await composerRing.tap();
   await note.waitFor();
   assert.equal(await input.evaluate(el => el === document.activeElement), true);
   await input.fill('  ');
@@ -276,9 +276,9 @@ try {
     await page.setViewportSize({ width, height: 844 });
     for (const theme of ['black', 'original', 'white']) {
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-      await plus.evaluate(el => Promise.all(el.parentElement.getAnimations().map(animation => animation.finished)));
-      assert.equal(await plus.evaluate(el => getComputedStyle(el).stroke),
-        theme === 'white' ? 'rgb(23, 33, 43)' : 'rgb(255, 255, 255)');
+      await composerRing.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+      assert.equal(await composerRing.evaluate(el => getComputedStyle(el).borderTopColor),
+        theme === 'white' ? 'rgb(5, 118, 175)' : 'rgb(120, 214, 255)');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
   }

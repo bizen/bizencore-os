@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { useAuth, useClerk } from '@clerk/clerk-react';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
@@ -7,6 +7,31 @@ import { ACCOUNT_DELETION_EVENT, clearDeletedAccountCache, deletionKey, deletion
 
 export function AccountDeletionBoundary({ children }: { children: ReactNode }) {
   return isCloudConfigured ? <CloudBoundary>{children}</CloudBoundary> : children;
+}
+
+function TerminalLaunch() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="terminal-launch">
+      <div className="launch-brand" role="status" aria-label="Terminalを読み込み中">
+        <svg viewBox="0 0 112 76" width="112" height="76" aria-hidden="true">
+          <circle cx="30" cy="38" r="20" opacity=".22" />
+          <circle cx="44" cy="38" r="26" opacity=".48" />
+          <circle cx="58" cy="38" r="32" />
+        </svg>
+        Terminal
+      </div>
+      {slow && <div className="launch-retry">
+        <p role="status">接続に時間がかかっています</p>
+        <button type="button" onClick={() => window.location.reload()}>再読み込み</button>
+      </div>}
+    </div>
+  );
 }
 
 function CloudBoundary({ children }: { children: ReactNode }) {
@@ -38,7 +63,7 @@ function CloudBoundary({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [deleting, userId]);
 
-  if (isLoaded === false || (userId && status === undefined && !deleting)) return <div className="account-deletion-status" role="status">読み込み中…</div>;
+  if (isLoaded === false || (userId && status === undefined && !deleting)) return <TerminalLaunch />;
   if (!deleting) return children;
   const complete = status?.userId === userId && status.phase === 'complete';
   return (

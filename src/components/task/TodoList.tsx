@@ -5,7 +5,7 @@ import { BotConnections, CopyBotTask } from './BotConnections';
 import { DraftPanel } from './DraftPanel';
 import { runStatus, useTerminalAgent, type Run, type TerminalAgent } from './useTerminalAgent';
 import { WorkCard } from './TaskWork';
-import { ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, LockKeyhole, Plus, Search, Settings2, Tag, X } from 'lucide-react';
+import { ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, LockKeyhole, Search, Settings2, Tag, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../../convex/_generated/api';
@@ -226,7 +226,7 @@ function Composer({ today, todayDate, parentId, hidden }: { today: boolean; toda
       });
     }}>
     <label className="todo-compose-title">
-      <span className="todo-ring" aria-hidden><Plus size={17} strokeWidth={2.6} /></span>
+      <span className="todo-ring" aria-hidden />
       <textarea ref={input} rows={1} placeholder="新しいタスク" aria-label="新しいタスク" enterKeyHint="done"
         value={title} onChange={event => setTitle(event.target.value)} />
     </label>

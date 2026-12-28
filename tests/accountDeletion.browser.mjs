@@ -12,6 +12,7 @@ const { outputFiles } = await build({
     globalThis.fixture = { auth: { isLoaded: true, isSignedIn: true, userId: 'alice', sessionId: 'session-a' }, status: { userId: 'alice', phase: 'active', available: true }, calls: [] };
     globalThis.fixtureNotify = () => { globalThis.fixtureRevision++; globalThis.fixtureListeners.forEach(fn => fn()); };
     globalThis.fixturePatch = patch => { Object.assign(globalThis.fixture, patch); globalThis.fixtureNotify(); };
+    if (location.hash === '#launch') globalThis.fixturePatch({ auth: { isLoaded: false }, status: undefined });
     localStorage.setItem('chrct.tasks.v2', '[{"id":"guest-task","text":"Shared task"}]');
     localStorage.setItem('chrct.count.text', 'Shared text'); localStorage.setItem('chrct.count.stocks', '["Shared stock"]');
     localStorage.setItem('chrct.tasks.synced.alice', '{}'); localStorage.setItem('chrct.tasks.synced.bob', 'other-sync');
@@ -54,11 +55,46 @@ const { outputFiles } = await build({
 const css = await readFile('src/index.css', 'utf8');
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
-  const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/*', route => route.request().url() === 'https://deletion.test/' ? route.fulfill({
-    contentType: 'text/html', body: `<style>${css}</style><div id="root"></div><script>${outputFiles[0].text.replaceAll('</script', '<\\/script')}</script>`,
-  }) : route.abort());
+  const errors = [];
+  const fixturePage = async viewport => {
+    const page = await browser.newPage({ viewport });
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/*', route => route.request().url() === 'https://deletion.test/' ? route.fulfill({
+      contentType: 'text/html', body: `<style>${css}</style><div id="root"></div><script>${outputFiles[0].text.replaceAll('</script', '<\\/script')}</script>`,
+    }) : route.abort());
+    return page;
+  };
+
+  const phone = await fixturePage({ width: 390, height: 844 });
+  await phone.emulateMedia({ reducedMotion: 'no-preference' });
+  await phone.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await phone.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  await phone.goto('https://deletion.test/#launch');
+  const launch = phone.getByRole('status', { name: 'Terminalを読み込み中' });
+  const reload = phone.getByRole('button', { name: '再読み込み' });
+  await launch.waitFor({ timeout: 3000 });
+  assert.equal(await phone.locator('#editable-app').count(), 0);
+  assert.doesNotMatch(await phone.locator('body').innerText(), /読み込み中…/);
+  assert.ok(await phone.evaluate(() => document.getAnimations().length > 0));
+  await phone.screenshot({ path: '/private/tmp/terminal-launch.png' });
+  await phone.emulateMedia({ reducedMotion: 'reduce' });
+  await phone.evaluate(() => globalThis.fixturePatch({ auth: { isLoaded: true, isSignedIn: true, userId: 'alice' } }));
+  assert.ok(await launch.isVisible());
+  assert.equal(await phone.locator('#editable-app').count(), 0, 'account status is still pending');
+  assert.equal(await phone.evaluate(() => document.getAnimations().length), 0);
+  await phone.clock.fastForward(7999);
+  assert.equal(await reload.isVisible(), false);
+  await phone.clock.fastForward(1);
+  await reload.waitFor({ timeout: 3000 });
+  const brand = await launch.boundingBox();
+  assert.ok((await reload.boundingBox()).y > brand.y + brand.height, 'retry belongs below the launch mark');
+  await phone.evaluate(() => globalThis.fixturePatch({ status: { userId: 'alice', phase: 'active' } }));
+  await phone.locator('#editable-app').waitFor({ timeout: 3000 });
+  assert.equal(await launch.count(), 0);
+  assert.equal(await reload.count(), 0);
+  await phone.close();
+
+  const page = await fixturePage({ width: 1280, height: 1000 });
   await page.goto('https://deletion.test/');
   await page.getByRole('button', { name: 'アカウント', exact: true }).click();
   const section = page.locator('[aria-labelledby="settings-account-delete-title"]');
@@ -135,5 +171,5 @@ try {
   assert.equal(await page.locator('#editable-app').count(), 1, 'late Alice result does not block Bob');
   assert.equal(await page.evaluate(() => localStorage.getItem('bizencore.life-world.account.bob.v1')), 'other-life');
   assert.deepEqual(errors, []);
-  console.log('Passed: last settings item, exact confirmation, IME, cancellation/error/double-submit, account switching, processing/completion, sync unmount, account-only cache cleanup, shared caches preserved, three themes at desktop/mobile; no real network or accounts.');
+  console.log('Passed: mobile launch, reduced motion, delayed reload, last settings item, exact confirmation, IME, cancellation/error/double-submit, account switching, processing/completion, sync unmount, account-only cache cleanup, shared caches preserved, three themes at desktop/mobile; no real network or accounts.');
 } finally { await browser.close(); }
