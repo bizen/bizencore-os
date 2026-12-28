@@ -169,7 +169,9 @@ if (typeof window !== 'undefined') {
 
 let state: TaskState = { items: loadItems(), rev: 0 };
 const listeners = new Set<() => void>();
-const undoStack: ItemMap[] = [];
+type Deletion = { rev: number; ids: readonly string[]; stamp: number; deletedAt: number };
+type UndoEntry = { items: ItemMap; deletion?: Deletion };
+const undoStack: UndoEntry[] = [];
 /** 直前にまとめた編集。打ち続けている間は履歴を増やさない */
 let lastCoalesced: { key: string; at: number } | null = null;
 
@@ -179,7 +181,7 @@ function emit() {
 
 function commit(
   nextItems: ItemMap,
-  options?: { undoable?: boolean; previous?: ItemMap; coalesceKey?: string }
+  options?: { undoable?: boolean; previous?: ItemMap; coalesceKey?: string; deletion?: Pick<Deletion, 'ids' | 'deletedAt'> }
 ) {
   let undoable = options?.undoable !== false;
 
@@ -194,7 +196,11 @@ function commit(
   }
 
   if (undoable) {
-    undoStack.push(options?.previous ?? state.items);
+    const deletion = options?.deletion;
+    undoStack.push({
+      items: options?.previous ?? state.items,
+      deletion: deletion && { ...deletion, rev: state.rev + 1, stamp: nextItems[deletion.ids[0]].updatedAt },
+    });
     if (undoStack.length > UNDO_LIMIT) undoStack.shift();
   }
   state = { items: nextItems, rev: state.rev + 1 };
@@ -315,6 +321,18 @@ function blankItem(parentId: string | null, order: number, type: 'task' | 'secti
 
 export type BatchAction = 'complete' | 'delete' | 'today' | 'unschedule';
 
+function deletionStatus(deletion?: Deletion): 'ready' | 'blocked' | 'stale' {
+  if (!deletion) return 'stale';
+  const group = new Set(deletion.ids);
+  let blocked = false;
+  for (const id of group) {
+    const item = state.items[id];
+    if (item?.deletedAt !== deletion.deletedAt || item.stamps?.deleted !== deletion.stamp) return 'stale';
+    if (item.parentId && !group.has(item.parentId) && state.items[item.parentId]?.deletedAt) blocked = true;
+  }
+  return blocked ? 'blocked' : 'ready';
+}
+
 /** 子タスクを含む確認用の対象一覧。削除済みの選択があれば全体を中止する。 */
 export function batchTargets(items: ItemMap, ids: readonly string[], action: BatchAction): string[] | null {
   const selected = new Set(ids);
@@ -360,6 +378,28 @@ export const taskStore = {
     return undoStack.length > 0;
   },
 
+  deletionStatus(rev: number) {
+    return deletionStatus(undoStack.find(entry => entry.deletion?.rev === rev)?.deletion);
+  },
+
+  /** 通知が指す削除だけを戻す。後続の変更や他端末の編集は残す。 */
+  undoDeletion(rev: number): boolean {
+    const index = undoStack.findIndex(entry => entry.deletion?.rev === rev);
+    const deletion = undoStack[index]?.deletion;
+    if (!deletion || deletionStatus(deletion) !== 'ready') return false;
+
+    const next = withPatches(deletion.ids.map(id => ({ ...state.items[id], deletedAt: undefined })));
+    undoStack.splice(index, 1);
+    // 後続の編集をキーボードで取り消しても、復元したタスクを再び消さない。
+    for (let i = index; i < undoStack.length; i++) {
+      const snapshot = { ...undoStack[i].items };
+      for (const id of deletion.ids) snapshot[id] = withGroups(snapshot[id], next[id], ['deleted']);
+      undoStack[i].items = snapshot;
+    }
+    commit(next, { undoable: false });
+    return true;
+  },
+
   /**
    * ひとつ前の状態に戻す。
    *
@@ -369,7 +409,7 @@ export const taskStore = {
    * 取り消しで無かったことになる項目は、消した印を付けて同期にも伝える。
    */
   undo(): void {
-    const previous = undoStack.pop();
+    const previous = undoStack.pop()?.items;
     if (!previous) return;
     lastCoalesced = null;
 
@@ -505,7 +545,10 @@ export const taskStore = {
         if (item.assignedDate !== assignedDate) patches.push({ ...item, assignedDate });
       }
     }
-    if (patches.length) commit(withPatches(patches));
+    if (patches.length) {
+      const deletion = action === 'delete' ? { ids: targets, deletedAt: now } : undefined;
+      commit(withPatches(patches), { deletion });
+    }
     return patches.length;
   },
 
@@ -787,11 +830,11 @@ export const taskStore = {
      * 履歴のどの断面にも置いておかないと、undo が「スナップショットに無い＝
      * 取り消しで無かったことになるもの」と見なして消してしまう。
      */
-    for (let i = 0; i < undoStack.length; i++) {
+    for (const entry of undoStack) {
       let snapshot: ItemMap | null = null;
       for (const id of arrived) {
-        if (undoStack[i][id] || !next[id]) continue;
-        snapshot = snapshot ?? { ...undoStack[i] };
+        if (entry.items[id] || !next[id]) continue;
+        snapshot = snapshot ?? { ...entry.items };
         snapshot[id] = next[id];
       }
       /*
@@ -800,12 +843,12 @@ export const taskStore = {
        * 自分の編集の取り消しはそのまま効く。
        */
       for (const [id, groups] of won) {
-        const old = (snapshot ?? undoStack[i])[id];
+        const old = (snapshot ?? entry.items)[id];
         if (!old) continue;
-        snapshot = snapshot ?? { ...undoStack[i] };
+        snapshot = snapshot ?? { ...entry.items };
         snapshot[id] = withGroups(old, next[id], groups);
       }
-      if (snapshot) undoStack[i] = snapshot;
+      if (snapshot) entry.items = snapshot;
     }
 
     commit(next, { undoable: false });
@@ -820,7 +863,11 @@ export const taskStore = {
   /** 端末をまたいだ初回同期などで、既存データを丸ごと入れ替える */
   replaceAll(items: Item[]): void {
     const next: ItemMap = {};
-    for (const item of items) next[item.id] = item;
+    for (const item of items) {
+      next[item.id] = item;
+      observeStamp(item.updatedAt);
+    }
+    undoStack.length = 0;
     commit(next, { undoable: false });
   },
 };

@@ -9,6 +9,89 @@ const { taskStore, batchTargets } = await import('data:text/javascript;base64,' 
 const today = '2026-12-29';
 const add = (parent = null) => taskStore.insertAfter(parent, { asChild: true, text: '設計' });
 const items = () => taskStore.getState().items;
+const remove = (...ids) => {
+  assert.equal(taskStore.batch(ids, 'delete', today), ids.length);
+  return taskStore.getState().rev;
+};
+
+test('each swipe can be undone once, in any order, without rewinding later edits or keyboard undo', () => {
+  const a = add(), b = add(), c = add(), other = add();
+  const first = remove(a);
+  const middle = remove(b);
+  const last = remove(c);
+  taskStore.setText(other, '校正');
+  const deleted = items()[b];
+  assert.equal(taskStore.undoDeletion(middle), true);
+  assert.equal(taskStore.undoDeletion(middle), false);
+  assert.ok(items()[b].stamps.deleted > deleted.stamps.deleted);
+  assert.equal(items()[b].deletedAt, undefined);
+  assert.ok(items()[a].deletedAt && items()[c].deletedAt);
+  assert.equal(items()[other].text, '校正');
+  taskStore.undo();
+  assert.equal(items()[other].text, '設計');
+  assert.equal(items()[b].deletedAt, undefined);
+  taskStore.undo();
+  assert.equal(taskStore.deletionStatus(last), 'stale');
+  assert.equal(items()[c].deletedAt, undefined);
+  assert.ok(items()[a].deletedAt);
+  assert.equal(taskStore.undoDeletion(first), true);
+  for (const id of [a, b, c]) assert.equal(items()[id].deletedAt, undefined);
+});
+
+test('restore a parent group before a separately deleted child', () => {
+  const parent = add(), child = add(parent), sibling = add(parent);
+  const first = remove(child);
+  const second = remove(parent, sibling);
+  assert.equal(taskStore.deletionStatus(first), 'blocked');
+  assert.equal(taskStore.undoDeletion(first), false);
+  assert.equal(taskStore.undoDeletion(second), true);
+  assert.ok(items()[child].deletedAt);
+  assert.equal(items()[sibling].deletedAt, undefined);
+  assert.equal(taskStore.deletionStatus(first), 'ready');
+  assert.equal(taskStore.undoDeletion(first), true);
+  assert.equal(items()[child].parentId, parent);
+});
+
+test('undo keeps synced content, but a newer deletion invalidates the entire group', () => {
+  const a = add(), b = add();
+  const first = remove(a);
+  const sync = (id, patch, field) => {
+    const item = items()[id];
+    const updatedAt = item.updatedAt + 50;
+    const remote = { ...item, ...patch, updatedAt, stamps: { ...item.stamps, [field]: updatedAt } };
+    taskStore.mergeRemote([{ itemId: id, updatedAt, deletedAt: remote.deletedAt, payload: JSON.stringify(remote) }]);
+  };
+  sync(a, { text: '同期された内容' }, 'text');
+  assert.equal(taskStore.undoDeletion(first), true);
+  assert.equal(items()[a].text, '同期された内容');
+  const second = remove(a, b);
+  sync(b, { deletedAt: items()[b].deletedAt + 50 }, 'deleted');
+  const before = taskStore.getState();
+  assert.equal(taskStore.deletionStatus(second), 'stale');
+  assert.equal(taskStore.undoDeletion(second), false);
+  assert.equal(taskStore.getState(), before);
+});
+
+test('expired history and a replaced store cannot restore old deletions', () => {
+  const a = add(), b = add();
+  const first = remove(a);
+  for (let i = 0; i < 50; i++) taskStore.toggleDone(b);
+  assert.equal(taskStore.deletionStatus(first), 'stale');
+  const second = remove(b);
+  taskStore.replaceAll(taskStore.allItems());
+  assert.equal(taskStore.undoDeletion(second), false);
+  assert.equal(taskStore.canUndo(), false);
+});
+
+test('a remote deletion winning an equal-stamp tie cannot be undone by the local receipt', () => {
+  const id = add();
+  const rev = remove(id);
+  const item = items()[id];
+  const deletedAt = item.deletedAt + 1;
+  taskStore.mergeRemote([{ itemId: id, updatedAt: item.updatedAt, deletedAt, payload: JSON.stringify(item) }]);
+  assert.equal(items()[id].deletedAt, deletedAt);
+  assert.equal(taskStore.undoDeletion(rev), false);
+});
 
 test('one completion and undo cover overlapping selections, preserving completed work and other tasks', () => {
   const parent = add();
