@@ -51,8 +51,9 @@ function subtitle({ item, todayDate, context, hidden, selected }: RowContent) {
   return [selected !== undefined && hidden ? `${hidden}件` : undefined, deadline, context, note || (item.estimate && formatEstimate(item.estimate))].filter(Boolean).join(' · ');
 }
 
+const touchThresholds = { agent: 60, delete: 72 };
 const thresholds = { agent: 88, delete: 108 };
-type Pull = { id: number; x: number; y: number; action?: keyof typeof thresholds };
+type Pull = { id: number; x: number; y: number; action?: keyof typeof thresholds; ready: boolean };
 const rest = { '--pull': '0px' } as CSSProperties;
 
 const Row = memo(function Row(props: RowContent & { actions: RefObject<RowActions>; collapsible: boolean; selecting: boolean }) {
@@ -73,7 +74,18 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   useLayoutEffect(() => {
     cancel();
   }, [item.updatedAt, props.selecting]);
-  const move = (event: PointerEvent<HTMLDivElement>) => {
+  useLayoutEffect(() => {
+    const node = row.current;
+    if (!node || props.selecting) return;
+    // WebKit can cancel a horizontal pointer stream on a few pixels of vertical drift.
+    // React's passive touch handlers cannot prevent that native scroll takeover.
+    const keepSwipe = (event: TouchEvent) => {
+      if (pull.current?.action && event.touches.length === 1 && event.cancelable) event.preventDefault();
+    };
+    node.addEventListener('touchmove', keepSwipe, { passive: false });
+    return () => node.removeEventListener('touchmove', keepSwipe);
+  }, [props.selecting]);
+  const track = (event: PointerEvent<HTMLDivElement>) => {
     const gesture = pull.current;
     if (!gesture || event.pointerId !== gesture.id) return;
     const dx = event.clientX - gesture.x;
@@ -81,20 +93,28 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     if (!gesture.action) {
       if (Math.hypot(dx, dy) < 7) return;
       dragged.current = true;
-      if (Math.abs(dx) <= dy * 1.4 || (dx > 0 && !canPull)) return cancel();
+      if (dy > Math.abs(dx) * 1.25) return cancel();
+      if (Math.abs(dx) <= dy * 1.25) return;
+      if (dx > 0 && !canPull) return cancel();
       gesture.action = dx < 0 ? 'delete' : 'agent';
       row.current!.dataset.pulling = gesture.action;
     }
     // A reversal cancels the gesture instead of switching to the opposite action.
     const sign = gesture.action === 'delete' ? -1 : 1;
     const distance = sign * dx;
-    if (distance < 0 || dy > Math.max(24, distance / 1.4)) return cancel();
-    const threshold = thresholds[gesture.action];
-    // Track the finger 1:1 until armed, then progressively resist overshoot. No layout read or React render.
-    const overshoot = Math.max(0, distance - threshold);
-    const offset = Math.min(distance, threshold) + overshoot / (1 + overshoot / threshold);
+    if (distance < 0 || dy > Math.max(24, distance)) return cancel();
+    const touch = event.pointerType === 'touch';
+    const threshold = (touch ? touchThresholds : thresholds)[gesture.action];
+    // A slight drift back while lifting the thumb should not undo an armed swipe.
+    const slack = touch && gesture.ready ? 10 : 0;
+    gesture.ready = distance >= threshold - slack && distance > dy * 1.25;
+    if (event.type === 'pointerup') return gesture.ready ? gesture.action : undefined;
+
+    const resistance = thresholds[gesture.action];
+    const overshoot = Math.max(0, distance - resistance);
+    const offset = Math.min(distance, resistance) + overshoot / (1 + overshoot / resistance);
     row.current!.style.setProperty('--pull', sign * offset + 'px');
-    const ready = String(distance >= threshold);
+    const ready = String(gesture.ready);
     if (row.current!.dataset.ready !== ready) row.current!.dataset.ready = ready;
   };
   const interrupted = (event: PointerEvent<HTMLDivElement>) => {
@@ -145,17 +165,15 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
         // The track stays put while the previous swipe springs back underneath the next touch.
         const button = (event.target as Element).closest('button');
         (button ?? event.currentTarget).setPointerCapture(event.pointerId);
-        pull.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+        pull.current = { id: event.pointerId, x: event.clientX, y: event.clientY, ready: false };
       }}
-      onPointerMove={move}
+      onPointerMove={track}
       onPointerUp={event => {
         const gesture = pull.current;
         if (!gesture || gesture.id !== event.pointerId) return;
-        const action = gesture.action;
-        const distance = (event.clientX - gesture.x) * (action === 'delete' ? -1 : 1);
-        const armed = row.current?.dataset.ready === 'true';
+        const action = gesture.action && track(event);
         cancel();
-        if (!action || !armed || distance < thresholds[action] || Math.abs(event.clientY - gesture.y) * 1.4 >= distance) return;
+        if (!action) return;
         if (action === 'agent') {
           if (canPull) actions.current.onPull();
           return;
