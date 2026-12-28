@@ -93,7 +93,17 @@ try {
   const input = page.getByRole('textbox', { name: '新しいタスク', exact: true });
   const note = page.getByRole('textbox', { name: '新しいタスクのメモ' });
   const add = page.getByRole('button', { name: 'タスクを追加', exact: true });
+  const checkOutline = async (locator, pseudo = null) => {
+    const style = await locator.evaluate((el, pseudo) => {
+      const css = getComputedStyle(el, pseudo);
+      return [css.backgroundColor, css.borderTopColor, parseFloat(css.borderTopWidth)];
+    }, pseudo);
+    assert.equal(style[0], 'rgba(0, 0, 0, 0)');
+    assert.equal(style[1], 'rgb(120, 214, 255)');
+    assert.ok(style[2] >= 1);
+  };
   await input.waitFor();
+  await checkOutline(page.locator('.todo-compose-title .todo-ring'));
   await page.keyboard.press('Control+k');
   assert.equal(await input.isVisible(), true);
   assert.equal(await page.locator('a[href="/count"]').count(), 0);
@@ -132,6 +142,7 @@ try {
   await page.waitForFunction(() => document.getAnimations().every(animation => animation.effect.getTiming().iterations === Infinity));
   await page.screenshot({ path: '/private/tmp/bizencore-todo.png' });
   await input.fill('新幹線のチケットを取る');
+  await checkOutline(add);
   await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
   await count(5);
   await note.fill('東京から金沢まで');
@@ -318,6 +329,7 @@ try {
   await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
   await page.screenshot({ path: '/private/tmp/terminal-own-bot.png' });
   assert.deepEqual(await page.evaluate(() => window.draftActions), []);
+  await checkOutline(sheet.locator('.agent-primary'));
   await sheet.getByRole('checkbox').check();
   await sheet.getByRole('button', { name: 'OrcaBotに依頼' }).tap();
   await row(2).getByText('受取待ち').waitFor();
@@ -339,6 +351,8 @@ try {
   await row(2).getByRole('button', { name: '成果を開く' }).tap();
   await sheet.getByText('12月15日注文分の返品をお願いします。').waitFor();
   await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  await checkOutline(row(2).locator('.todo-check .todo-ring'), '::before');
+  await checkOutline(sheet.locator('.agent-primary'));
   await page.screenshot({ path: '/private/tmp/terminal-draft.png' });
   await sheet.getByRole('button', { name: '確認してタスクを完了' }).tap();
   await sheet.waitFor({ state: 'detached' });
