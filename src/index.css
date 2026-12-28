@@ -4433,3 +4433,6 @@ a.context-title:hover {
 .todo .bot-choices button[aria-pressed='true'] { background: transparent; box-shadow: inset 0 0 0 1px var(--action-stroke); }
 .bot-connections > div { border-top: 1px solid var(--todo-line); padding: 10px 0 0; }
 .bot-connections > div p { padding-top: 6px; }
+.bot-connections .dot-auto { display: grid; gap: 8px; margin-top: 12px; }
+.bot-connections .dot-auto p { padding-top: 0; }
+.bot-connections .dot-auto .bot-choices [role='status'] { order: 1; flex-basis: 100%; }

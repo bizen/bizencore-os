@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from 'convex/react';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { ConvexError } from 'convex/values';
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { api } from '../../../convex/_generated/api';
 import type { Item } from '../../lib/taskModel';
 import { taskStore } from '../../lib/taskStore';
@@ -10,6 +10,27 @@ export type Run = NonNullable<FunctionReturnType<typeof api.agent.list>>['runs']
 export type Command = FunctionArgs<typeof api.agent.submit>['command'];
 type Submission = { pending: boolean; error?: string };
 export type TerminalAgent = ReturnType<typeof useTerminalAgent>;
+export type ConnectedBot = TerminalAgent['bots'][number];
+
+// Convex doesn't re-run a query when a deadline passes. Recheck on return from iOS backgrounding too.
+export function useBeforeExpiry(until?: number) {
+  return useSyncExternalStore(notify => {
+    if (!until || until <= Date.now()) return () => {};
+    let timer: number;
+    function check() {
+      window.clearTimeout(timer);
+      const remaining = (until ?? 0) - Date.now();
+      if (remaining <= 0) notify();
+      else timer = window.setTimeout(check, Math.min(remaining, 2_147_483_647));
+    }
+    check();
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, () => !!until && until > Date.now());
+}
 
 const presentation = {
   queued: { state: 'queued', label: '受取待ち' },
@@ -21,6 +42,7 @@ const presentation = {
 } as const;
 
 export function runStatus(run: Run) {
+  if (run.state === 'queued' && run.delivery === 'failed') return { state: 'queued', label: '通知失敗' } as const;
   return presentation[run.state];
 }
 

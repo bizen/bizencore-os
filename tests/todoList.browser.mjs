@@ -53,6 +53,13 @@ const { outputFiles } = await build({
       export const useMutation = ref => getFunctionName(ref) === 'agent:prepareDot' ? async args => {
         window.dotArgs = args;
         window.setDot({ id: 'dot', expiresAt: Date.now() + 600000 });
+      } : getFunctionName(ref) === 'agent:setDotAuto' ? async args => {
+        window.dotAutoArgs = args;
+        window.setDot({ ...window.dot, autoUntil: undefined, autoPendingUntil: args.enabled ? Date.now() + 600000 : undefined });
+      } : getFunctionName(ref) === 'agent:renotify' ? async args => {
+        window.renotifyArgs = args;
+        window.updateDrafts(JSON.parse(drafts()).map(run => run.taskId === args.taskId
+          ? { ...run, delivery: 'pending', renotifyAt: Date.now() + 30000 } : run));
       } : getFunctionName(ref) === 'agent:disconnect' ? async () => window.setDot(null) : getFunctionName(ref) === 'agent:submit' ? submit : getFunctionName(ref).startsWith('grokBot:')
         ? async args => window.botActions.push([getFunctionName(ref), args]) : mutate;
       export const useAction = () => mutate;
@@ -67,7 +74,7 @@ const { outputFiles } = await build({
         if (args === 'skip') return;
         switch (getFunctionName(query)) {
           case 'agent:list': return { dotPending: dot?.expiresAt ? dot : null,
-            bots: data ? [{ id: 'dot', name: 'ChatGPT Dots' }, { id: 'orca', name: 'OrcaBot' }] : dot?.viaMcp ? [dot] : [], runs: JSON.parse(data || '[]') };
+            bots: data ? [dot ?? { id: 'dot', name: 'ChatGPT Dots' }, { id: 'orca', name: 'OrcaBot' }] : dot?.viaMcp ? [dot] : [], runs: JSON.parse(data || '[]') };
           case 'agent:detail': return JSON.parse(data).find(run => run.taskId === args.taskId);
           case 'accountDeletion:status': return { userId: 'alice', phase: 'active' };
           case 'grokBot:inbox': return {
@@ -331,7 +338,10 @@ try {
   await menu.tap();
   await page.getByRole('button', { name: '自分のBot' }).tap();
   const bots = page.getByRole('dialog', { name: '自分のBot' });
-  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.promptText = text; } } }));
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => {
+    if (window.clipboardBlocked) throw new Error('Clipboard not available');
+    window.promptText = text;
+  } } }));
   await bots.getByRole('button', { name: 'ChatGPT Dotsの接続文をコピー' }).tap();
   await bots.getByText(/まで接続待ち/).waitFor();
   assert.deepEqual(await page.evaluate(() => window.dotArgs), { expectedUserId: 'alice' });
@@ -341,15 +351,77 @@ try {
   await bots.getByRole('button', { name: 'ChatGPT Dotsの接続文をコピー' }).tap();
   await page.evaluate(() => window.setDot({ id: 'dot', viaMcp: true, name: 'ChatGPT Dots' }));
   await bots.getByText(/接続済み/).waitFor();
-  await bots.getByRole('button', { name: '実行文をコピー' }).tap();
-  assert.ok(await page.evaluate(() => window.promptText.includes('claim_dot_job') && window.promptText.includes('report_dot_job') && !window.promptText.includes('15分ごと')));
-  await bots.getByRole('button', { name: '定期実行の設定文' }).tap();
-  assert.ok(await page.evaluate(() => window.promptText.includes('15分ごと')));
+  const enable = bots.getByRole('button', { name: /自動受取の設定を許可/ });
+  const setup = bots.getByRole('button', { name: '設定文をコピー' });
+  await checkOutline(enable);
+  assert.equal(await bots.getByRole('button', { name: /設定文をコピー|実行文をコピー|定期実行/ }).count(), 0);
+  await enable.tap();
+  await bots.getByText(/設定待ち/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.dotAutoArgs), { expectedUserId: 'alice', enabled: true });
+  await setup.tap();
+  const subscription = await page.evaluate(() => window.promptText);
+  for (const term of ['MCP Events', 'terminal.job.queued', 'data.request_id', 'claim_dot_job', 'report_dot_job']) assert.ok(subscription.includes(term));
+  assert.doesNotMatch(subscription, /15分|店舗で返品|Bearer/);
+  await bots.getByRole('button', { name: '許可を取り消す' }).tap();
+  await enable.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.dotAutoArgs), { expectedUserId: 'alice', enabled: false });
+  await enable.tap();
+  await setup.waitFor();
+  await page.evaluate(() => window.setDot({ ...window.dot, autoPendingUntil: Date.now() + 150 }));
+  await enable.waitFor();
+  await enable.tap();
+  await setup.waitFor();
+  const activate = () => page.evaluate(() => window.setDot({ ...window.dot, autoPendingUntil: undefined, autoUntil: Date.now() + 86400000 }));
+  await activate();
+  await bots.getByText(/自動受取中/).waitFor();
+  assert.equal(await setup.count(), 0);
   await page.screenshot({ path: '/private/tmp/terminal-dot-connected.png' });
+  await bots.getByRole('button', { name: '自動受取を停止' }).tap();
+  await enable.waitFor();
+  assert.deepEqual(await page.evaluate(() => window.dotAutoArgs), { expectedUserId: 'alice', enabled: false });
   await bots.getByRole('button', { name: 'OrcaBotの接続文をコピー' }).tap();
   await bots.getByText(/10分以内/).waitFor();
   assert.ok(await page.evaluate(() => window.promptText.includes('https://fixture.convex.site/agent') && !window.promptText.includes('店舗で返品')));
   await bots.getByRole('button', { name: '閉じる' }).tap();
+  await page.evaluate(() => window.updateDrafts([{ taskId: '2', taskVersion: window.store.getState().items['2'].updatedAt, attempt: 3,
+    botName: 'ChatGPT Dots', botId: 'dot', state: 'queued', answers: [] }]));
+  await row(2).getByRole('button', { name: '受取待ちの内容を開く' }).tap();
+  const manual = sheet.getByRole('button', { name: 'この依頼の実行文をコピー' });
+  const resend = sheet.getByRole('button', { name: 'もう一度通知する' });
+  const changeRun = patch => page.evaluate(patch => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0], ...patch }]), patch);
+  await sheet.getByText(/以前の形式/).waitFor();
+  assert.equal(await manual.count(), 0);
+  await changeRun({ requestId: 'only-this-attempt' });
+  await page.evaluate(() => { window.clipboardBlocked = true; });
+  await manual.tap();
+  const fallback = await sheet.getByRole('textbox', { name: 'Dotへの指示' }).inputValue();
+  await page.evaluate(() => { window.clipboardBlocked = false; });
+  await manual.tap();
+  const message = await page.evaluate(() => window.promptText);
+  assert.equal(fallback, message);
+  assert.match(message, /claim_dot_job.*"request_id":"only-this-attempt"/);
+  assert.match(message, /report_dot_job/);
+  assert.doesNotMatch(message, /店舗で返品|15分|terminal.job.queued/);
+  assert.equal(await resend.count(), 0);
+  await activate();
+  await sheet.getByRole('button', { name: 'Dotに通知する' }).waitFor();
+  await changeRun({ delivery: 'failed' });
+  await sheet.getByText(/通知を送れませんでした/).waitFor();
+  await resend.tap();
+  await sheet.getByText(/通知しています/).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.renotifyArgs), { expectedUserId: 'alice', taskId: '2', expectedAttempt: 3 });
+  assert.equal(await resend.count(), 0);
+  await changeRun({ delivery: 'sent', renotifyAt: Date.now() + 300 });
+  await sheet.getByText(/通知を送りました/).waitFor();
+  await row(2).getByText('受取待ち', { exact: true }).waitFor();
+  await resend.waitFor();
+  await manual.waitFor();
+  await changeRun({ state: 'running' });
+  await row(2).getByText('作業中', { exact: true }).waitFor();
+  assert.equal(await manual.count(), 0);
+  assert.equal(await resend.count(), 0);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
   await page.evaluate(() => { window.updateDrafts([]); scrollTo(0, 0); });
   await row(2).scrollIntoViewIfNeeded();
   await drag(150, 0);

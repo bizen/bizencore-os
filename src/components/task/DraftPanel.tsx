@@ -1,10 +1,40 @@
-import { useQuery } from 'convex/react';
+import { useMutation, useQuery } from 'convex/react';
+import { ConvexError } from 'convex/values';
 import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../convex/_generated/api';
 import type { Item } from '../../lib/taskModel';
-import { BotConnections, DotInstructions } from './BotConnections';
-import { runStatus, type Command, type Run, type TerminalAgent } from './useTerminalAgent';
+import { BotConnections, CopyDotPrompt } from './BotConnections';
+import { runStatus, useBeforeExpiry, type Command, type Run, type TerminalAgent } from './useTerminalAgent';
+
+function DotPickup({ run, account, automatic }: { run: Run; account: string; automatic: boolean }) {
+  const renotify = useMutation(api.agent.renotify);
+  const coolingDown = useBeforeExpiry(run.renotifyAt);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  if (!run.requestId) return <p>以前の形式の依頼です。一度取り消してから、もう一度依頼してください。</p>;
+  async function resend() {
+    setBusy(true);
+    setError('');
+    try { await renotify({ expectedUserId: account, taskId: run.taskId, expectedAttempt: run.attempt }); }
+    catch (error) {
+      setError(error instanceof ConvexError && typeof error.data === 'string'
+        ? error.data : '通知を送れませんでした。実行文をDotに送ってください。');
+    } finally { setBusy(false); }
+  }
+  return <>
+    <p role="status">{!automatic ? '実行文をDotに送ってください。「自分のBot」で自動受取も設定できます。'
+      : run.delivery === 'pending' ? 'Dotに通知しています。画面は閉じて大丈夫です。'
+      : run.delivery === 'sent' ? '通知を送りました。Dotが受け取ると「作業中」に変わります。'
+      : run.delivery === 'failed' ? '通知を送れませんでした。もう一度通知するか、実行文をDotに送ってください。'
+      : 'この依頼はまだDotに通知していません。'}</p>
+    {automatic && !coolingDown && <button type="button" className="agent-primary" disabled={busy} onClick={resend}>
+      {busy ? '送信中…' : run.delivery ? 'もう一度通知する' : 'Dotに通知する'}
+    </button>}
+    {error && <p role="alert">{error}</p>}
+    <CopyDotPrompt requestId={run.requestId} />
+  </>;
+}
 
 export function DraftPanel({ agent, item, run, close, complete }: {
   agent: TerminalAgent; item: Item; run?: Run; close: () => void; complete?: () => void;
@@ -20,6 +50,7 @@ export function DraftPanel({ agent, item, run, close, complete }: {
   const active = run?.state === 'queued' || run?.state === 'running';
   const changed = run && item.updatedAt !== run.taskVersion;
   const start = !run || run.state === 'cancelled' || ((changed || !connected) && !active);
+  const automatic = useBeforeExpiry((start ? bot : connected)?.autoUntil);
   const question = run?.state === 'question';
   const result = run?.state === 'result';
   const content = detail?.attempt === run?.attempt ? detail : null;
@@ -33,7 +64,9 @@ export function DraftPanel({ agent, item, run, close, complete }: {
   return <section className="agent-draft" aria-busy={request?.pending}>
     {run && run.state !== 'cancelled' && <>
       <h3>{run.botName} · {run.headline || runStatus(run).label}</h3>
-      {run.state === 'queued' && (connected?.viaMcp ? <DotInstructions manualOnly /> : <p>Botが次に確認したときに受け取ります。画面は閉じて大丈夫です。</p>)}
+      {run.state === 'queued' && (connected?.viaMcp && agent.account
+        ? <DotPickup key={run.requestId} run={run} account={agent.account} automatic={automatic} />
+        : <p>Botが次に確認したときに受け取ります。画面は閉じて大丈夫です。</p>)}
       {run.state === 'running' && <p>Botが受け取りました。取り消してもBot側の作業が続く場合があります。</p>}
       {content?.context && <p>{content.context}</p>}
       {!!content?.answers.length && <details>
@@ -58,6 +91,7 @@ export function DraftPanel({ agent, item, run, close, complete }: {
           aria-pressed={option.id === bot.id} onClick={() => setSelected(option.id)}>
           {option.id === bot.id && <Check size={16} />}{option.name}</button>)}</div>
         <p>この行のタイトル、メモ、完了条件と、依頼後のやりとりを渡します。添付やほかの行は含みません。</p>
+        {bot.viaMcp && <p>{automatic ? '依頼するとDotに通知します。' : '依頼後に「受取待ち」を開き、実行文をDotに送ってください。'}</p>}
         <label><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
           次回から右スワイプだけで依頼</label>
         <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => send({ kind: 'start', botId: bot.id })}>
