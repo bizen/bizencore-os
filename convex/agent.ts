@@ -1,4 +1,4 @@
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, v, type Infer } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
@@ -12,6 +12,10 @@ const changed = 'タスクが変更されました。最新の内容で依頼し
 const botName = v.union(v.literal('ChatGPT Dots'), v.literal('OrcaBot'), v.literal('Grok Bot'));
 const botsFor = (ctx: QueryCtx, userId: string) =>
     ctx.db.query('agentBots').withIndex('by_user', q => q.eq('userId', userId)).collect();
+const dotFor = async (ctx: QueryCtx, userId: string) =>
+    (await botsFor(ctx, userId)).find(bot => bot.name === 'ChatGPT Dots');
+const connected = (bot: Doc<'agentBots'>) => bot.viaMcp ? bot.connectedAt !== undefined : !!bot.tokenHash;
+const pairingLifetime = 10 * 60_000;
 const lifetime = 24 * 60 * 60_000;
 
 async function requireOwner(ctx: QueryCtx, userId: string) {
@@ -31,7 +35,10 @@ export const list = query({
         if (identity?.subject !== expectedUserId || !await accountActive(ctx, expectedUserId)) return null;
         const rows = await ctx.db.query('agentRuns').withIndex('by_user', q => q.eq('userId', expectedUserId)).collect();
         const bots = await botsFor(ctx, expectedUserId);
-        return { bots: bots.filter(bot => bot.tokenHash).map(bot => ({ id: bot._id, name: bot.name, lastSeen: bot.lastSeen })),
+        const dot = bots.find(bot => bot.viaMcp);
+        return {
+            dotPending: dot?.expiresAt && dot.expiresAt > Date.now() ? { id: dot._id, expiresAt: dot.expiresAt } : null,
+            bots: bots.filter(connected).map(bot => ({ id: bot._id, name: bot.name, lastSeen: bot.lastSeen, viaMcp: bot.viaMcp })),
             runs: rows.map(({ taskId, attempt, taskVersion, state, headline, botId, botName }) =>
                 ({ taskId, attempt, taskVersion, state, headline, botId, botName })) };
     },
@@ -75,7 +82,7 @@ export const submit = mutation({
         if (active) throw new ConvexError('すでに依頼中です。');
         const botId = command.kind === 'start' ? command.botId : run?.botId;
         const bot = botId && await ctx.db.get(botId);
-        if (!bot || bot.userId !== userId || !bot.tokenHash) throw new ConvexError('Botの接続を確認してください。');
+        if (!bot || bot.userId !== userId || !connected(bot)) throw new ConvexError('Botの接続を確認してください。');
         const task = await taskInput(ctx, userId, taskId, taskVersion);
         if (!task) return 'sync' as const;
         if (JSON.stringify(task).length > 16000) throw new ConvexError('このタスクは長すぎます。メモを短くしてください。');
@@ -132,12 +139,37 @@ export const prepare = mutation({
         await requireOwner(ctx, userId);
         if (!/^[0-9a-f]{64}$/.test(pairingHash)) throw new ConvexError('接続コードが無効です。');
         const existing = (await botsFor(ctx, userId)).find(bot => bot.name === name);
-        if (existing?.tokenHash) throw new ConvexError('このBotは接続済みです。');
+        if (existing && connected(existing)) throw new ConvexError('このBotは接続済みです。');
+        if (existing?.viaMcp) throw new ConvexError('ChatGPT Dotsの接続はプラグインで行ってください。');
         const duplicate = await ctx.db.query('agentBots').withIndex('by_pairing', q => q.eq('pairingHash', pairingHash)).first();
         if (duplicate) throw new ConvexError('別の接続コードを発行してください。');
-        const expiresAt = Date.now() + 600_000;
+        const expiresAt = Date.now() + pairingLifetime;
         if (existing) await ctx.db.patch(existing._id, { pairingHash, expiresAt });
         else await ctx.db.insert('agentBots', { userId, name, pairingHash, expiresAt });
+    },
+});
+
+export const prepareDot = mutation({
+    args: owner,
+    handler: async (ctx, { expectedUserId: userId }) => {
+        await requireOwner(ctx, userId);
+        const existing = await dotFor(ctx, userId);
+        if (existing && connected(existing)) throw new ConvexError('このBotは接続済みです。');
+        const pending = { viaMcp: true as const, expiresAt: Date.now() + pairingLifetime };
+        if (existing) await ctx.db.patch(existing._id, { ...pending, pairingHash: undefined });
+        else await ctx.db.insert('agentBots', { userId, name: 'ChatGPT Dots', ...pending });
+    },
+});
+
+export const connectDot = internalMutation({
+    args: { userId: v.string() },
+    handler: async (ctx, { userId }) => {
+        const bot = await dotFor(ctx, userId);
+        if (!bot?.viaMcp || !await accountActive(ctx, userId)) return false;
+        if (connected(bot)) return true;
+        if (!bot.expiresAt || bot.expiresAt <= Date.now()) return false;
+        await ctx.db.patch(bot._id, { connectedAt: Date.now(), expiresAt: undefined });
+        return true;
     },
 });
 
@@ -159,23 +191,28 @@ export const pair = internalMutation({
     args: { pairingHash: v.string(), tokenHash: v.string() },
     handler: async (ctx, { pairingHash, tokenHash }) => {
         const bot = await ctx.db.query('agentBots').withIndex('by_pairing', q => q.eq('pairingHash', pairingHash)).unique();
-        if (!bot || !bot.expiresAt || bot.expiresAt <= Date.now() || !await accountActive(ctx, bot.userId)) return false;
+        if (!bot || bot.viaMcp || !bot.expiresAt || bot.expiresAt <= Date.now() || !await accountActive(ctx, bot.userId)) return false;
         await ctx.db.patch(bot._id, { pairingHash: undefined, expiresAt: undefined, tokenHash, connectedAt: Date.now() });
         return true;
     },
 });
 
-async function authenticatedBot(ctx: MutationCtx, tokenHash: string) {
-    const bot = await ctx.db.query('agentBots').withIndex('by_token', q => q.eq('tokenHash', tokenHash)).unique();
-    if (!bot || !await accountActive(ctx, bot.userId)) return null;
+const credential = v.union(v.object({ tokenHash: v.string() }), v.object({ dotUserId: v.string() }));
+
+async function authenticatedBot(ctx: MutationCtx, auth: Infer<typeof credential>) {
+    const viaMcp = 'dotUserId' in auth;
+    const bot = viaMcp
+        ? await dotFor(ctx, auth.dotUserId)
+        : await ctx.db.query('agentBots').withIndex('by_token', q => q.eq('tokenHash', auth.tokenHash)).unique();
+    if (!bot || !!bot.viaMcp !== viaMcp || !connected(bot) || !await accountActive(ctx, bot.userId)) return null;
     if (!bot.lastSeen || Date.now() - bot.lastSeen > 300_000) await ctx.db.patch(bot._id, { lastSeen: Date.now() });
     return bot;
 }
 
 export const claim = internalMutation({
-    args: { tokenHash: v.string() },
-    handler: async (ctx, { tokenHash }) => {
-        const bot = await authenticatedBot(ctx, tokenHash);
+    args: { credential },
+    handler: async (ctx, { credential }) => {
+        const bot = await authenticatedBot(ctx, credential);
         if (!bot) return null;
         const run = await ctx.db.query('agentRuns').withIndex('by_bot_state', q => q.eq('botId', bot._id).eq('state', 'queued')).first();
         if (!run || run.userId !== bot.userId) return { job: null };
@@ -189,10 +226,10 @@ export const claim = internalMutation({
 });
 
 export const report = internalMutation({
-    args: { tokenHash: v.string(), taskId: v.string(), attempt: v.number(), headline: v.string(), body: v.string(),
+    args: { credential, taskId: v.string(), attempt: v.number(), headline: v.string(), body: v.string(),
         kind: v.union(v.literal('progress'), v.literal('question'), v.literal('result'), v.literal('failed')) },
-    handler: async (ctx, { tokenHash, taskId, attempt, kind, headline, body }) => {
-        const bot = await authenticatedBot(ctx, tokenHash);
+    handler: async (ctx, { credential, taskId, attempt, kind, headline, body }) => {
+        const bot = await authenticatedBot(ctx, credential);
         if (!bot) return null;
         const run = await runFor(ctx, bot.userId, taskId);
         if (!run || run.botId !== bot._id || run.attempt !== attempt || run.state !== 'running' || !await currentInput(ctx, run)) return false;

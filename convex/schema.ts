@@ -70,6 +70,7 @@ export default defineSchema({
 
     agentBots: defineTable({
         userId: v.string(), name: v.union(v.literal('ChatGPT Dots'), v.literal('OrcaBot'), v.literal('Grok Bot')),
+        viaMcp: v.optional(v.literal(true)),
         pairingHash: v.optional(v.string()), expiresAt: v.optional(v.number()), tokenHash: v.optional(v.string()),
         connectedAt: v.optional(v.number()), lastSeen: v.optional(v.number()),
     }).index('by_user', ['userId']).index('by_pairing', ['pairingHash']).index('by_token', ['tokenHash']),

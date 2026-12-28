@@ -8,11 +8,12 @@ import { api } from '../convex/_generated/api.js';
 const { outputFiles } = await build({
   stdin: { resolveDir: process.cwd(), contents: `
     export * as agent from './convex/agent';
+    export * as sync from './convex/sync';
     export {default as http} from './convex/http';
     export {default as schema} from './convex/schema';` },
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
-const { agent, http, schema } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+const { agent, http, schema, sync } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 const owner = { expectedUserId: 'alice' };
 const target = { ...owner, taskId: 'a' };
 const question = { kind: 'question', headline: '開催日はいつですか？', body: '案内文に記載します。' };
@@ -20,7 +21,7 @@ const result = { kind: 'result', headline: '案内文', body: '金曜日にお�
 
 async function setup(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const db = convexTest(schema, { './_generated/api.js': () => ({}), './agent.ts': () => agent, './http.ts': () => ({ default: http }) });
+  const db = convexTest(schema, { './_generated/api.js': () => ({}), './agent.ts': () => agent, './sync.ts': () => sync, './http.ts': () => ({ default: http }) });
   const alice = db.withIdentity({ subject: 'alice' });
   const bob = db.withIdentity({ subject: 'bob' });
   const task = await db.run(async ctx => {
@@ -53,7 +54,7 @@ async function setup(t) {
     { ...target, expectedAttempt, taskVersion, command });
   const run = async () => (await list()).runs[0];
   const drain = () => db.finishAllScheduledFunctions(() => t.mock.timers.runAll());
-  return { db, alice, bob, task, post, pair, bot, submit, run, drain };
+  return { db, alice, bob, task, post, pair, bot, submit, run, drain, list };
 }
 
 test('only the selected Bot can claim an unsorted row, ask, resume, report and revise', async t => {
@@ -127,4 +128,113 @@ test('revoking a connection immediately invalidates its secret and never transfe
   await db.run(ctx => ctx.db.insert('accountDeletions', { userId: 'alice', phase: 'data', updatedAt: 1, attempts: 0, retrying: false, nextAttemptAt: 1 }));
   assert.equal((await post('claim', newBot.token)).status, 401);
   assert.equal(await alice.query(api.agent.list, owner), null);
+});
+
+function dotGateway(t, db) {
+  const old = process.env.MCP_SHARED_SECRET;
+  const secret = randomBytes(32).toString('hex');
+  process.env.MCP_SHARED_SECRET = secret;
+  t.after(() => {
+    if (old === undefined) delete process.env.MCP_SHARED_SECRET;
+    else process.env.MCP_SHARED_SECRET = old;
+  });
+  return (path, data = {}, token = secret) => db.fetch('/mcp/dot/' + path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify({ userId: 'alice', clientId: 'https://chatgpt.com/oauth/client.json', ...data }),
+  });
+}
+
+test('Dot activation requires a live, owner-approved window and the authenticated ChatGPT gateway', async t => {
+  const { db, alice, bob, list, post, submit } = await setup(t);
+  const dot = dotGateway(t, db);
+  assert.equal((await dot('connect')).status, 400);
+  await assert.rejects(bob.mutation(api.agent.prepareDot, owner));
+  const code = randomBytes(32).toString('hex');
+  await alice.mutation(api.agent.prepare, { ...owner, name: 'ChatGPT Dots', pairingHash: createHash('sha256').update(code).digest('hex') });
+  assert.equal((await dot('connect')).status, 400);
+  await alice.mutation(api.agent.prepareDot, owner);
+  assert.equal((await post('pair', code)).status, 401);
+  const { dotPending } = await list();
+  assert.ok(dotPending.expiresAt <= Date.now() + 600_000 && dotPending.expiresAt > Date.now());
+  await assert.rejects(submit(0, { kind: 'start', botId: dotPending.id }));
+  assert.equal((await dot('connect', {}, 'invalid')).status, 401);
+  assert.equal((await dot('connect', { userId: 'bob' })).status, 400);
+  assert.equal((await dot('connect', { clientId: 'desktop-codex', clientName: 'ChatGPT' })).status, 400);
+  assert.equal((await dot('claim')).status, 400);
+  assert.equal(http.lookup('/desktop-mcp/dot/connect', 'POST'), null);
+  await db.run(ctx => ctx.db.patch(dotPending.id, { expiresAt: Date.now() - 1 }));
+  assert.equal((await dot('connect')).status, 400);
+  assert.equal((await list()).dotPending, null);
+  await alice.mutation(api.agent.prepareDot, owner);
+  await alice.mutation(api.agent.disconnect, { ...owner, botId: (await list()).dotPending.id });
+  assert.equal((await dot('connect')).status, 400);
+});
+
+test('Dot receives only its assigned job over MCP and cannot write after disconnect', async t => {
+  const { db, alice, list, bot, submit, run } = await setup(t);
+  const dot = dotGateway(t, db);
+  await alice.mutation(api.agent.prepareDot, owner);
+  const botId = (await list()).dotPending.id;
+  assert.deepEqual(await (await dot('connect')).json(), { connected: true });
+  const linked = await list();
+  assert.equal(linked.dotPending, null);
+  assert.equal(linked.bots.find(b => b.id === botId).viaMcp, true);
+  assert.equal(linked.bots.find(b => b.id === botId).lastSeen, undefined);
+  await assert.rejects(alice.mutation(api.agent.prepare, { ...owner, name: 'ChatGPT Dots', pairingHash: 'a'.repeat(64) }));
+  await submit(0, { kind: 'start', botId });
+  assert.deepEqual(await (await dot('connect')).json(), { connected: true });
+  assert.equal((await run()).state, 'queued');
+  assert.equal(await bot.claim(), null);
+  assert.equal((await dot('claim', { clientId: 'unknown' })).status, 400);
+  assert.equal((await dot('claim', { userId: 'bob' })).status, 400);
+  assert.deepEqual(await (await dot('claim')).json(), { job: {
+    taskId: 'a', attempt: 1, title: '案内文を書く', note: '社内向け', completionCriteria: '短く', answers: [],
+  } });
+  assert.deepEqual(await (await dot('claim')).json(), { job: null });
+  assert.ok((await list()).bots.find(b => b.id === botId).lastSeen);
+  const report = (data, attempt = 1) => dot('report', { taskId: 'a', attempt, ...data });
+  assert.equal((await bot.report(1, result)).status, 409);
+  for (const invalid of [{ body: ' ' }, { headline: 'x'.repeat(121) }, { attempt: 0 }, { clientId: 'desktop-claude' }, { userId: 'bob' }]) {
+    assert.equal((await report({ ...result, ...invalid })).status, 400);
+  }
+  assert.deepEqual(await (await report(question)).json(), { accepted: true });
+  await submit(1, { kind: 'answer', text: '金曜日' });
+  assert.deepEqual((await (await dot('claim')).json()).job.answers, [{ question: question.headline, answer: '金曜日' }]);
+  assert.equal((await report(result)).status, 400);
+  assert.deepEqual(await (await report(result, 2)).json(), { accepted: true });
+  assert.equal((await alice.query(api.agent.detail, target)).draft, result.body);
+  await submit(2, { kind: 'revise', text: 'もっと丁寧に' });
+  await dot('claim');
+  await alice.mutation(api.agent.disconnect, { ...owner, botId });
+  assert.equal((await report(result, 3)).status, 400);
+  assert.equal((await dot('claim')).status, 400);
+  assert.equal((await run()).state, 'cancelled');
+});
+
+test('OAuth polling cannot claim or report a bearer job, and account deletion blocks reconnects', async t => {
+  const { db, alice, bot, submit } = await setup(t);
+  const dot = dotGateway(t, db);
+  await alice.mutation(api.agent.prepareDot, owner);
+  assert.equal((await dot('connect')).status, 200);
+  await submit(0);
+  assert.deepEqual(await (await dot('claim')).json(), { job: null });
+  assert.equal((await bot.claim()).taskId, 'a');
+  assert.equal((await dot('report', { ...result, taskId: 'a', attempt: 1 })).status, 400);
+  assert.equal((await bot.report(1, result)).status, 200);
+  await db.run(ctx => ctx.db.insert('accountDeletions', { userId: 'alice', phase: 'data', updatedAt: 1, attempts: 0, retrying: false, nextAttemptAt: 1 }));
+  assert.equal((await dot('claim')).status, 400);
+  assert.equal((await dot('connect')).status, 400);
+});
+
+test('an existing bearer Dot cannot be taken over through OAuth', async t => {
+  const { db, alice, pair, submit } = await setup(t);
+  const legacy = await pair('ChatGPT Dots');
+  const dot = dotGateway(t, db);
+  await assert.rejects(alice.mutation(api.agent.prepareDot, owner));
+  assert.equal((await dot('connect')).status, 400);
+  await submit(0, { kind: 'start', botId: legacy.id });
+  assert.equal((await dot('claim')).status, 400);
+  assert.equal((await legacy.claim()).taskId, 'a');
+  assert.equal((await dot('report', { ...result, taskId: 'a', attempt: 1 })).status, 400);
+  assert.equal((await legacy.report(1, result)).status, 200);
 });

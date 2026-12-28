@@ -1,4 +1,4 @@
-import { agentHttp } from './lib/agentHttp';
+import { agentHttp, parseAgentReport } from './lib/agentHttp';
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -110,6 +110,34 @@ function route(run: (ctx: Parameters<Parameters<typeof httpAction>[0]>[0], body:
 }
 
 const http = httpRouter();
+for (const action of ['connect', 'claim', 'report']) {
+    http.route({
+        path: '/mcp/dot/' + action,
+        method: 'POST',
+        handler: route(async (ctx, body) => {
+            if (body.clientId !== 'https://chatgpt.com/oauth/client.json') throw new Error('Use the ChatGPT plugin.');
+            const userId = body.userId as string;
+            if (action === 'connect') {
+                const connected = await ctx.runMutation(internal.agent.connectDot, { userId });
+                if (!connected) throw new Error('Start the ChatGPT Dots connection in Terminal, then retry within 10 minutes.');
+                return { connected };
+            }
+            const credential = { dotUserId: userId };
+            const disconnected = 'ChatGPT Dots is disconnected. Stop polling and reconnect in Terminal.';
+            if (action === 'claim') {
+                const result = await ctx.runMutation(internal.agent.claim, { credential });
+                if (!result) throw new Error(disconnected);
+                return result;
+            }
+            const report = parseAgentReport(body);
+            if (!report) throw new Error('Invalid report. Check taskId, attempt, kind, headline and body.');
+            const accepted = await ctx.runMutation(internal.agent.report, { credential, ...report });
+            if (accepted === null) throw new Error(disconnected);
+            if (!accepted) throw new Error('No matching active request. Stop working on this attempt.');
+            return { accepted };
+        }),
+    });
+}
 for (const path of ['/agent/pair', '/agent/claim', '/agent/report']) {
     http.route({ path, method: 'POST', handler: agentHttp });
 }
