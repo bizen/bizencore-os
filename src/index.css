@@ -4160,9 +4160,10 @@ a.context-title:hover {
 }
 .todo-compose-title .todo-ring {
   margin-left: 17px;
-  color: var(--action-stroke);
-  border-color: currentColor;
+  color: #fff;
+  border-color: var(--action-stroke);
 }
+:root[data-theme='white'] .todo-compose-title .todo-ring { color: var(--todo-ink); }
 .todo-compose-title textarea {
   font: inherit;
   font-size: 18px;

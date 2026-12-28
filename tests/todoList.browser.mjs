@@ -104,6 +104,8 @@ try {
   };
   await input.waitFor();
   await checkOutline(page.locator('.todo-compose-title .todo-ring'));
+  const plus = page.locator('.todo-compose-title .todo-ring svg');
+  assert.equal(await plus.evaluate(el => getComputedStyle(el).stroke), 'rgb(255, 255, 255)');
   await page.keyboard.press('Control+k');
   assert.equal(await input.isVisible(), true);
   assert.equal(await page.locator('a[href="/count"]').count(), 0);
@@ -265,6 +267,9 @@ try {
     await page.setViewportSize({ width, height: 844 });
     for (const theme of ['black', 'original', 'white']) {
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+      await plus.evaluate(el => Promise.all(el.parentElement.getAnimations().map(animation => animation.finished)));
+      assert.equal(await plus.evaluate(el => getComputedStyle(el).stroke),
+        theme === 'white' ? 'rgb(23, 33, 43)' : 'rgb(255, 255, 255)');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
   }
