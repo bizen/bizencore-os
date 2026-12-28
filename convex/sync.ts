@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { changedGroups, mergeItems, type Stamps } from "../src/lib/itemMerge";
 import { coerceAttachments } from "../src/lib/attachments";
-import { cleanupFiles } from "./fileCleanup";
+import { cleanupSyncedFiles } from "./fileCleanup";
 import { notificationStateChanged, wakeNotificationChecks } from './notificationChecks';
 import { isTimeZone } from "../src/lib/taskDates";
 import { accountActive, requireActiveAccount } from './accountAccess';
@@ -205,17 +205,13 @@ export const push = mutation({
                 // 中身が読めないときは、以前どおり行ごとに新しい方
                 if (existing.updatedAt >= item.updatedAt) continue;
                 checkNotifications ||= notificationStateChanged(existing, item);
-                await ctx.db.patch(existing._id, {
+                const patch = {
                     updatedAt: item.updatedAt,
                     deletedAt: item.deletedAt,
                     payload: item.payload,
-                });
-                try {
-                    const raw = JSON.parse(item.payload) as { attachments?: unknown };
-                    await cleanupFiles(ctx, identity.subject, item.itemId, raw.attachments, !!item.deletedAt);
-                } catch {
-                    if (item.deletedAt) await cleanupFiles(ctx, identity.subject, item.itemId, undefined, true);
-                }
+                };
+                await ctx.db.patch(existing._id, patch);
+                await cleanupSyncedFiles(ctx, { ...existing, ...patch }, readPayload(item));
                 continue;
             }
             if (merged.payload === existing.payload && merged.updatedAt === existing.updatedAt) {
@@ -237,7 +233,7 @@ export const push = mutation({
                     }
                 }
             }
-            await cleanupFiles(ctx, identity.subject, item.itemId, raw.attachments, !!merged.deletedAt);
+            await cleanupSyncedFiles(ctx, { ...existing, ...merged }, raw);
         }
 
         if (checkNotifications) await wakeNotificationChecks(ctx, identity.subject);
