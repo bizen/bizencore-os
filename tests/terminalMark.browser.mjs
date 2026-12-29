@@ -21,12 +21,25 @@ try {
   }]), { state, attempt });
   await launch.waitFor();
   assert.equal(await mark.count(), 0);
-  const start = await launch.evaluate(el => {
-    window.sourceRing = el;
-    const r = el.getBoundingClientRect();
-    return [r.x + r.width / 2, r.y + r.height / 2];
+  const loader = page.locator('.launch-brand svg');
+  assert.equal(await loader.locator('circle').count(), 3);
+  const frames = await loader.evaluate(svg => {
+    const animations = svg.getAnimations({ subtree: true });
+    window.sourceRing = svg.querySelector('.launch-mark');
+    return [0, 900, 1800].map(time => {
+      for (const animation of animations) {
+        animation.pause();
+        animation.currentTime = time;
+      }
+      return Array.from(svg.querySelectorAll('circle'), circle => {
+        const r = circle.getBoundingClientRect();
+        return [Math.round(r.x + r.width / 2), Math.round(r.width), Number(getComputedStyle(circle).opacity)];
+      });
+    });
   });
-  assert.deepEqual(start.map(Math.round), [195, 422]);
+  assert.deepEqual(frames[0], [[174, 40, .22], [188, 52, .48], [202, 64, 1]]);
+  assert.deepEqual(frames[1], [[195, 64, 0], [195, 64, 0], [195, 64, 1]]);
+  assert.deepEqual(frames[2], frames[0]);
   await release();
   await mark.waitFor({ state: 'attached' });
   const path = await launch.evaluate(el => {
@@ -36,17 +49,17 @@ try {
     const samples = [0, .5, 1].map(t => {
       flight.currentTime = t * flight.effect.getTiming().duration;
       const r = el.getBoundingClientRect();
-      return [r.x + r.width / 2, r.y + r.height / 2, r.width];
+      return [r.x + r.width / 2, r.y + r.height / 2, r.width + parseFloat(getComputedStyle(el).strokeWidth)];
     });
     flight.finish();
     return samples;
   });
   await launch.waitFor({ state: 'detached' });
   const box = await mark.boundingBox();
-  assert.ok(path.every(([x]) => Math.abs(x - 195) < 1));
-  assert.ok(Math.abs(path[0][1] - 422) < 1 && Math.abs(path[2][1] - (box.y + box.height / 2)) < 1);
+  assert.ok(Math.abs(path[0][0] - 202) < 1 && Math.abs(path[2][0] - 195) < 1);
+  assert.ok(Math.abs(path[0][1] - 402) < 1 && Math.abs(path[2][1] - (box.y + box.height / 2)) < 1);
   for (const i of [1, 2]) assert.ok(path[0][i] > path[1][i] && path[1][i] > path[2][i]);
-  assert.equal(path[2][2], box.width);
+  assert.ok(Math.abs(path[2][2] - box.width) < .1);
   await page.evaluate(() => {
     window.setDot({ id: 'dot', name: 'ChatGPT Dots', viaMcp: true, autoUntil: Date.now() + 86400000 });
     store.mergeRemote([0, 1].map(order => {
@@ -85,7 +98,7 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
   await launch.waitFor();
-  assert.equal(await launch.evaluate(el => el.getAnimations().length), 0);
+  assert.equal(await loader.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
   await release();
   await mark.waitFor();
   assert.equal(await launch.count(), 0);

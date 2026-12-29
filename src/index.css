@@ -2173,26 +2173,19 @@ a {
 }
 .terminal-launch::before { content: ''; position: absolute; inset: 0; background: var(--bg-color); z-index: -1; }
 :root:is(:not([data-theme]), [data-theme='black']) .terminal-launch::before { background: #000; }
+:root:is(:not([data-theme]), [data-theme='black']) .terminal-launch { color: #fff; }
 .launch-brand {
   grid-row: 2;
-  position: relative;
   display: grid;
   justify-items: center;
+  gap: 14px;
   font-size: 24px;
   line-height: 1.1;
   font-weight: 600;
   letter-spacing: -.045em;
 }
-.launch-mark, .todo-mark {
-  width: 24px;
-  height: 24px;
-  border: 2px solid var(--action-stroke);
-  border-radius: 50%;
-  pointer-events: none;
-}
-.launch-mark { transform: scale(2.2); }
-.launch-name { position: absolute; top: 54px; }
-.launch-retry { grid-row: 3; align-self: start; margin-top: 96px; text-align: center; color: var(--text-secondary); font-size: 14px; }
+.launch-brand svg { fill: none; stroke: var(--action-stroke); stroke-width: 2.5; }
+.launch-retry { grid-row: 3; align-self: start; margin-top: 36px; text-align: center; color: var(--text-secondary); font-size: 14px; }
 .launch-retry button {
   min-height: 44px;
   padding: 0 20px;
@@ -2206,15 +2199,31 @@ a {
 }
 .launch-retry button:focus-visible { outline: 2px solid var(--focus-outline); outline-offset: 4px; }
 @media (prefers-reduced-motion: no-preference) {
-  .launch-mark { animation: launch-breathe 2.4s ease-in-out infinite; }
+  .launch-brand svg { animation: launch-swipe 1.8s cubic-bezier(.4,0,.2,1) infinite; }
+  .launch-brand g circle {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: launch-trail 1.8s cubic-bezier(.4,0,.2,1) infinite;
+  }
+  .launch-brand circle:first-child { --offset: 28px; --scale: 1.6; }
+  .launch-brand circle:nth-child(2) { --offset: 14px; --scale: 1.23; }
   .launch-retry { animation: todo-arrive 240ms ease-out; }
-  .terminal-launch[data-arriving] .launch-mark { animation-play-state: paused; }
-  .terminal-launch[data-arriving] .launch-name { animation: launch-hide 140ms ease-out forwards; }
+  .terminal-launch[data-arriving] svg { overflow: visible; animation-play-state: paused; }
+  .terminal-launch[data-arriving] circle { animation-play-state: paused; }
+  .launch-mark { transform-box: fill-box; transform-origin: center; }
+  .terminal-launch[data-arriving] :is(.launch-name, g) { animation: launch-hide 140ms ease-out forwards; }
   .terminal-launch[data-arriving]::before { animation: launch-hide 290ms 205ms ease-in-out forwards; }
   .terminal-launch[data-arriving] ~ .app-shell .todo-mark { visibility: hidden; animation: none; }
 }
 .terminal-launch[data-arriving] { pointer-events: none; }
-@keyframes launch-breathe { 50% { transform: scale(2.48); } }
+@keyframes launch-swipe {
+  0%, 100% { transform: translateX(5px); }
+  50%, 68% { transform: translateX(-2px); }
+}
+@keyframes launch-trail {
+  0%, 100% { transform: translateX(0) scale(1); }
+  50%, 68% { transform: translateX(var(--offset)) scale(var(--scale)); opacity: 0; }
+}
 @keyframes launch-hide { to { opacity: 0; } }
 
 .account-deletion-status { width: min(100% - 2rem, 32rem); margin: 15vh auto; line-height: 1.65; }
@@ -4155,6 +4164,11 @@ a.context-title:hover {
   position: absolute;
   inset: 0;
   margin: auto;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--action-stroke);
+  border-radius: 50%;
+  pointer-events: none;
 }
 .todo-mark-ripple {
   position: absolute;

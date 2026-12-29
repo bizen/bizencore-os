@@ -11,7 +11,7 @@ export function AccountDeletionBoundary({ children }: { children: ReactNode }) {
 }
 
 function TerminalLaunch({ loading }: { loading: boolean }) {
-  const mark = useRef<HTMLSpanElement>(null);
+  const mark = useRef<SVGCircleElement>(null);
   const [visible, setVisible] = useState(loading);
   const [slow, setSlow] = useState(false);
   if (loading && !visible) {
@@ -28,21 +28,23 @@ function TerminalLaunch({ loading }: { loading: boolean }) {
   useLayoutEffect(() => {
     const ring = mark.current;
     if (loading || !ring) return;
-    const destination = document.querySelector('.todo-header .todo-mark')?.getBoundingClientRect();
+    const target = document.querySelector('.todo-header .todo-mark');
+    const destination = target?.getBoundingClientRect();
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const finish = () => setVisible(false);
-    if (!destination?.width || destination.top < 0 || reduced.matches) {
+    if (!target || !destination?.width || destination.top < 0 || reduced.matches) {
       finish();
       return;
     }
 
-    // Start from the current breath, even if the viewport or safe area changed while loading.
+    // The SVG bounds follow the stroke centerline. Match it to the middle of the header border.
+    const border = parseFloat(getComputedStyle(target).borderTopWidth);
     const start = ring.getBoundingClientRect();
     const x = destination.left + destination.width / 2 - start.left - start.width / 2;
     const y = destination.top + destination.height / 2 - start.top - start.height / 2;
     const flight = ring.animate([
-      { transform: `translate(0px, 0px) scale(${start.width / destination.width})` },
-      { transform: `translate(${x}px, ${y}px) scale(1)` },
+      { transform: 'translate(0px, 0px) scale(1)' },
+      { transform: `translate(${x}px, ${y}px) scale(${(destination.width - border) / start.width})`, strokeWidth: border },
     ], { duration: 540, easing: 'cubic-bezier(.48,.02,.18,1)', fill: 'forwards' });
     void flight.finished.then(finish, () => {});
     window.addEventListener('resize', finish);
@@ -60,7 +62,13 @@ function TerminalLaunch({ loading }: { loading: boolean }) {
   return (
     <div className="terminal-launch" data-arriving={!loading || undefined} aria-hidden={!loading}>
       <div className="launch-brand" role="status" aria-label={t('Terminalを読み込み中', 'Loading Terminal')}>
-        <span ref={mark} className="launch-mark" aria-hidden />
+        <svg viewBox="0 0 112 76" width="112" height="76" aria-hidden="true">
+          <g>
+            <circle cx="30" cy="38" r="20" opacity=".22" />
+            <circle cx="44" cy="38" r="26" opacity=".48" />
+          </g>
+          <circle ref={mark} className="launch-mark" cx="58" cy="38" r="32" vectorEffect="non-scaling-stroke" />
+        </svg>
         <span className="launch-name">Terminal</span>
       </div>
       {loading && slow && <div className="launch-retry">
