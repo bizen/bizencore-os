@@ -94,7 +94,9 @@ const { outputFiles } = await build({
       } : getFunctionName(ref) === 'agent:disconnect' ? async () => window.setDot(null) : getFunctionName(ref) === 'agent:submit' ? submit : getFunctionName(ref).startsWith('grokBot:')
         ? async args => window.botActions.push([getFunctionName(ref), args]) : mutate;
       export const useAction = () => mutate;
-      export const useAuth = () => ({ userId: 'alice', isSignedIn: true, isLoaded: true });
+      export const useAuth = () => ({
+        userId: 'alice', isSignedIn: true, isLoaded: !useSyncExternalStore(subscribe, () => window.holdLaunch),
+      });
       export const useClerk = () => ({});
       export const useConvexAuth = () => ({ isAuthenticated: true, isLoading: false });
       export const SignedIn = ({ children }) => children, SignedOut = () => null;

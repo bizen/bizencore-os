@@ -1,5 +1,5 @@
 import { t } from '../lib/i18n';
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useAuth, useClerk } from '@clerk/clerk-react';
 import { useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
@@ -10,24 +10,60 @@ export function AccountDeletionBoundary({ children }: { children: ReactNode }) {
   return isCloudConfigured ? <CloudBoundary>{children}</CloudBoundary> : children;
 }
 
-function TerminalLaunch() {
+function TerminalLaunch({ loading }: { loading: boolean }) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(loading);
   const [slow, setSlow] = useState(false);
+  if (loading && !visible) {
+    setVisible(true);
+    setSlow(false);
+  }
+
   useEffect(() => {
+    if (!loading) return;
     const timer = window.setTimeout(() => setSlow(true), 8000);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [loading]);
 
+  useLayoutEffect(() => {
+    const ring = mark.current;
+    if (loading || !ring) return;
+    const destination = document.querySelector('.todo-header .todo-mark')?.getBoundingClientRect();
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const finish = () => setVisible(false);
+    if (!destination?.width || destination.top < 0 || reduced.matches) {
+      finish();
+      return;
+    }
+
+    // Start from the current breath, even if the viewport or safe area changed while loading.
+    const start = ring.getBoundingClientRect();
+    const x = destination.left + destination.width / 2 - start.left - start.width / 2;
+    const y = destination.top + destination.height / 2 - start.top - start.height / 2;
+    const flight = ring.animate([
+      { transform: `translate(0px, 0px) scale(${start.width / destination.width})` },
+      { transform: `translate(${x}px, ${y}px) scale(1)` },
+    ], { duration: 540, easing: 'cubic-bezier(.48,.02,.18,1)', fill: 'forwards' });
+    void flight.finished.then(finish, () => {});
+    window.addEventListener('resize', finish);
+    window.addEventListener('scroll', finish);
+    reduced.addEventListener('change', finish);
+    return () => {
+      flight.cancel();
+      window.removeEventListener('resize', finish);
+      window.removeEventListener('scroll', finish);
+      reduced.removeEventListener('change', finish);
+    };
+  }, [loading, visible]);
+
+  if (!visible) return null;
   return (
-    <div className="terminal-launch">
-      <div className="launch-brand" role="status" aria-label={t("Terminalを読み込み中", 'Loading Terminal')}>
-        <svg viewBox="0 0 112 76" width="112" height="76" aria-hidden="true">
-          <circle cx="30" cy="38" r="20" opacity=".22" />
-          <circle cx="44" cy="38" r="26" opacity=".48" />
-          <circle cx="58" cy="38" r="32" />
-        </svg>
-        Terminal
+    <div className="terminal-launch" data-arriving={!loading || undefined} aria-hidden={!loading}>
+      <div className="launch-brand" role="status" aria-label={t('Terminalを読み込み中', 'Loading Terminal')}>
+        <span ref={mark} className="launch-mark" aria-hidden />
+        <span className="launch-name">Terminal</span>
       </div>
-      {slow && <div className="launch-retry">
+      {loading && slow && <div className="launch-retry">
         <p role="status">{t('接続に時間がかかっています', 'Taking longer than usual to connect')}</p>
         <button type="button" onClick={() => window.location.reload()}>{t('再読み込み', 'Reload')}</button>
       </div>}
@@ -64,8 +100,11 @@ function CloudBoundary({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, [deleting, userId]);
 
-  if (isLoaded === false || (userId && status === undefined && !deleting)) return <TerminalLaunch />;
-  if (!deleting) return children;
+  const loading = isLoaded === false || (!!userId && status === undefined && !deleting);
+  if (loading || !deleting) return <>
+    <TerminalLaunch loading={loading} />
+    {!loading && children}
+  </>;
   const complete = status?.userId === userId && status.phase === 'complete';
   return (
     <main className="account-deletion-status" aria-live="polite">

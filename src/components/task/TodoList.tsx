@@ -67,10 +67,10 @@ function ConnectedList(props: Props) {
   const { isAuthenticated } = useConvexAuth();
   const account = isAuthenticated ? userId ?? null : null;
   const inbox = useQuery(api.grokBot.inbox, account ? { expectedUserId: account } : 'skip');
-  return <AccountList key={account || 'offline'} {...props} account={account} inbox={inbox ?? null} />;
+  return <AccountList key={account || 'offline'} {...props} account={account} inbox={inbox} />;
 }
 
-function AccountList(props: Props & { account: string | null; inbox: AgentInbox }) {
+function AccountList(props: Props & { account: string | null; inbox: AgentInbox | undefined }) {
   const agent = useTerminalAgent(props.account);
   return <List {...props} agent={agent} />;
 }
@@ -113,7 +113,7 @@ function stepIndex(rows: Row[], items: ItemMap, agent?: TerminalAgent) {
 }
 
 function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, completing, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
-  onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox; agent?: TerminalAgent }) {
+  onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox | undefined; agent?: TerminalAgent }) {
   const [lens, setLens] = useState<Lens>('all');
   const [panel, setPanel] = useState<{ taskId: string; workId?: string } | null>(null);
   const closeAgent = useCallback(() => setPanel(current => current === panel ? null : current), [panel]);
@@ -132,12 +132,13 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
     onView('all');
     window.scrollTo(0, 0);
   };
-  const activity = activitiesByTask(inbox);
+  const activity = activitiesByTask(inbox ?? null);
   const selected = agentId ? activity.get(agentId) : undefined;
   const completions = new Map(inbox?.recentCompletions?.map(row => [row.taskId, row.headline || row.summary]));
   const counts = { mine: 0, all: 0, delegated: 0 };
   const priority = new Map<string, number>();
   const unread = new Map<string, number>();
+  let working = false;
   const pairing = useBeforeExpiry(agent?.dotPending?.expiresAt);
   const { groups, depths, turnFor, canShare } = stepIndex(allRows, items, agent);
   const activeRun = (id: string) => {
@@ -154,6 +155,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       run && run.state !== 'cancelled' ? runStatus(run, agent?.dotMode(run)).state : undefined);
     const turn = turnFor(item, todayDate, status);
     if (!item.done) {
+      if (run?.state === 'running') working = true;
       counts.all++;
       if (turn) counts[turn]++;
     }
@@ -250,7 +252,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
         ? <button className="bot-resume" type="button" onClick={() => connections.current?.showModal()}>
             <CircleDot size={17} />{t('Dotの設定を続ける', 'Finish Dot setup')}
           </button>
-        : <span className="todo-mark" aria-hidden />)}
+        : <TerminalMark working={working} completing={completing} unread={unread} agent={agent} inbox={inbox} items={items} />)}
       <AppUpdateButton />
       <details ref={menu} className="todo-options" onKeyDown={event => {
         if (event.key === 'Escape') {
@@ -375,6 +377,43 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       (current === 'mine' || current === 'delegated') &&
       <BotDemo connect={agent?.ready ? () => connections.current?.showModal() : undefined} />}
   </div>;
+}
+
+function TerminalMark({ working, completing, unread, agent, inbox, items }: Pick<Props, 'completing' | 'items'> & {
+  working: boolean;
+  unread: ReadonlyMap<string, number>;
+  agent?: TerminalAgent;
+  inbox: AgentInbox | undefined;
+}) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const ripple = useRef<HTMLSpanElement>(null);
+  // Each feed hydrates independently. Compare deliveries, not the visible rows or unread count.
+  const runs = agent?.ready ? agent.runs : undefined;
+  const pending = inbox === undefined ? undefined : new Set(inbox?.pending.map(work => work.id));
+  const previous = useRef({ runs, pending, completing });
+  useEffect(() => {
+    const earlier = previous.current;
+    previous.current = { runs, pending, completing };
+    if (!matchMedia('(prefers-reduced-motion: no-preference)').matches) return;
+    if (completing.size && completing !== earlier.completing) {
+      mark.current?.animate({ scale: [1, .83, 1.14, 1] }, { duration: 340, easing: 'ease-in-out' });
+    }
+    const reply = earlier.runs && Array.from(unread).some(([id, attempt]) => {
+      const before = earlier.runs?.get(id);
+      return before?.attempt !== attempt || before.state !== runs?.get(id)?.state;
+    });
+    const request = earlier.pending && inbox?.pending.some(work => {
+      const item = items[work.taskId];
+      return isLive(item) && !item.done && !earlier.pending?.has(work.id);
+    });
+    const wave = ripple.current;
+    if (!wave || (!reply && !request)) return;
+    for (const animation of wave.getAnimations()) animation.currentTime = 0;
+    wave.classList.add('todo-mark-ripple');
+  });
+  return <span ref={mark} className="todo-mark" aria-hidden data-working={working || undefined}>
+    <span ref={ripple} onAnimationEnd={event => event.currentTarget.classList.remove('todo-mark-ripple')} />
+  </span>;
 }
 
 function ViewBar({ current, counts, unread, onChange }: {
