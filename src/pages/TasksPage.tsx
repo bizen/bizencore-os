@@ -432,10 +432,29 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
     [shelfOpen, activeRows, doneRows]
   );
   const navigationIds = useMemo(() => rows.map(row => row.item.id), [rows]);
+  const [replies, setReplies] = useState<ReturnType<ListActions['getReplies']>>([]);
+  const openSearch = useCallback(() => {
+    setReplies(listRef.current?.getReplies() ?? []);
+    setSearchOpen(true);
+  }, []);
+  const replyMatches = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const matches = new Map<string, string>();
+    if (listMode && needle) for (const run of replies) {
+      if (run.state !== 'result' && run.state !== 'question') continue;
+      const title = [run.headline, ...(run.resourceTitles ?? [])].find(s => s?.toLowerCase().includes(needle));
+      if (title) matches.set(run.taskId, (run.state === 'result' ? '成果 · ' : '質問 · ') + title);
+    }
+    return matches;
+  }, [query, listMode, replies]);
   const searchResults = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return needle ? rows.filter((row) => (!listMode || row.item.type === 'task') && matchesQuery(row.item, needle)) : [];
-  }, [query, rows, listMode]);
+    if (!needle) return [];
+    const direct = rows.filter(row => (!listMode || row.item.type === 'task') && matchesQuery(row.item, needle));
+    if (!replyMatches.size) return direct;
+    return [...allRows.filter(row => row.item.type === 'task' && replyMatches.has(row.item.id)),
+      ...direct.filter(row => !replyMatches.has(row.item.id))];
+  }, [query, rows, listMode, allRows, replyMatches]);
 
   const closeSearch = () => {
     setSearchOpen(false);
@@ -444,6 +463,11 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
   };
 
   const chooseSearchResult = (row: Row) => {
+    if (replyMatches.has(row.item.id) && listRef.current?.openAgent(row.item.id)) {
+      setSearchOpen(false);
+      setQuery('');
+      return;
+    }
     revealTask(row.item.id);
     if (doneRows.some((doneRow) => doneRow.item.id === row.item.id)) setCompletedOpen(true);
     setSearchOpen(false);
@@ -744,7 +768,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       if (listMode) {
         if (mod && event.code === 'KeyF' && !document.querySelector('dialog[open]')) {
           event.preventDefault();
-          setSearchOpen(true);
+          openSearch();
         }
         return;
       }
@@ -833,7 +857,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       if (mod && event.code === 'KeyF') {
         event.preventDefault();
         setPartnerSide('self');
-        setSearchOpen(true);
+        openSearch();
         return;
       }
       if (mod && event.code === 'Slash') {
@@ -850,6 +874,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
     colorOpenId,
     helpOpen,
     searchOpen,
+    openSearch,
     navigationIds,
     activeId,
     requestFocus,
@@ -1097,7 +1122,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
           remaining={stats.remaining}
           hiddenCounts={hiddenCounts} onCollapse={toggleCollapse}
           onView={setViewMode}
-          onSearch={() => setSearchOpen(true)} onToggle={toggleDone}
+          onSearch={openSearch} onToggle={toggleDone}
           onInspect={(id, origin) => openInspector({ id, focus: 'title', returnFocus: () => {
             if (!origin.isConnected) return false;
             origin.focus({ preventScroll: true });
@@ -1162,7 +1187,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
           ref={searchButtonRef}
           type="button"
           className="ghost-btn tasks-search-btn"
-          onClick={() => { setPartnerSide('self'); setSearchOpen(true); }}
+          onClick={() => { setPartnerSide('self'); openSearch(); }}
           title="検索（⌘F）"
           aria-label="検索"
           aria-haspopup="dialog"
@@ -1377,7 +1402,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                 ref={searchRef}
                 autoFocus
                 value={query}
-                placeholder="検索"
+                placeholder={listMode ? 'タスク・成果・資料を検索' : '検索'}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -1418,7 +1443,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                           >
                             <span className="task-search-result-title">{row.item.text.trim() || '無題'}</span>
                             <span className="task-search-result-meta">
-                              {row.item.type === 'section' ? 'ラベル' : row.item.filed ? '完了済み' : parentPath(row.item, items) || 'タスク'}
+                              {replyMatches.get(row.item.id) ?? (row.item.type === 'section' ? 'ラベル' : row.item.filed ? '完了済み' : parentPath(row.item, items) || 'タスク')}
                             </span>
                           </button>
                         </li>

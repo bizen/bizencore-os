@@ -66,7 +66,8 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   const pull = useRef<Pull | null>(null);
   const dragged = useRef(false);
   const title = item.text.trim() || '無題';
-  const hasResult = run?.state === 'result';
+  const accepted = run?.state === 'result' && !!run.acceptedAt;
+  const hasResult = run?.state === 'result' && !accepted;
   const question = run?.state === 'question' && !item.done;
   const reply = hasResult || question;
   const canPull = !props.selecting && (!item.done || hasResult);
@@ -146,7 +147,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   }
 
   const progress = !item.done && !activity && item.attachments ? taskProgressDocument(item.attachments)?.text : undefined;
-  const native = run && run.state !== 'cancelled' ? runStatus(run, props.dotAuto) : undefined;
+  const native = run && !accepted && run.state !== 'cancelled' ? runStatus(run, props.dotAuto) : undefined;
   const status = submitting ? { state: 'queued', label: '依頼中' }
     : submitError ? { state: 'failed', label: '要確認' } : activity ?? native;
   const state = item.done ? 'done' : status?.state ?? (progress ? 'agent' : 'idle');
@@ -214,11 +215,11 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
           <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>
         </button>
         <button type="button" className="todo-text" aria-haspopup="dialog" aria-label={replyLabel} onClick={event => {
-          if (reply || (run?.state === 'queued' && props.dotAuto !== undefined)) open();
+          if (reply || (item.done && accepted) || (run?.state === 'queued' && props.dotAuto !== undefined)) open();
           else actions.current.onInspect(event.currentTarget);
         }}>
           <span className="todo-title">{title}</span>
-          {preview ? <span className="todo-result-preview" aria-live="polite">
+          {preview ? <span className="todo-result-preview" aria-live="polite" data-unread={!item.done && !run.viewedAt || undefined}>
             <PreviewIcon size={19} strokeWidth={1.7} aria-hidden />
             <span>{run.headline.trim() && run.headline.trim() !== title ? run.headline : `${run.botName}の${question ? '質問' : '成果'}`}</span>
             <ChevronRight size={16} aria-hidden />
@@ -227,7 +228,9 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
           </span>}
         </button>
         {collapsible && <TaskFold text={title} hidden={props.hidden} onToggle={() => actions.current.onCollapse?.()} />}
-        {canPull && !reply && <button type="button" className="todo-agent" aria-label={agentAction} aria-haspopup="dialog" title={agentAction} onClick={open}>
+        {accepted && <button type="button" className="todo-accepted" aria-label={`${title}の成果を見る`} aria-haspopup="dialog"
+          title="受け取った成果" onClick={open}><FileText size={19} aria-hidden /></button>}
+        {canPull && !reply && !accepted && <button type="button" className="todo-agent" aria-label={agentAction} aria-haspopup="dialog" title={agentAction} onClick={open}>
           <CircleDot size={21} />
         </button>}
       </div>

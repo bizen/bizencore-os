@@ -58,7 +58,7 @@
   font-size: 16px;
   line-height: 1.7;
 }
-.result-scroll .result-task, .result-scroll .result-source {
+.result-scroll .result-task, .result-scroll .result-tools button {
   max-width: 100%;
   color: var(--todo-muted);
   font-weight: 450;
@@ -92,7 +92,39 @@
 .result-scroll .context-document-content a { color: var(--action-stroke); text-underline-offset: 3px; }
 .result-scroll .context-document-content pre { border-radius: 14px; background: rgba(var(--surface-rgb), .04); }
 .result-scroll .context-document-content hr { border: 0; border-top: 1px solid var(--todo-line); }
-.result-scroll .result-source { margin-top: 14px; }
+.result-tools, .result-choices {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+.result-tools { justify-content: space-between; }
+.result-accepted {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--todo-muted);
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+.result-choices button {
+  padding: 8px 16px;
+  max-width: 100%;
+  text-align: start;
+  border-radius: 22px;
+  border: 1px solid transparent;
+  background: rgba(var(--surface-rgb), .07);
+  line-height: 1.4;
+}
+.result-choices button[aria-pressed=true] { border-color: var(--action-stroke); }
+.result-shell .result-revise {
+  width: 100%;
+  justify-content: center;
+  margin: 5px 0 -7px;
+  color: var(--todo-muted);
+  font-size: 14px;
+}
 .result-scroll details { border-top: 1px solid var(--todo-line); }
 .result-scroll summary { cursor: pointer; font-size: 15px; padding-block: 12px; }
 .result-scroll details > p { margin-bottom: 12px; white-space: pre-wrap; }

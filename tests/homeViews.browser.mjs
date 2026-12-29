@@ -13,9 +13,9 @@ try {
   await page.goto('https://todo.test/');
   const nav = page.getByRole('navigation', { name: 'タスクの表示' });
   const tab = name => nav.getByRole('button', { name, exact: true });
-  const mine = tab('自分の番');
-  const all = tab('すべて');
-  const delegated = tab('任せてる');
+  const mine = tab('自分');
+  const all = tab('ぜんぶ');
+  const delegated = tab('エージェント');
   const input = page.getByRole('textbox', { name: '新しいタスク', exact: true });
   const task = name => page.locator('.todo-text').filter({ hasText: name });
   const expectTasks = async (...names) => assert.deepEqual(await page.locator('.todo-title').allTextContents(), names);
@@ -26,6 +26,8 @@ try {
     await input.press('Escape');
   };
   const settle = () => page.waitForFunction(() => document.getAnimations().every(a => a.effect.getTiming().iterations === Infinity));
+  assert.deepEqual(await nav.locator('button').evaluateAll(buttons => buttons.map(b => b.ariaLabel)), ['ぜんぶ', '自分', 'エージェント']);
+  assert.equal(await nav.evaluate(el => getComputedStyle(el).getPropertyValue('--slide').trim()), '100%');
   assert.equal(await mine.getAttribute('aria-pressed'), 'true');
   await create('切符を予約する');
   await input.fill('入力途中');
@@ -98,6 +100,9 @@ try {
   assert.ok(await bottom() <= 440);
   await page.setViewportSize({ width: 390, height: 844 });
   await question.getByRole('textbox', { name: '回答' }).fill('朝9時');
+  await question.getByRole('button', { name: '閉じる' }).tap();
+  await task('切符を予約する').getByText('出発は何時ですか？', { exact: true }).tap();
+  assert.equal(await question.getByRole('textbox', { name: '回答' }).inputValue(), '朝9時');
   await page.getByRole('button', { name: '回答して続ける' }).tap();
   await task('切符を予約する').waitFor({ state: 'hidden' });
   assert.deepEqual(await page.evaluate(() => window.draftActions.at(-1).command), { kind: 'answer', text: '朝9時' });

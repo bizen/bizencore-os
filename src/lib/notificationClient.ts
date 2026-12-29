@@ -1,4 +1,4 @@
-export type DesktopTaskNotice = { id: string; title: string; body: string; taskId?: string; inbox?: boolean };
+export type DesktopTaskNotice = { id: string; title: string; body: string; taskId?: string; inbox?: boolean; reply?: boolean };
 type NotificationDesktopBridge = { notifyTask?: (notice: DesktopTaskNotice) => Promise<boolean>; onOpenTask?: (callback: (taskId: string | null) => void) => () => void; onOpenInbox?: (callback: () => void) => () => void };
 export const notificationDesktop = () => (window as Window & { bizencoreDesktop?: NotificationDesktopBridge }).bizencoreDesktop;
 export function notificationDeviceId(userId: string): string {

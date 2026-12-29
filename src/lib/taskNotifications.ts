@@ -1,10 +1,14 @@
 import { dateInTimeZone, isDateString, isTimeString, timeInTimeZone } from './taskDates';
 import { flattenToday, type ItemMap } from './taskModel';
 
-export type NotificationPreferences = { deadline: boolean; morning: boolean; completion: boolean; morningTime: string };
+export type NotificationPreferences = {
+  deadline: boolean; morning: boolean; completion: boolean; morningTime: string;
+  botAction?: boolean; botResult?: boolean;
+};
 export const defaultNotificationPreferences: NotificationPreferences = { deadline: false, morning: false, completion: false, morningTime: '09:00' };
-export type TaskNotice = { key: string; kind: 'deadline' | 'morning' | 'completion'; title: string; body: string; taskId?: string; inbox?: boolean; expiresAt: number };
-export const noticesEnabled = (prefs: NotificationPreferences) => prefs.deadline || prefs.morning || prefs.completion;
+export type TaskNotice = { key: string; kind: 'deadline' | 'morning' | 'completion' | 'botAction' | 'botResult'; title: string; body: string; taskId?: string; inbox?: boolean; expiresAt: number };
+export const scheduledNoticesEnabled = (prefs: NotificationPreferences) => prefs.deadline || prefs.morning || prefs.completion;
+export const noticesEnabled = (prefs: NotificationPreferences) => scheduledNoticesEnabled(prefs) || !!prefs.botAction || !!prefs.botResult;
 
 /** Convert a wall-clock deadline; reject non-existent times at a DST transition. */
 export function deadlineInstant(day: string, time: string, timeZone: string): number | null {
@@ -70,7 +74,8 @@ export function planTaskNotices(items: ItemMap, prefs: NotificationPreferences, 
   return { notices, nextCheckAt };
 }
 
-export function notificationPath(taskId?: string, inbox = false): string {
+export function notificationPath(taskId?: string, inbox = false, kind?: TaskNotice['kind']): string {
+  if (taskId && (kind === 'botAction' || kind === 'botResult')) return `/?reply=${encodeURIComponent(taskId)}`;
   if (inbox) return '/inbox';
   return taskId ? `/?task=${encodeURIComponent(taskId)}` : '/?view=today';
 }

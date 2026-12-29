@@ -59,6 +59,15 @@ export function useTerminalAgent(account: string | null) {
   const mutate = useMutation(api.agent.submit);
   const [requests, setRequests] = useState(new Map<string, Submission>());
   const inflight = useRef(new Set<string>());
+  // Unsent answers stay in this session, scoped to one account, task and question.
+  const answers = useRef(new Map<string, string>());
+  const answerKey = (run: Run) => JSON.stringify([account, run.taskId, run.botId, run.attempt, run.headline]);
+  const answerFor = (run: Run) => run.state === 'question' ? answers.current.get(answerKey(run)) : undefined;
+  function saveAnswer(run: Run, text: string) {
+    if (run.state !== 'question') return;
+    if (text) answers.current.set(answerKey(run), text);
+    else answers.current.delete(answerKey(run));
+  }
   const bots = feed?.bots ?? [];
   const dot = bots.find(bot => bot.viaMcp);
   const automatic = useBeforeExpiry(dot?.autoUntil);
@@ -101,6 +110,8 @@ export function useTerminalAgent(account: string | null) {
         update({ pending: false, error: '同期が終わってからもう一度お試しください。' });
         return false;
       }
+      const previous = runs.get(id);
+      if (previous) saveAnswer(previous, '');
       update({ pending: false });
       return true;
     } catch (error) {
@@ -111,5 +122,5 @@ export function useTerminalAgent(account: string | null) {
       inflight.current.delete(id);
     }
   }
-  return { account, bots, dot, dotMode, automatic, settingUp, pendingIds, dotPending: feed?.dotPending, ready: !!feed, runs, quick, remember, send, requests };
+  return { account, answerFor, saveAnswer, bots, dot, dotMode, automatic, settingUp, pendingIds, dotPending: feed?.dotPending, ready: !!feed, runs, quick, remember, send, requests };
 }

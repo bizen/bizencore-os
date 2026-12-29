@@ -1,6 +1,6 @@
 import type { MutationCtx } from './_generated/server';
 import { isDateString, isTimeString } from '../src/lib/taskDates';
-import { noticesEnabled } from '../src/lib/taskNotifications';
+import { scheduledNoticesEnabled } from '../src/lib/taskNotifications';
 
 type SyncPayload = { deletedAt?: number; payload: string };
 
@@ -30,7 +30,7 @@ export async function wakeNotificationChecks(ctx: MutationCtx, userId: string, i
   const devices = await ctx.db.query('notificationDevices').withIndex('by_user', q => q.eq('userId', userId)).take(20);
   for (const device of devices) {
     const { deadline, completion } = device.preferences;
-    if ((includeMorning ? noticesEnabled(device.preferences) : deadline || completion) &&
+    if ((includeMorning ? scheduledNoticesEnabled(device.preferences) : deadline || completion) &&
         (device.nextCheckAt === undefined || device.nextCheckAt > now)) {
       await ctx.db.patch(device._id, { nextCheckAt: now });
     }

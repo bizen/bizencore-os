@@ -13,7 +13,7 @@ export const deliver = internalAction({ args: { id: v.id('notificationDeliveries
     validatePushSubscription(notice.subscription);
     const publicKey = process.env.WEB_PUSH_PUBLIC_KEY, privateKey = process.env.WEB_PUSH_PRIVATE_KEY;
     if (!publicKey || !privateKey) throw Error('Web Push is not configured');
-    await webpush.sendNotification(notice.subscription, JSON.stringify({ title: notice.title, body: notice.body, tag: notice.key, path: notificationPath(notice.taskId, notice.inbox) }), {
+    await webpush.sendNotification(notice.subscription, JSON.stringify({ title: notice.title, body: notice.body, tag: notice.key, path: notificationPath(notice.taskId, notice.inbox, notice.kind) }), {
       vapidDetails: { subject: 'https://terminal.bizencore.com', publicKey, privateKey },
       TTL: Math.max(0, Math.floor((notice.expiresAt - Date.now()) / 1000)), timeout: 10_000,
     });

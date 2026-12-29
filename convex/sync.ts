@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { changedGroups, mergeItems } from "../src/lib/itemMerge";
 import { coerceAttachments } from "../src/lib/attachments";
-import { cleanupSyncedFiles } from "./fileCleanup";
+import { cleanupSyncedFiles, reconcileReplyDeletion } from "./fileCleanup";
 import { notificationStateChanged, wakeNotificationChecks } from './notificationChecks';
 import { isTimeZone } from "../src/lib/taskDates";
 import { accountActive, requireActiveAccount } from './accountAccess';
@@ -211,6 +211,7 @@ export const push = mutation({
                     payload: item.payload,
                 };
                 await ctx.db.patch(existing._id, patch);
+                if (!!existing.deletedAt !== !!patch.deletedAt) await reconcileReplyDeletion(ctx, { ...existing, ...patch });
                 await cleanupSyncedFiles(ctx, { ...existing, ...patch }, readPayload(item));
                 continue;
             }
@@ -220,12 +221,13 @@ export const push = mutation({
             checkNotifications ||= notificationStateChanged(existing, merged);
             await ctx.db.patch(existing._id, merged);
             const raw = JSON.parse(merged.payload) as PayloadItem;
-            // Folding or a retired flag from an older client can advance the version without editing Bot input.
+            if (!!existing.deletedAt !== !!merged.deletedAt) await reconcileReplyDeletion(ctx, { ...existing, ...merged });
+            // Local organization changes do not alter the information shared with the Bot.
             if (merged.updatedAt > existing.updatedAt) {
                 const previous = readPayload(existing);
                 if (previous) previous.attachments = coerceAttachments(previous.attachments);
                 const changes = previous && changedGroups(previous, raw);
-                if (changes?.every(group => group === "collapse")) {
+                if (changes?.every(group => ['collapse', 'position', 'deadline', 'today', 'color', 'estimate', 'kind', 'deleted'].includes(group))) {
                     const run = await ctx.db.query("agentRuns").withIndex("by_user_task", q =>
                         q.eq("userId", identity.subject).eq("taskId", item.itemId)).unique();
                     if (run && run.taskVersion === existing.updatedAt) {

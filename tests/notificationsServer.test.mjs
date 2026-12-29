@@ -11,7 +11,7 @@ const functions = await import(`data:text/javascript;base64,${Buffer.from(output
 const id = '662a5ff1-a990-4c90-a9bd-2a773844da3c';
 const prefs = { deadline: true, morning: false, completion: true, morningTime: '09:00' };
 function server(now = Date.parse('2026-10-23T09:00:00Z')) {
-  const rows = { notificationDevices: [], notificationDeliveries: [], syncItems: [], fileOwners: [], grokBotAssignments: [], grokBotSchedules: [], userPreferences: [{ _id: 'prefs', userId: 'alice', timeZone: 'UTC' }], accountDeletions: [] };
+  const rows = { agentRuns: [], notificationDevices: [], notificationDeliveries: [], syncItems: [], fileOwners: [], grokBotAssignments: [], grokBotSchedules: [], userPreferences: [{ _id: 'prefs', userId: 'alice', timeZone: 'UTC' }], accountDeletions: [] };
   let account = 'alice', sequence = 0; const jobs = [], fullTaskReads = [];
   const ctx = { auth: { getUserIdentity: async () => account ? { subject: account } : null },
     db: { get: async id => Object.values(rows).flat().find(r => r._id === id) ?? null,
@@ -122,4 +122,91 @@ test('web deliveries retry with bounds, discard invalid data and remove expired 
   await s.call('result', { id: delivery._id, result: 'retry' });await s.call('result', { id: delivery._id, result: 'retry' });assert.equal(delivery.status, 'failed');
   delivery.status = 'pending';await s.call('result', { id: delivery._id, result: 'expired', endpoint: 'https://web.push.apple.com/old' });assert.equal(device.preferences.deadline, true);
   delivery.status = 'pending';await s.call('result', { id: delivery._id, result: 'expired', endpoint: device.subscription.endpoint });assert.equal(device.subscription, undefined);assert.equal(device.nextCheckAt, undefined);
+});
+
+const botPrefs = { ...prefs, deadline: false, completion: false, botAction: true };
+function seedBotReply(s, state) {
+  const run = { _id: 'run1', userId: 'alice', taskId: 'task1', taskVersion: s.now, attempt: 1, state,
+    updatedAt: s.now, headline: 'private reply' };
+  s.rows.agentRuns.push(run);
+  s.seed({ id: run.taskId, text: 'private title' });
+  return run;
+}
+
+test('personal Bot questions and failures are opt-in per device, private and deduplicated per attempt', async t => {
+  const s = server();
+  t.mock.method(Date, 'now', () => s.now);
+  const run = seedBotReply(s, 'question');
+  const save = preferences => s.call('save', { deviceId: id, platform: 'desktop', preferences });
+  const pending = () => s.call('pending', { deviceId: id });
+  await save(prefs);
+  await functions.notifyAgentReply(s.ctx, run);
+  assert.equal(s.rows.notificationDeliveries.length, 0, 'existing completion opt-in does not include Bot replies');
+  s.rows.userPreferences = [];
+  await save(botPrefs);
+  assert.equal(s.rows.notificationDevices[0].nextCheckAt, undefined);
+  await functions.notifyAgentReply(s.ctx, run);
+  await functions.notifyAgentReply(s.ctx, run);
+  assert.equal(s.rows.notificationDeliveries.length, 1);
+  assert.equal(s.jobs.length, 0);
+  assert.doesNotMatch(JSON.stringify(s.rows.notificationDeliveries), /private/);
+  const [notice] = await pending();
+  assert.equal(notice.reply, true);
+  assert.equal(notice.taskId, run.taskId);
+  assert.match(notice.title, /質問/);
+  s.identify('bob');
+  assert.deepEqual(await pending(), []);
+  s.identify('alice');
+  run.attempt++;
+  assert.deepEqual(await pending(), []);
+  run.state = 'result';
+  await functions.notifyAgentReply(s.ctx, run);
+  assert.deepEqual(await pending(), [], 'results are a separate opt-in');
+  run.attempt++;
+  run.state = 'failed';
+  await functions.notifyAgentReply(s.ctx, run);
+  assert.match((await pending())[0].title, /依頼/);
+  run.viewedAt = s.now;
+  assert.deepEqual(await pending(), []);
+  assert.equal(s.fullTaskReads.length, 0);
+});
+
+test('web Bot results push immediately but retries suppress stale or handled replies', async t => {
+  const s = server();
+  t.mock.method(Date, 'now', () => s.now);
+  for (const name of ['WEB_PUSH_PUBLIC_KEY', 'WEB_PUSH_PRIVATE_KEY']) {
+    const previous = process.env[name];
+    process.env[name] = 'stub';
+    t.after(() => { if (previous === undefined) delete process.env[name]; else process.env[name] = previous; });
+  }
+  const run = seedBotReply(s, 'result');
+  const subscription = { endpoint: 'https://web.push.apple.com/test', keys: { p256dh: 'a'.repeat(87), auth: 'b'.repeat(22) } };
+  const save = botResult => s.call('save', { deviceId: id, platform: 'web', subscription,
+    preferences: { ...botPrefs, botResult } });
+  await save(true);
+  await functions.notifyAgentReply(s.ctx, run);
+  await functions.notifyAgentReply(s.ctx, run);
+  const deliveryId = s.rows.notificationDeliveries[0]._id;
+  assert.deepEqual(s.jobs, [{ name: 'pushNotifications:deliver', delay: 0, args: { id: deliveryId } }]);
+  const deliver = () => s.call('delivery', { id: deliveryId });
+  assert.equal((await deliver()).kind, 'botResult');
+  for (const field of ['viewedAt', 'acceptedAt', 'purgeAt']) {
+    run[field] = s.now;
+    assert.equal(await deliver(), null);
+    delete run[field];
+  }
+  const task = s.rows.syncItems[0];
+  task.updatedAt++;
+  assert.equal(await deliver(), null);
+  task.updatedAt--;
+  task.deletedAt = s.now;
+  assert.equal(await deliver(), null);
+  delete task.deletedAt;
+  const payload = task.payload;
+  task.payload = JSON.stringify({ ...JSON.parse(payload), done: true });
+  assert.equal(await deliver(), null);
+  task.payload = payload;
+  assert.ok(await deliver());
+  await save(false);
+  assert.equal(await deliver(), null);
 });

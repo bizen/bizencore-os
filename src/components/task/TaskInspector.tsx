@@ -522,7 +522,7 @@ export function TaskInspector(props: TaskInspectorProps) {
               <Trash2 />タスクを削除
             </button>}
             {deleting === items && <div className="intent-delete-confirm">
-              <p>このタスクと子タスクを削除しますか？</p>
+              <p>このタスクと子タスクを削除しますか？ Botの返信は削除の同期から24時間後に消去されます。</p>
               <button type="button" onClick={() => setDeleting(null)}>キャンセル</button>
               <button type="button" className="intent-delete" onClick={() => onRemove(item.id)}>削除する</button>
             </div>}

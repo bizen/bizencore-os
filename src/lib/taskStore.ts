@@ -477,6 +477,25 @@ export const taskStore = {
     return item.id;
   },
 
+  // Save the draft and linked materials as a single undoable task, or leave the original untouched.
+  reuseReply(text: string, title: string, draft: string, resources: { title: string; url: string }[], assignedDate?: string) {
+    const balanced = withRebalanced(state.items, null);
+    const item = blankItem(null, orderForPosition(balanced.items, null, siblings(balanced.items, null).length), 'task');
+    item.text = text;
+    item.assignedDate = assignedDate;
+    item.attachments = [];
+    for (const input of [{ title, text: draft }, ...resources]) {
+      const attachment = attachmentFrom(input, 'ai', newId(), item.createdAt);
+      if (!attachment) return null;
+      item.attachments.push(attachment);
+    }
+    if (contextStorageError(item.attachments)) return null;
+    const next = withPatches([...balanced.patches, item]);
+    if (!writeNow(next)) return null;
+    commit(next);
+    return item.id;
+  },
+
   addSection(): string {
     return taskStore.insertAfter(null, { type: 'section' });
   },

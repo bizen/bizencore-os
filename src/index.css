@@ -4078,7 +4078,7 @@ a.context-title:hover {
   user-select: none;
   -webkit-user-select: none;
 }
-.todo-views[data-view=all] { --slide: 100%; }
+.todo-views[data-view=mine] { --slide: 100%; }
 .todo-views[data-view=delegated] { --slide: 200%; }
 .todo-views::before {
   content: '';
@@ -4106,12 +4106,17 @@ a.context-title:hover {
 }
 .todo-views [aria-pressed=true] { color: var(--action-stroke); }
 .todo-view-name {
+  max-width: 100%;
   display: flex;
   align-items: baseline;
   gap: 4px;
   font-size: .75rem;
   line-height: 16px;
   letter-spacing: -.025em;
+}
+@media (max-width: 359px) {
+  .todo-views { width: calc(100% - 20px); }
+  .todo-view-name { gap: 2px; font-size: .6875rem; }
 }
 .todo-view-name > span {
   overflow: hidden;
@@ -4903,3 +4908,15 @@ a.context-title:hover {
   .app-shell--todo .view-switch-btn { font-size: 13px; }
   .app-shell--todo .todo[data-editing] .todo-header:has(.app-update-btn) .edit-lists span { display: none; }
 }
+
+.agent-materials {
+  margin: 8px 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.agent-materials legend { font-weight: 600; }
+.agent-materials label { display: flex; gap: 10px; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.agent-materials input { accent-color: white; flex: none; }
+.agent-timeline summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+.agent-timeline > div { display: flex; flex-wrap: wrap; justify-content: space-between; font-size: 14px; font-variant-numeric: tabular-nums; }

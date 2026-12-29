@@ -3,6 +3,14 @@ import { v } from "convex/values";
 
 import { notificationPreferences, pushSubscription, noticeFields } from './notificationFields';
 
+export const replyResources = v.array(v.object({ title: v.string(), url: v.string() }));
+const attemptTimes = v.object({
+    attempt: v.number(), submittedAt: v.number(), eventAt: v.optional(v.number()),
+    deliveredAt: v.optional(v.number()), claimedAt: v.optional(v.number()),
+    repliedAt: v.optional(v.number()), viewedAt: v.optional(v.number()), acceptedAt: v.optional(v.number()),
+    outcome: v.optional(v.string()), disposition: v.optional(v.union(v.literal('continue'), v.literal('complete'))),
+});
+
 export default defineSchema({
     notificationDevices: defineTable({ userId: v.string(), deviceId: v.string(), platform: v.union(v.literal('web'), v.literal('desktop')),
         preferences: notificationPreferences, subscription: v.optional(pushSubscription), enabledAt: v.number(), nextCheckAt: v.optional(v.number()),
@@ -88,16 +96,22 @@ export default defineSchema({
             v.literal('failed'), v.literal('cancelled')),
         headline: v.string(),
         requestId: v.optional(v.string()),
+        fileKey: v.optional(v.string()), purgeAt: v.optional(v.number()),
+        resourceTitles: v.optional(v.array(v.string())),
+        acceptedAt: v.optional(v.number()), viewedAt: v.optional(v.number()),
+        times: v.optional(attemptTimes),
         event: v.optional(v.object({
             id: v.string(), subscriptionId: v.string(), at: v.number(), tries: v.number(),
             state: v.union(v.literal('pending'), v.literal('sent'), v.literal('failed')),
         })),
-    }).index('by_bot_request', ['botId', 'requestId'])
+    }).index('by_file_key', ['fileKey']).index('by_bot_request', ['botId', 'requestId'])
       .index('by_user', ['userId']).index('by_user_task', ['userId', 'taskId'])
       .index('by_bot_state', ['botId', 'state', 'updatedAt']),
     agentContent: defineTable({
         userId: v.string(), answers: v.array(v.object({ question: v.string(), answer: v.string() })),
         context: v.optional(v.string()), draft: v.optional(v.string()), revision: v.optional(v.string()),
+        choices: v.optional(v.array(v.string())), resources: v.optional(replyResources),
+        sharedIds: v.optional(v.array(v.string())), previousTimes: v.optional(v.array(attemptTimes)),
     }).index('by_user', ['userId']),
     taskWork: defineTable({
         userId: v.string(), taskId: v.string(), key: v.string(), text: v.string(),

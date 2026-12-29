@@ -1,11 +1,12 @@
 import { Check, Copy, Download, FileText, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { DocumentProps } from './DocumentMarkdown';
 const DocumentMarkdown = lazy(() => import('./DocumentMarkdown').catch(() => ({
-  default: ({ text }: { text: string }) => <p className="context-document-loading">{text}</p>,
+  default: ({ text }: DocumentProps) => <p className="context-document-loading">{text}</p>,
 })));
 
-export function DocumentBody({ text, resources }: { text: string; resources?: boolean }) {
+export function DocumentBody({ text, resources }: DocumentProps) {
   return <Suspense fallback={<p className="context-document-loading">{text}</p>}>
     <DocumentMarkdown text={text} resources={resources} />
   </Suspense>;

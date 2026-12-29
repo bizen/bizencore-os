@@ -1,9 +1,13 @@
 import { ConvexError, v, type Infer } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
+import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import { accountActive } from './accountAccess';
 import { loadItem } from './mcpTasks';
+import { attachmentLabel, liveAttachments } from '../src/lib/attachments';
+import { parseReplyExtras, resourceUrl } from '../shared/agentReply';
+import { notifyAgentReply } from './notifications';
+import { replyResources } from './schema';
 
 const owner = { expectedUserId: v.string() };
 const target = { ...owner, taskId: v.string() };
@@ -44,6 +48,9 @@ export const list = query({
         const identity = await ctx.auth.getUserIdentity();
         if (identity?.subject !== expectedUserId || !await accountActive(ctx, expectedUserId)) return null;
         const rows = await ctx.db.query('agentRuns').withIndex('by_user', q => q.eq('userId', expectedUserId)).collect();
+        // Pre-retention replies can belong to tasks deleted before cleanup was introduced.
+        const visible = await Promise.all(rows.map(async row =>
+            !row.purgeAt && (!!row.times || !!await loadItem(ctx, expectedUserId, row.taskId))));
         const bots = await botsFor(ctx, expectedUserId);
         const dot = bots.find(bot => bot.viaMcp);
         return {
@@ -52,8 +59,9 @@ export const list = query({
                 autoRequestIds: bot.autoRequestIds && (bot.autoPendingUntil ?? 0) > Date.now()
                     ? selectedRequests(bot, rows, bot.autoRequestIds).map(row => row.requestId) : undefined,
                 autoPendingUntil: bot.autoPendingUntil, autoUntil: bot.subscription?.expiresAt })),
-            runs: rows.map(({ taskId, attempt, taskVersion, state, headline, botId, botName, requestId, event }) =>
-                ({ taskId, attempt, taskVersion, state, headline, botId, botName, requestId, delivery: event?.state,
+            runs: rows.filter((_, i) => visible[i]).map(({ taskId, attempt, taskVersion, state, headline, botId, botName,
+                requestId, event, acceptedAt, viewedAt, resourceTitles, updatedAt }) =>
+                ({ taskId, attempt, taskVersion, state, headline, botId, botName, requestId, acceptedAt, viewedAt, resourceTitles, updatedAt, delivery: event?.state,
                     renotifyAt: event && event.state !== 'failed' ? event.at + 30_000 : undefined })) };
     },
 });
@@ -64,8 +72,69 @@ export const detail = query({
         await requireOwner(ctx, expectedUserId);
         const run = await runFor(ctx, expectedUserId, taskId);
         const content = run && await ctx.db.get(run.contentId);
-        if (!run || !content || content.userId !== expectedUserId) return null;
-        return { attempt: run.attempt, context: content.context, draft: content.draft, answers: content.answers };
+        if (!run || run.purgeAt || !content || content.userId !== expectedUserId || !await loadItem(ctx, expectedUserId, taskId)) return null;
+        return { attempt: run.attempt, context: content.context, draft: content.draft, answers: content.answers,
+            choices: content.choices, resources: content.resources, sharedIds: content.sharedIds, times: run.times };
+    },
+});
+
+type Run = Doc<'agentRuns'>;
+function timing(run: Run): NonNullable<Run['times']> {
+    return run.times ?? { attempt: run.attempt, submittedAt: run._creationTime };
+}
+
+export const receive = mutation({
+    args: { ...target, attempt: v.number(), action: v.union(v.literal('view'), v.literal('continue'), v.literal('complete')) },
+    handler: async (ctx, { expectedUserId, taskId, attempt, action }) => {
+        await requireOwner(ctx, expectedUserId);
+        const run = await runFor(ctx, expectedUserId, taskId);
+        if (!run || run.purgeAt || run.attempt !== attempt || !['result', 'failed', 'question'].includes(run.state)) return false;
+        const item = await loadItem(ctx, expectedUserId, taskId);
+        if (!item) return false;
+        const now = Date.now();
+        const viewedAt = run.viewedAt ?? now;
+        const times = { ...timing(run), viewedAt };
+        if (action === 'view') {
+            if (!run.viewedAt) await ctx.db.patch(run._id, { viewedAt, times });
+        } else {
+            if (run.state !== 'result' || item.done || (!run.acceptedAt && item.updatedAt !== run.taskVersion)) return false;
+            if (!run.acceptedAt) await ctx.db.patch(run._id, { viewedAt, acceptedAt: now,
+                times: { ...times, acceptedAt: now, disposition: action } });
+        }
+        return true;
+    },
+});
+
+async function selectedMaterials(ctx: QueryCtx, userId: string, taskId: string, ids: string[]) {
+    if (!ids.length) return [];
+    if (ids.length > 10 || new Set(ids).size !== ids.length) return null;
+    const live = liveAttachments((await loadItem(ctx, userId, taskId))?.attachments);
+    const materials = [];
+    for (const id of ids) {
+        const att = live.find(a => a.id === id);
+        if (!att || (att.kind === 'link' && !resourceUrl(att.url ?? '')) || (att.kind === 'text' && !att.text)) return null;
+        if (att.kind === 'file') {
+            const owner = await ctx.db.query('fileOwners').withIndex('by_user_item', q => q.eq('userId', userId)
+                .eq('itemId', taskId)).filter(q => q.eq(q.field('attachmentId'), id)).first();
+            if (!owner || owner.storageId !== att.storageId || !await ctx.db.system.get(owner.storageId)) return null;
+        }
+        materials.push(att);
+    }
+    return materials;
+}
+
+// Signed-in users choose attachments. The Bot receives a temporary capability only while this attempt is running.
+export const sharedFile = internalQuery({
+    args: { key: v.string(), index: v.number() },
+    handler: async (ctx, { key, index }) => {
+        const run = await ctx.db.query('agentRuns').withIndex('by_file_key', q => q.eq('fileKey', key)).unique();
+        if (!run || run.state !== 'running' || run.purgeAt || timing(run).submittedAt + lifetime <= Date.now()
+            || !await accountActive(ctx, run.userId) || !await taskInput(ctx, run.userId, run.taskId, run.taskVersion)) return null;
+        const content = await ctx.db.get(run.contentId);
+        const id = content?.sharedIds?.[index];
+        if (!id || content?.userId !== run.userId) return null;
+        const file = (await selectedMaterials(ctx, run.userId, run.taskId, [id]))?.[0];
+        return file?.kind === 'file' && file.storageId ? ctx.db.system.normalizeId('_storage', file.storageId) : null;
     },
 });
 
@@ -77,19 +146,19 @@ async function taskInput(ctx: QueryCtx, userId: string, taskId: string, version:
 
 export const submit = mutation({
     args: { ...target, taskVersion: v.number(), expectedAttempt: v.number(), command: v.union(
-        v.object({ kind: v.literal('start'), botId: v.id('agentBots') }), v.object({ kind: v.literal('retry') }),
+        v.object({ kind: v.literal('start'), botId: v.id('agentBots'), sharedIds: v.optional(v.array(v.string())) }), v.object({ kind: v.literal('retry') }),
         v.object({ kind: v.literal('answer'), text: v.string() }), v.object({ kind: v.literal('revise'), text: v.string() }),
         v.object({ kind: v.literal('cancel') }),
     ) },
     handler: async (ctx, { expectedUserId: userId, taskId, taskVersion, expectedAttempt, command }) => {
         await requireOwner(ctx, userId);
         const run = await runFor(ctx, userId, taskId);
-        if ((run?.attempt ?? 0) !== expectedAttempt) throw new ConvexError('別の画面で依頼が更新されました。');
+        if (run?.purgeAt || (run?.attempt ?? 0) !== expectedAttempt) throw new ConvexError('別の画面で依頼が更新されました。');
         const now = Date.now();
         const active = run?.state === 'queued' || run?.state === 'running';
         if (command.kind === 'cancel') {
             if (run && (active || run.state === 'question' || run.state === 'failed')) {
-                await ctx.db.patch(run._id, { state: 'cancelled', headline: '依頼を取り消しました', updatedAt: now });
+                await ctx.db.patch(run._id, { state: 'cancelled', fileKey: undefined, headline: '依頼を取り消しました', updatedAt: now });
             }
             return 'ok' as const;
         }
@@ -106,6 +175,10 @@ export const submit = mutation({
         if (!reset && run?.taskVersion !== taskVersion) throw new ConvexError(changed);
         if (reset && run?.taskVersion === taskVersion && run.state !== 'cancelled' && await ctx.db.get(run.botId)) throw new ConvexError('すでに依頼があります。');
         if (command.kind === 'retry' && run?.state !== 'failed') throw new ConvexError('再試行できません。');
+        const sharedIds = reset ? command.sharedIds : content?.sharedIds;
+        if (sharedIds?.length && !await selectedMaterials(ctx, userId, taskId, sharedIds)) {
+            throw new ConvexError('共有資料を確認してください。1回に10件まで送れます。');
+        }
         const answers = reset ? [] : [...(content?.answers ?? [])];
         let revision = reset ? undefined : content?.revision;
         if ('text' in command) {
@@ -120,11 +193,14 @@ export const submit = mutation({
             }
         }
         const contentId = run?.contentId ?? await ctx.db.insert('agentContent', { userId, answers });
-        if (run) await ctx.db.patch(contentId, { answers, revision, context: undefined, draft: reset ? undefined : content?.draft });
+        await ctx.db.patch(contentId, { answers, revision, sharedIds, context: undefined, choices: undefined,
+            resources: undefined, draft: reset ? undefined : content?.draft,
+            previousTimes: run ? [...(content?.previousTimes ?? []), timing(run)].slice(-50) : undefined });
         const attempt = expectedAttempt + 1;
         const requestId = bot.viaMcp ? crypto.randomUUID() : undefined;
         const event = newEvent(bot, now);
-        const next = { requestId, event, userId, botId: bot._id, botName: bot.name, taskId, taskVersion, attempt, contentId, updatedAt: now, state: 'queued' as const, headline: '' };
+        const next = { requestId, event, times: { attempt, submittedAt: now, eventAt: event?.at },
+            viewedAt: undefined, acceptedAt: undefined, fileKey: undefined, resourceTitles: undefined, userId, botId: bot._id, botName: bot.name, taskId, taskVersion, attempt, contentId, updatedAt: now, state: 'queued' as const, headline: '' };
         const id = run?._id ?? await ctx.db.insert('agentRuns', next);
         if (run) await ctx.db.patch(id, next);
         if (event) await ctx.scheduler.runAfter(0, internal.dotDelivery.send, { id, eventId: event.id });
@@ -136,10 +212,18 @@ export const submit = mutation({
     },
 });
 
+async function finish(ctx: MutationCtx, run: Run, state: 'result' | 'question' | 'failed', headline: string, resourceTitles?: string[]) {
+    const now = Date.now();
+    const patch = { state, headline, resourceTitles, fileKey: undefined, updatedAt: now,
+        times: { ...timing(run), outcome: state, repliedAt: now } };
+    await ctx.db.patch(run._id, patch);
+    await notifyAgentReply(ctx, { ...run, ...patch });
+}
+
 async function currentInput(ctx: MutationCtx, run: Doc<'agentRuns'>) {
     if (!await accountActive(ctx, run.userId)) return null;
     const task = await taskInput(ctx, run.userId, run.taskId, run.taskVersion);
-    if (!task) await ctx.db.patch(run._id, { state: 'failed', headline: changed, updatedAt: Date.now() });
+    if (!task && !run.purgeAt) await finish(ctx, run, 'failed', changed);
     return task;
 }
 
@@ -148,7 +232,7 @@ export const expire = internalMutation({
     handler: async (ctx, { id, attempt }) => {
         const run = await ctx.db.get(id);
         if (run?.attempt === attempt && (run.state === 'queued' || run.state === 'running')) {
-            await ctx.db.patch(id, { state: 'failed', headline: '24時間以内に結果が届きませんでした。', updatedAt: Date.now() });
+            await finish(ctx, run, 'failed', '24時間以内に結果が届きませんでした。');
         }
     },
 });
@@ -202,7 +286,7 @@ export const disconnect = mutation({
         await ctx.db.delete(botId);
         for (const state of ['queued', 'running', 'question'] as const) {
             const rows = await ctx.db.query('agentRuns').withIndex('by_bot_state', q => q.eq('botId', botId).eq('state', state)).collect();
-            for (const row of rows) await ctx.db.patch(row._id, { state: 'cancelled', headline: '', updatedAt: Date.now() });
+            for (const row of rows) await ctx.db.patch(row._id, { state: 'cancelled', fileKey: undefined, headline: '', updatedAt: Date.now() });
         }
     },
 });
@@ -242,16 +326,30 @@ export const claim = internalMutation({
         const task = await currentInput(ctx, run);
         const content = await ctx.db.get(run.contentId);
         if (!task || content?.userId !== bot.userId) return { job: null };
-        await ctx.db.patch(run._id, { state: 'running', updatedAt: Date.now() });
-        return { job: { taskId: run.taskId, attempt: run.attempt, ...task, answers: content.answers,
+        const materials = await selectedMaterials(ctx, bot.userId, run.taskId, content.sharedIds ?? []);
+        const site = process.env.CONVEX_SITE_URL;
+        const fileKey = materials?.some(a => a.kind === 'file') ? crypto.randomUUID() : undefined;
+        if (!materials || (fileKey && !site)) {
+            await finish(ctx, run, 'failed', '共有する資料を確認してください。');
+            return { job: null };
+        }
+        const attachments = materials.map((att, index) => ({
+            kind: att.kind, title: attachmentLabel(att),
+            ...(att.kind === 'text' ? { text: att.text } : {
+                url: att.kind === 'file' ? `${site}/agent/material?key=${fileKey}&index=${index}` : att.url }),
+        }));
+        const now = Date.now();
+        await ctx.db.patch(run._id, { state: 'running', fileKey, updatedAt: now, times: { ...timing(run), claimedAt: now } });
+        return { job: { ...(attachments.length ? { attachments } : {}), taskId: run.taskId, attempt: run.attempt, ...task, answers: content.answers,
             previousDraft: content.draft, revision: content.revision } };
     },
 });
 
 export const report = internalMutation({
     args: { credential, taskId: v.string(), attempt: v.number(), headline: v.string(), body: v.string(),
+        choices: v.optional(v.array(v.string())), resources: v.optional(replyResources),
         kind: v.union(v.literal('progress'), v.literal('question'), v.literal('result'), v.literal('failed')) },
-    handler: async (ctx, { credential, taskId, attempt, kind, headline, body }) => {
+    handler: async (ctx, { credential, taskId, attempt, kind, headline, body, choices, resources }) => {
         const bot = await authenticatedBot(ctx, credential);
         if (!bot) return null;
         const run = await runFor(ctx, bot.userId, taskId);
@@ -259,9 +357,20 @@ export const report = internalMutation({
         const content = await ctx.db.get(run.contentId);
         if (content?.userId !== bot.userId) return false;
         if (kind === 'question' && content.answers.length >= 20) return false;
-        if (kind === 'result') await ctx.db.patch(run.contentId, { draft: body, revision: undefined, context: undefined });
-        else await ctx.db.patch(run.contentId, { context: body });
-        await ctx.db.patch(run._id, { state: kind === 'progress' ? 'running' : kind, headline, updatedAt: Date.now() });
+        const extras = parseReplyExtras(kind, choices, resources);
+        if (!extras) return false;
+        if (kind === 'result') await ctx.db.patch(run.contentId, { draft: body, revision: undefined, context: undefined, resources: extras.resources });
+        else await ctx.db.patch(run.contentId, { context: body, choices: extras.choices, resources: extras.resources });
+        if (kind === 'progress') await ctx.db.patch(run._id, { headline, updatedAt: Date.now() });
+        else {
+            const titles = new Set(extras.resources?.map(r => r.title));
+            // Older Bots still use Markdown links instead of structured resources.
+            for (const match of body.matchAll(/\[([^\]\n]{1,120})\]\((https?:\/\/[^\s)]+)\)/gi)) {
+                if (titles.size >= 20) break;
+                if (match[1].trim() && resourceUrl(match[2])) titles.add(match[1].trim());
+            }
+            await finish(ctx, run, kind, headline, titles.size ? [...titles] : undefined);
+        }
         return true;
     },
 });
@@ -319,7 +428,7 @@ export const subscribe = internalMutation({
             for (const row of selectedRequests(bot, await queuedFor(ctx, bot), bot.autoRequestIds)) {
                 const event = newEvent({ ...bot, subscription }, Date.now());
                 if (!event || !await currentInput(ctx, row)) continue;
-                await ctx.db.patch(row._id, { event });
+                await ctx.db.patch(row._id, { event, times: { ...timing(row), eventAt: event.at } });
                 await ctx.scheduler.runAfter(0, internal.dotDelivery.send, { id: row._id, eventId: event.id });
             }
         }
@@ -366,7 +475,7 @@ export const renotify = mutation({
             throw new ConvexError('再通知は前回の通知から30秒後にできます。');
         }
         if (!await currentInput(ctx, run)) return;
-        await ctx.db.patch(run._id, { event });
+        await ctx.db.patch(run._id, { event, times: { ...timing(run), eventAt: event.at, deliveredAt: undefined } });
         await ctx.scheduler.runAfter(0, internal.dotDelivery.send, { id: run._id, eventId: event.id });
     },
 });
@@ -390,14 +499,16 @@ export const deliveryResult = internalMutation({
     args: { ...delivery, status: v.number() },
     handler: async (ctx, { id, eventId, status }) => {
         const run = await ctx.db.get(id);
-        if (run?.event?.id !== eventId || run.event.state !== 'pending' || run.state !== 'queued') return;
+        if (run?.event?.id !== eventId || run.event.state !== 'pending') return;
+        if (run.state !== 'queued' && (status < 200 || status >= 300)) return;
         const bot = await ctx.db.get(run.botId);
         if (bot?.subscription?.id !== run.event.subscriptionId) return;
         if (status === 410) return await stopAuto(ctx, bot);
         const retryable = !status || status === 408 || status === 429 || status >= 500;
         const delay = retryable && [5_000, 30_000, 120_000, 600_000][run.event.tries];
         const state = status >= 200 && status < 300 ? 'sent' : delay ? 'pending' : 'failed';
-        await ctx.db.patch(id, { event: { ...run.event, state, tries: run.event.tries + 1 } });
+        await ctx.db.patch(id, { event: { ...run.event, state, tries: run.event.tries + 1 },
+            times: { ...timing(run), deliveredAt: state === 'sent' ? Date.now() : undefined } });
         if (delay) await ctx.scheduler.runAfter(delay, internal.dotDelivery.send, { id, eventId });
     },
 });

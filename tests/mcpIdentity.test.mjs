@@ -58,9 +58,19 @@ test('Dot tools opt in on the web host and use only the dedicated queue', async 
   assert.deepEqual(await result('claim_dot_job', { request_id: requestId }), { job: null });
   const report = { taskId: 't1', attempt: 1, headline: '完成', kind: 'result', body: '本文' };
   assert.deepEqual(await result('report_dot_job', report), { accepted: true });
-  for (const invalid of [{ body: '  ' }, { attempt: 0 }, { headline: 'x'.repeat(121) }, { kind: 'complete' }]) {
+  const file = { title: '比較表', url: 'https://example.org/prices.xlsx' };
+  const question = { ...report, kind: 'question', headline: '何名ですか？', choices: ['4人', '8人'], resources: [file] };
+  assert.deepEqual(await result('report_dot_job', question), { accepted: true });
+  for (const invalid of [
+    { body: '  ' }, { attempt: 0 }, { headline: 'x'.repeat(121) }, { kind: 'complete' },
+    { choices: ['結果には選択肢なし'] }, { kind: 'question', choices: [' '] },
+    { kind: 'question', choices: Array(9).fill('あり') },
+    { resources: Array(11).fill(file) }, { kind: 'progress', resources: [file] },
+    { resources: [{ ...file, url: 'javascript:alert(1)' }] },
+    { resources: [{ ...file, url: 'https://me:secret@example.org/' }] },
+  ]) {
     const response = await call('report_dot_job', { ...report, ...invalid });
     assert.ok(response.error || response.result.isError);
   }
-  assert.deepEqual(calls, [['dot/connect', {}], ['dot/claim', { requestId }], ['dot/report', report]]);
+  assert.deepEqual(calls, [['dot/connect', {}], ['dot/claim', { requestId }], ['dot/report', report], ['dot/report', question]]);
 });

@@ -16,7 +16,7 @@ import { diagnoseAgents } from './agent-diagnostics.mjs';
 import { createConversationRegistry } from './conversation-registry.mjs';
 import { captureOwnedCodexProcessSession } from './conversations.mjs';
 import { attachDesktopLifecycle, restoreWindowBounds } from './lifecycle.mjs';
-import { createDesktopNotifications, externalWebUrl } from './notifications.mjs';
+import { botReplyUrl, createDesktopNotifications, externalWebUrl } from './notifications.mjs';
 import { installMacAuthentication } from './mac-auth.mjs';
 import { createTaskStartRequests } from './task-start-requests.mjs';
 import { createDesktopMcp } from './dev-mcp.mjs';
@@ -298,6 +298,10 @@ command('notify-task', (_event, value) => {
   return notifications.notifyTask(value, () => {
     try { accessState.require(); } catch { return; }
     if (accessState.generation !== generation || !window || window.isDestroyed()) return;
+    if (value.reply) {
+      void shell.openExternal(botReplyUrl(value.taskId)).catch(() => {});
+      return;
+    }
     if (window.isMinimized()) window.restore(); window.show(); window.focus();
     if (value.inbox) send('bizencore:open-inbox');
     else send('bizencore:open-task', value.taskId ?? null);

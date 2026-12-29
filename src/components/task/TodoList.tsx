@@ -1,9 +1,9 @@
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useQuery } from 'convex/react';
 import { activitiesByTask, taskTurn, type AgentInbox } from '../../lib/taskActivity';
-import { BotConnections, CopyBotTask } from './BotConnections';
+import { BotConnections, BotDemo, CopyBotTask } from './BotConnections';
 import { DraftPanel } from './DraftPanel';
-import { runStatus, useTerminalAgent, type TerminalAgent } from './useTerminalAgent';
+import { runStatus, useBeforeExpiry, useTerminalAgent, type TerminalAgent } from './useTerminalAgent';
 import { WorkCard } from './TaskWork';
 import { ArrowUp, CalendarDays, Check, ChevronLeft, ListFilter, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, Search, Send, Settings2, Tag, UserRound, X } from 'lucide-react';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
@@ -12,6 +12,8 @@ import { api } from '../../../convex/_generated/api';
 import { useBatchEdit } from './BatchEdit';
 import { isCloudConfigured } from '../../lib/cloudConfig';
 import type { ViewMode } from '../../pages/TasksPage';
+import { liveAttachments } from '../../lib/attachments';
+import { ReplyList } from './ReplyList';
 import { TodoRow } from './TodoRow';
 import { isLive, type Item, type ItemMap, type Row } from '../../lib/taskModel';
 import { taskStore } from '../../lib/taskStore';
@@ -21,14 +23,15 @@ import { AppUpdateButton } from '../AppUpdateButton';
 import { TaskHandoff } from './TaskInspector';
 
 export type ListActions = {
-  openAgent: (taskId: string) => void;
+  getReplies: () => Array<{ taskId: string; state: string; headline?: string; resourceTitles?: string[] }>;
+  openAgent: (taskId: string) => boolean;
   deleteConfirmed: (taskId: string) => void;
 };
 
 const views = [
-  { id: 'mine', name: '自分の番', icon: UserRound },
-  { id: 'all', name: 'すべて', icon: ListChecks },
-  { id: 'delegated', name: '任せてる', icon: Send },
+  { id: 'all', name: 'ぜんぶ', icon: ListChecks },
+  { id: 'mine', name: '自分', icon: UserRound },
+  { id: 'delegated', name: 'エージェント', icon: Send },
 ] as const;
 type Lens = typeof views[number]['id'];
 
@@ -94,6 +97,9 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
   const selected = agentId ? activity.get(agentId) : undefined;
   const completions = new Map(inbox?.recentCompletions?.map(row => [row.taskId, row.headline || row.summary]));
   const counts = { mine: 0, all: 0, delegated: 0 };
+  const priority = new Map<string, number>();
+  const unread = new Map<string, number>();
+  const pairing = useBeforeExpiry(agent?.dotPending?.expiresAt);
   const tasks = filtered ? [] : rows.filter(row => row.item.type === 'task');
   for (const row of allRows) {
     const { item } = row;
@@ -107,21 +113,68 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       counts.all++;
       if (turn) counts[turn]++;
     }
-    if (filtered && turn === current) tasks.push(row);
+    if (!item.done && !activity.has(item.id) && (run?.state === 'question' || (run?.state === 'result' && !run.acceptedAt)) && !run.viewedAt) {
+      unread.set(item.id, run.attempt);
+    }
+    if (filtered && turn === current) {
+      tasks.push(row);
+      if (current === 'mine') {
+        if (status === 'waiting' && (run?.state === 'question' || activity.has(item.id))) priority.set(item.id, 0);
+        else if (status === 'result' && !run?.acceptedAt) priority.set(item.id, 1);
+        else if (status === 'failed' || status === 'waiting') priority.set(item.id, 2);
+      }
+    }
   }
+  // A stable sort only changes the home projection. The task tree keeps its original order.
+  if (priority.size) tasks.sort((a, b) => {
+    const first = priority.get(a.item.id) ?? 3;
+    const second = priority.get(b.item.id) ?? 3;
+    if (first !== second || first >= 2) return first - second;
+    return (agent?.runs.get(b.item.id)?.updatedAt ?? 0) - (agent?.runs.get(a.item.id)?.updatedAt ?? 0);
+  });
   const batch = useBatchEdit(tasks, items, todayDate, id => {
     const state = agent?.runs.get(id)?.state;
     return activity.has(id) || !!agent?.requests.get(id)?.pending ||
       state === 'queued' || state === 'running' || state === 'question';
   });
 
+  const openAgent = (taskId: string) => {
+    if (!isLive(items[taskId]) || items[taskId].type !== 'task' || editing || batch.active) return false;
+    if (!tasks.some(row => row.item.id === taskId)) switchTo('all');
+    setPanel({ taskId, workId: activity.get(taskId)?.work.id });
+    return true;
+  };
   useImperativeHandle(listRef, () => ({
-    openAgent: taskId => {
-      if (filtered && !tasks.some(row => row.item.id === taskId)) switchTo('all');
-      setPanel({ taskId, workId: activity.get(taskId)?.work.id });
-    },
+    getReplies: () => Array.from(agent?.runs.values() ?? []),
+    openAgent,
     deleteConfirmed: batch.deleteConfirmed,
   }));
+
+  const incomingId = new URLSearchParams(window.location.search).get('reply');
+  const incoming = incomingId && agent?.runs.get(incomingId);
+  const target = incoming && account && agent?.ready && !editing && !batch.active &&
+    !activity.has(incoming.taskId) && isLive(items[incoming.taskId]) && items[incoming.taskId].type === 'task' &&
+    (incoming.state === 'result' || incoming.state === 'question' || incoming.state === 'failed') ? incoming.taskId : null;
+  const destination = target && items[target].done ? 'all' : 'mine';
+  useEffect(() => {
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('reply') !== target) return;
+      url.searchParams.delete('reply');
+      history.replaceState(history.state, '', url);
+      setLens(destination);
+      onView('all');
+      setPanel({ taskId: target });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target, destination, onView]);
+
+  // Search can land on a child of a folded parent. Reveal just this row for the
+  // lifetime of its panel, without changing the user's saved folds.
+  if (current === 'all' && isLive(task) && !tasks.some(row => row.item.id === task.id)) {
+    tasks.push({ item: task, depth: 0 });
+  }
 
   useEffect(() => {
     const dismiss = (event: globalThis.PointerEvent) => {
@@ -144,6 +197,8 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       {editing && <button className="edit-lists" aria-label="リストを選択" type="button" onClick={() => picker.current?.showModal()}>
         <Tag size={18} /><span>{label?.text.trim() || 'リスト'}</span>
       </button>}
+      {!editing && (pairing || agent?.settingUp) && <button className="bot-resume" type="button"
+        onClick={() => connections.current?.showModal()}><CircleDot size={17} />Dotの設定を続ける</button>}
       <AppUpdateButton />
       <details ref={menu} className="todo-options" onKeyDown={event => {
         if (event.key === 'Escape') {
@@ -162,7 +217,9 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
             <button type="button" onClick={() => { setPanel(null); batch.start(); }}><ListChecks />一括編集</button>
             <button type="button" onClick={onEdit}><ListTree />階層・ボード編集</button>
           </>}
-          {agent?.ready && <button type="button" onClick={() => connections.current?.showModal()}><CircleDot />自分のBot</button>}
+          {agent?.ready && <button type="button" aria-label="自分のBot" onClick={() => connections.current?.showModal()}>
+            <CircleDot />自分のBot{agent.dot && !agent.automatic && <span className="bot-continue">設定を続ける</span>}
+          </button>}
           {agent?.quick && <button type="button" onClick={() => agent.remember(null)}>
             <CircleDot />スワイプ時に毎回確認する</button>}
           {inbox && <Link to="/inbox"><InboxIcon />受信箱（{inbox.pending.length}）</Link>}
@@ -184,7 +241,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       <div>
         <header>リスト<button type="button" className="todo-round" aria-label="閉じる" onClick={() => picker.current?.close()}><X size={19} /></button></header>
         <form method="dialog">
-          <button type="submit" onClick={() => switchTo('all')}><ListChecks />すべて{current === 'all' && <Check />}</button>
+          <button type="submit" onClick={() => switchTo('all')}><ListChecks />ぜんぶ{current === 'all' && <Check />}</button>
           <button type="submit" onClick={() => onView('today')}><CalendarDays />今日{today && <Check />}</button>
           {labels.map(item => <button key={item.id} type="submit" onClick={() => onView(`label:${item.id}`)}>
             <Tag />{item.text.trim() || '無題のラベル'}{label?.id === item.id && <Check />}
@@ -193,12 +250,12 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       </div>
     </dialog>
     {!editing && <>
-      {!batch.active && <ViewBar current={view === 'all' ? lens : null} counts={counts} onChange={switchTo} />}
+      {!batch.active && <ViewBar unread={unread.size} current={view === 'all' ? lens : null} counts={counts} onChange={switchTo} />}
       {(batch.active || view !== 'all') && <h1><b key={view}>
         {label ? label.text.trim() || '無題のラベル' : today ? '今日' : views.find(v => v.id === lens)?.name}
       </b>{!batch.active && <Remaining value={remaining} />}</h1>}
       {batch.active && !tasks.length && <p className="todo-empty">選択できるタスクがありません。</p>}
-      {tasks.length > 0 && <ul key={current} className="todo-list">
+      {tasks.length > 0 && <ReplyList key={current} unread={current === 'mine' && !batch.active ? unread : undefined}>
         {tasks.map(({ item }, index) => {
           const parent = item.parentId ? items[item.parentId] : undefined;
           const context = isLive(parent) && parent.id !== label?.id ? parent.text : undefined;
@@ -209,12 +266,18 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
           const request = agent?.requests.get(item.id);
           const showDraft = !work && agent?.ready && (agent.bots.length > 0 || run);
           const open = () => setPanel({ taskId: item.id, workId: work?.work.id });
-          const quickStart = showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error && agent.quick;
+          const quickStart = showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error &&
+            !liveAttachments(item.attachments).length && agent.quick;
           const reader = !work && (run?.state === 'result' || run?.state === 'question');
           const draft = task?.id === item.id && agent && (showDraft || run) &&
-            <DraftPanel key={run?.attempt ?? 0} agent={agent} item={item} run={run} close={closeAgent}
+            <DraftPanel key={run?.attempt ?? 0} todayDate={todayDate} agent={agent} item={item} run={run} close={closeAgent}
               reader={reader ? {
                 inspect: origin => { closeAgent(); onInspect(item.id, origin); },
+                inspectNew: (id: string) => {
+                  const origin = document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(item.id)}"] .todo-text`);
+                  closeAgent();
+                  onInspect(id, origin ?? document.body);
+                },
                 complete: () => { closeAgent(); onToggle(item.id); },
               } : undefined} />;
           return <TodoRow key={item.id} selected={batch.selection?.has(item.id)} onSelect={batch.active ? batch.toggle : undefined}
@@ -239,19 +302,23 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
               {!selected && !showDraft && <TaskHandoff item={item} items={items} />}
             </AgentPanel>} />;
         })}
-      </ul>}
+      </ReplyList>}
     </>}
     <Composer today={today || current === 'mine'} todayDate={todayDate} parentId={label?.id ?? null} hidden={editing || batch.active || current === 'delegated'} />
     {batch.controls}
     {!editing && !batch.active && !tasks.length && <p className="todo-empty">
-      {current === 'mine' ? 'ここに書くか、「すべて」からタスクを開いて「今日」を選べます。'
-        : current === 'delegated' ? 'タスクを右にスワイプしてBotに任せると、ここに表示されます。質問や成果は「自分の番」に届きます。'
+      {current === 'mine' ? 'ここに書くか、「ぜんぶ」からタスクを開いて「今日」を選べます。'
+        : current === 'delegated' ? '右スワイプでエージェントに任せたタスクがここに並びます。質問や成果は「自分」に届きます。'
         : '右スワイプでBotに依頼、左スワイプで削除できます。'}
     </p>}
+    {!editing && !batch.active && !counts.all && !tasks.length && !agent?.bots.length && !pairing &&
+      (current === 'mine' || current === 'delegated') &&
+      <BotDemo connect={agent?.ready ? () => connections.current?.showModal() : undefined} />}
   </div>;
 }
 
-function ViewBar({ current, counts, onChange }: {
+function ViewBar({ current, counts, unread, onChange }: {
+  unread: number;
   current: Lens | null; counts: Record<Lens, number>; onChange: (view: Lens) => void;
 }) {
   const drag = useRef<{ pointer: number; start: number; left: number; step: number; moved: boolean } | null>(null);
@@ -280,7 +347,8 @@ function ViewBar({ current, counts, onChange }: {
       drag.current = null;
     }}>
     {views.map(({ id, name, icon: Icon }, index) => <button type="button" key={id} aria-pressed={current === id}
-      aria-label={name} aria-description={`残り${counts[id]}件`}
+      aria-label={name} aria-description={`残り${counts[id]}件` + (id === 'mine' && unread ? `、未読${unread}件` : '')}
+      data-unread={id === 'mine' && unread > 0 && current !== 'mine' || undefined}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return;
         const button = event.currentTarget;

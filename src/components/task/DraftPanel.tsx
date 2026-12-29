@@ -1,7 +1,9 @@
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { Check, Copy } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { liveAttachments, attachmentLabel } from '../../lib/attachments';
+import { taskStore } from '../../lib/taskStore';
 import { api } from '../../../convex/_generated/api';
 import type { Item } from '../../lib/taskModel';
 import { ResultReader } from './ResultReader';
@@ -40,8 +42,9 @@ function DotPickup({ run, account, agent }: { run: Run; account: string; agent: 
   </>;
 }
 
-export function DraftPanel({ agent, item, run, close, reader }: {
-  reader?: { inspect: (origin: HTMLElement) => void; complete: () => void };
+export function DraftPanel({ agent, item, run, close, reader, todayDate }: {
+  todayDate?: string;
+  reader?: { inspect: (origin: HTMLElement) => void; complete: () => void; inspectNew: (id: string) => void };
   agent: TerminalAgent; item: Item; run?: Run; close: () => void;
 }) {
   const detail = useQuery(api.agent.detail, run && agent.account ? { expectedUserId: agent.account, taskId: item.id } : 'skip');
@@ -61,6 +64,53 @@ export function DraftPanel({ agent, item, run, close, reader }: {
   const result = run?.state === 'result';
   const content = detail?.attempt === run?.attempt ? detail : null;
   const draft = content?.draft;
+  const receive = useMutation(api.agent.receive);
+  const [accepting, setAccepting] = useState(false);
+  const [receiptError, setReceiptError] = useState('');
+  const materials = liveAttachments(item.attachments);
+  const [selection, setSelection] = useState<{ version: number; ids: string[] }>();
+  const sharedIds = selection?.version === item.updatedAt ? selection.ids : [];
+  const account = agent.account;
+  const unreadAttempt = content && !run?.viewedAt && (question || result || run?.state === 'failed')
+    ? content.attempt : undefined;
+  const viewed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!account || unreadAttempt === undefined) return;
+    const key = JSON.stringify([account, item.id, unreadAttempt]);
+    function markRead() {
+      if (document.visibilityState !== 'visible' || viewed.current === key) return;
+      viewed.current = key;
+      void receive({ expectedUserId: account!, taskId: item.id, attempt: unreadAttempt!, action: 'view' })
+        .catch(() => { viewed.current = null; });
+    }
+    markRead();
+    document.addEventListener('visibilitychange', markRead);
+    return () => document.removeEventListener('visibilitychange', markRead);
+  }, [account, item.id, unreadAttempt, receive]);
+
+  const accept = async (complete: boolean) => {
+    if (!run || !reader || !account || accepting) return;
+    setAccepting(true);
+    setReceiptError('');
+    try {
+      const ok = await receive({ expectedUserId: account, taskId: item.id, attempt: run.attempt,
+        action: complete ? 'complete' : 'continue' });
+      const latest = taskStore.getState().items[item.id];
+      if (!ok || !latest || latest.deletedAt || latest.updatedAt !== item.updatedAt) {
+        setReceiptError('タスクが更新されました。開き直して確認してください。');
+      } else if (complete && !latest.done) reader.complete();
+      else close();
+    } catch {
+      setReceiptError('受け取れませんでした。接続を確認してもう一度お試しください。');
+    } finally { setAccepting(false); }
+  };
+  const reuse = () => {
+    if (!reader || !draft) return;
+    const title = run?.headline.trim() || item.text;
+    const id = taskStore.reuseReply('続き · ' + item.text, title, draft, content?.resources ?? [], todayDate);
+    if (id) reader.inspectNew(id);
+    else setReceiptError('資料を保存できませんでした。端末の空き容量を確認してください。');
+  };
   const send = async (command: Command) => {
     if (await agent.send(item, command)) {
       if (command.kind === 'start' && !needsSetup) agent.remember(remember ? command.botId : null);
@@ -68,25 +118,46 @@ export function DraftPanel({ agent, item, run, close, reader }: {
       close();
     }
   };
-  const history = !!content?.answers.length && <details>
+  const times = content?.times;
+  const history = <>
+    {!!content?.sharedIds?.length && <p>この依頼の続きにも選択済みの資料{content.sharedIds.length}件を共有します。</p>}
+    {times && <details className="agent-timeline"><summary>依頼の記録</summary>
+      {([['依頼', times.submittedAt], ['通知送信', times.deliveredAt], ['Botが受取', times.claimedAt],
+        ['返信', times.repliedAt], ['閲覧', times.viewedAt], ['受領', times.acceptedAt]] as const)
+        .map(([label, at]) => !!at && <div key={label}>{label}<time>{new Date(at).toLocaleString('ja-JP')}</time></div>)}
+      <p>タスクを削除すると、同期から24時間後に返信と記録が消去されます。</p>
+    </details>}
+    {!!content?.answers.length && <details>
     <summary>これまでの回答</summary>
     {content.answers.map(({ question, answer }, i) => <p key={i}>{question}<br />{answer}</p>)}
-  </details>;
+  </details>}</>;
   const startOptions = !bot ? <BotConnections agent={agent} /> : <>
     {agent.bots.length > 1 && <div className="bot-choices" role="group" aria-label="依頼先">{agent.bots.map(option => <button type="button" key={option.id}
-      aria-pressed={option.id === bot.id} onClick={() => setSelected(option.id)}>
+      aria-pressed={option.id === bot.id} onClick={() => { setSelected(option.id); setSelection(undefined); }}>
       {option.id === bot.id && <Check size={16} />}{option.name}</button>)}</div>}
-    <p>タイトル、メモ、ゴールと依頼後のやりとりを共有します。添付やほかのタスクは含みません。</p>
+    <p>タイトル、メモ、ゴールと依頼後のやりとりを共有します。ほかのタスクは含みません。</p>
+    {materials.length > 0 && <fieldset className="agent-materials">
+      <legend>共有する参考資料 · {sharedIds.length}件</legend>
+      <p>{bot.name}に選んだ資料だけを共有します。回答・修正時も引き継ぎます。ファイルの取得用リンクは作業中のみ有効です。</p>
+      {materials.map(att => <label key={att.id}>
+        <input type="checkbox" checked={sharedIds.includes(att.id)} disabled={!sharedIds.includes(att.id) && sharedIds.length >= 10}
+          onChange={event => setSelection({ version: item.updatedAt, ids: event.target.checked
+            ? [...sharedIds, att.id] : sharedIds.filter(id => id !== att.id) })} />
+        <span>{attachmentLabel(att)}</span></label>)}
+      {sharedIds.length >= 10 && <p>一度に共有できるのは10件までです。</p>}
+    </fieldset>}
     {bot.viaMcp && !agent.automatic && <p>{needsSetup ? '依頼を保存したら、Dotの自動受取を設定できます。' : '自動受取の設定が完了するとDotに通知します。'}</p>}
     {!needsSetup && <label><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
-      次回から右スワイプだけで依頼</label>}
-    <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => send({ kind: 'start', botId: bot.id })}>
+      次回から右スワイプだけで依頼{materials.length > 0 && '（資料があるときは毎回確認）'}</label>}
+    <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => send({ kind: 'start', botId: bot.id, ...(sharedIds.length ? { sharedIds } : {}) })}>
       {request?.pending ? '依頼中…' : needsSetup ? '依頼を保存して設定へ' : bot.name + 'に依頼'}</button>
   </>;
   if ((result || question) && reader) {
     return <ResultReader item={item} run={run} loading={detail === undefined} draft={draft}
-      close={close} {...reader} history={history}
-      changed={changed} pending={request?.pending} error={request?.error} needsSetup={needsSetup}
+      close={close} inspect={reader.inspect} accept={accept} reuse={reuse} history={history}
+      resources={content?.resources} choices={content?.choices}
+      initialAnswer={agent.answerFor(run)} saveAnswer={message => agent.saveAnswer(run, message)}
+      changed={changed} pending={accepting || request?.pending} error={receiptError || request?.error} needsSetup={needsSetup}
       restart={start ? startOptions : undefined}
       context={content?.context} cancel={() => send({ kind: 'cancel' })}
       reply={text => send({ kind: question ? 'answer' : 'revise', text })} />;

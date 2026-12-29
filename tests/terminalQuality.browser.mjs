@@ -21,7 +21,7 @@ try {
         locked: order === 5, createdAt: 1, updatedAt: 1 }) };
     }));
   });
-  const all = page.getByRole('navigation', { name: 'タスクの表示' }).getByRole('button', { name: 'すべて' });
+  const all = page.getByRole('navigation', { name: 'タスクの表示' }).getByRole('button', { name: 'ぜんぶ' });
   await all.tap();
   const check = page.locator('[data-row-id="demo0"] .todo-check');
   await check.waitFor();

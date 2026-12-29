@@ -3,6 +3,7 @@ import { acceptedContent, createRequestStateCodec, inputRequired, inputResponse 
 import type { McpServer, CallToolResult, InputRequiredResult, ServerContext } from '@modelcontextprotocol/server';
 import { createMcpHandler } from 'mcp-handler';
 import { z } from 'zod';
+import { parseReplyExtras } from '../../shared/agentReply.js';
 import { TASK_PICKER_PENDING, TASK_SELECTION_INSTRUCTIONS, TASK_START_INSTRUCTIONS, TASK_ASSIGNMENT_INSTRUCTIONS, workOnTaskInstructions } from '../../src/lib/taskWorkPrompt.js';
 import { MAX_ATTACHMENT_TEXT, MAX_ATTACHMENT_TITLE } from '../../src/lib/attachments.js';
 
@@ -373,12 +374,18 @@ export function createBizencoreMcp(options: McpOptions) {
         }, ({ request_id }, ctx) => call(ctx, 'dot/claim', { requestId: request_id }));
         server.registerTool('report_dot_job', {
           title: 'Return a Dot response to Terminal',
-          description: 'Reply only to a job received from claim_dot_job with its exact taskId and attempt. For question put one question in headline and optional context in body. For result put the full response in body. Include existing user-accessible deliverables as [name](https://...) links, one per line. Never invent links or change sharing permissions. Only progress keeps the attempt open. Does not complete the task.',
+          description: 'Reply only to a job received from claim_dot_job with its exact taskId and attempt. For question put one question in headline, optional context in body and short suggested answers in choices. For result put the full response in body. For either, list existing user-accessible files or links in resources. Never invent links or change sharing permissions. Only progress keeps the attempt open. Does not complete the task.',
           inputSchema: z.object({
             taskId: z.string().min(1), attempt: z.number().int().positive(),
             kind: z.enum(['progress', 'question', 'result', 'failed']),
             headline: z.string().trim().min(1).max(120), body: z.string().trim().max(16000),
-          }).refine(data => data.kind !== 'result' || data.body.length > 0, 'A result needs a draft'),
+            choices: z.array(z.string().trim().min(1).max(120)).max(8).optional(),
+            resources: z.array(z.object({
+              title: z.string().trim().min(1).max(120), url: z.string().trim().min(1).max(2048),
+            })).max(10).optional(),
+          }).refine(data => data.kind !== 'result' || data.body.length > 0, 'A result needs a draft')
+            .refine(data => parseReplyExtras(data.kind, data.choices, data.resources) !== null,
+              'Choices are for questions. HTTP(S) resources without credentials are for questions or results.'),
           annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
         }, (data, ctx) => call(ctx, 'dot/report', data));
       }

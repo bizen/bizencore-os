@@ -32,6 +32,7 @@ const { outputFiles } = await build({
         window.dispatchEvent(new Event('draftChanged'));
       };
       window.draftActions = [];
+      window.receipts = [];
       const submit = async args => {
         window.draftActions.push(args);
         if (window.notSynced) { window.notSynced = false; return 'sync'; }
@@ -55,7 +56,12 @@ const { outputFiles } = await build({
         window.dot = state;
         window.dispatchEvent(new Event('draftChanged'));
       };
-      export const useMutation = ref => getFunctionName(ref) === 'agent:prepareDot' ? async args => {
+      export const useMutation = ref => getFunctionName(ref) === 'agent:receive' ? async args => {
+        window.receipts.push(args);
+        window.updateDrafts(JSON.parse(drafts()).map(run => run.taskId === args.taskId && run.attempt === args.attempt
+          ? { ...run, viewedAt: run.viewedAt || Date.now(), acceptedAt: args.action === 'view' ? run.acceptedAt : Date.now() } : run));
+        return true;
+      } : getFunctionName(ref) === 'agent:prepareDot' ? async args => {
         window.dotArgs = args;
         window.setDot({ id: 'dot', expiresAt: Date.now() + 600000 });
       } : getFunctionName(ref) === 'agent:setDotAuto' ? async args => {

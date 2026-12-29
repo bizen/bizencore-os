@@ -39,13 +39,13 @@ try {
   const preview = entry.getByText(headline, { exact: true });
   assert.ok((await preview.boundingBox()).height > 0);
   const tabs = page.getByRole('navigation', { name: 'タスクの表示' });
-  await tabs.getByRole('button', { name: 'すべて' }).tap();
+  await tabs.getByRole('button', { name: 'ぜんぶ' }).tap();
   await entry.waitFor();
   assert.equal(await entry.innerText(), title);
   await entry.tap();
   await reader.getByRole('heading', { name: headline }).waitFor();
   await button('閉じる').tap();
-  await tabs.getByRole('button', { name: '自分の番' }).tap();
+  await tabs.getByRole('button', { name: '自分' }).tap();
   await preview.tap();
   await body.getByRole('heading', { name: '炊きたてのごはんを楽しむ' }).waitFor();
   assert.equal(await body.getByRole('heading', { name: headline }).count(), 1);
@@ -104,6 +104,32 @@ try {
   await page.screenshot({ path: '/private/tmp/terminal-resources.png' });
   await button('原文を表示').tap();
   assert.equal(await body.locator('article').textContent(), links);
+  await page.evaluate(url => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0],
+    resourceTitles: ['費用の内訳'], resources: [{ title: '費用の内訳', url }] }]), sheet);
+  await button('受け取って続ける').tap();
+  await reader.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => receipts.map(r => r.action)), ['view', 'view', 'continue']);
+  assert.equal(await page.evaluate(() => !!Object.values(store.getState().items)[0].done), false);
+  await page.locator('summary[aria-label="リストのメニュー"]').tap();
+  await page.getByRole('button', { name: '検索', exact: true }).tap();
+  await page.getByRole('textbox', { name: 'タスクを検索' }).fill('費用の内訳');
+  await page.getByText('成果 · 費用の内訳').tap();
+  await reader.getByText('受け取り済み').waitFor();
+  await button('新しいタスクに再利用').tap();
+  await detail.waitFor();
+  const next = await page.evaluate(() => Object.values(store.getState().items).find(i => i.text.startsWith('続き')));
+  assert.deepEqual(next.attachments.map(a => a.text || a.url), [links, sheet]);
+  assert.equal(await page.evaluate(() => draftActions.length), 1);
+  await detail.getByRole('button', { name: 'Botに依頼' }).tap();
+  const materials = page.locator('.agent-materials');
+  await materials.waitFor();
+  assert.equal(await materials.locator(':checked').count(), 0);
+  await materials.getByRole('checkbox').first().check();
+  await page.getByRole('button', { name: 'OrcaBot', exact: true }).tap();
+  assert.equal(await materials.locator(':checked').count(), 0);
+  await materials.getByRole('checkbox').last().check();
+  await page.getByRole('button', { name: 'OrcaBotに依頼' }).tap();
+  assert.deepEqual(await page.evaluate(() => draftActions.at(-1).command.sharedIds), [next.attachments[1].id]);
   assert.deepEqual(errors, []);
   console.log('Passed result preview, reading, original, copy, task details and revision.');
 } finally { await browser.close(); }

@@ -55,6 +55,9 @@ test('push destinations are restricted to browser vendors, reject SSRF/credentia
   assert.ok(request.headers.Authorization.includes('vapid'));
   assert.ok(!request.body.includes(Buffer.from('private task')));
   assert.equal(notificationPath('a&view=all'), '/?task=a%26view%3Dall');
+  for (const kind of ['botAction', 'botResult']) {
+    assert.equal(notificationPath('a&view=all', false, kind), '/?reply=a%26view%3Dall');
+  }
 });
 
 test('push key setup keeps secrets private and refuses to rotate an existing key pair', async () => {

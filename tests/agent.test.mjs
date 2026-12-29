@@ -15,13 +15,14 @@ const { outputFiles } = await build({
     export { createBizencoreMcp } from './api/_lib/mcpServer';
     export { registerDotEvents } from './api/_lib/dotEvents';
     export * as agent from './convex/agent';
+    export * as fileCleanup from './convex/fileCleanup';
     export * as sync from './convex/sync';
     export { restamp } from './src/lib/itemMerge';
     export {default as http} from './convex/http';
     export {default as schema} from './convex/schema';` },
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
-const { agent, http, schema, sync, restamp, createBizencoreMcp, registerDotEvents, dotDelivery } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+const { agent, http, schema, fileCleanup, sync, restamp, createBizencoreMcp, registerDotEvents, dotDelivery } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 const owner = { expectedUserId: 'alice' };
 const target = { ...owner, taskId: 'a' };
 const question = { kind: 'question', headline: '開催日はいつですか？', body: '案内文に記載します。' };
@@ -29,7 +30,7 @@ const result = { kind: 'result', headline: '案内文', body: '金曜日にお�
 
 async function setup(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const db = convexTest(schema, { './_generated/api.js': () => ({}), './agent.ts': () => agent, './dotDelivery.ts': () => dotDelivery, './sync.ts': () => sync, './http.ts': () => ({ default: http }) });
+  const db = convexTest(schema, { './_generated/api.js': () => ({}), './agent.ts': () => agent, './dotDelivery.ts': () => dotDelivery, './sync.ts': () => sync, './fileCleanup.ts': () => fileCleanup, './http.ts': () => ({ default: http }) });
   const alice = db.withIdentity({ subject: 'alice' });
   const bob = db.withIdentity({ subject: 'bob' });
   const task = await db.run(async ctx => {
@@ -502,4 +503,99 @@ test('the scheduler delivers only new live requests and stops after revocation',
   await advance(30_000);
   assert.equal(receiver.messages.length, 3);
   assert.equal((await run()).delivery, undefined);
+});
+
+test('explicit selection, question, reply, view and receipt stay bound to the owner and attempt', async t => {
+  const { db, alice, bob, task, bot, submit, run } = await setup(t);
+  const start = { kind: 'start', botId: bot.id };
+  await assert.rejects(submit(0, { ...start, sharedIds: ['missing'] }));
+  await assert.rejects(submit(0, { ...start, sharedIds: ['x', 'x'] }));
+  await submit(0, { ...start, sharedIds: ['x'] });
+  assert.equal((await bot.claim()).attachments[0].text, 'secret');
+  const choices = ['火曜', '水曜'];
+  const resources = [{ title: '予定表', url: 'https://example.com/plan' }];
+  assert.equal((await bot.report(1, { ...question, choices })).status, 200);
+  const detail = () => alice.query(api.agent.detail, target);
+  assert.deepEqual((await detail()).choices, choices);
+  const receive = (attempt, action) => alice.mutation(api.agent.receive, { ...target, attempt, action });
+  assert.equal(await receive(1, 'complete'), false);
+  assert.equal(await receive(1, 'view'), true);
+  await submit(1, { kind: 'answer', text: choices[0] });
+  assert.equal((await bot.claim()).attachments[0].text, 'secret');
+  assert.equal((await bot.report(2, { ...result, resources: [{ title: 'x', url: 'javascript:x' }] })).status, 400);
+  assert.equal((await bot.report(2, { ...result, resources })).status, 200);
+  assert.equal((await run()).viewedAt, undefined);
+  assert.deepEqual((await run()).resourceTitles, ['予定表']);
+  assert.deepEqual((await detail()).resources, resources);
+  assert.equal((await detail()).choices, undefined);
+  assert.equal(await receive(1, 'continue'), false);
+  await assert.rejects(bob.mutation(api.agent.receive, { ...target, attempt: 2, action: 'view' }));
+  assert.equal(await receive(2, 'view'), true);
+  assert.equal((await run()).acceptedAt, undefined);
+  assert.equal(await receive(2, 'continue'), true);
+  const { times } = await detail();
+  assert.ok(times.submittedAt <= times.claimedAt && times.claimedAt <= times.repliedAt &&
+    times.repliedAt <= times.viewedAt && times.viewedAt <= times.acceptedAt);
+  assert.equal(times.disposition, 'continue');
+  assert.equal(await receive(2, 'continue'), true);
+  assert.deepEqual((await detail()).times, times);
+  assert.equal((await db.run(ctx => ctx.db.get(task))).updatedAt, 1);
+  const content = await db.run(ctx => ctx.db.query('agentContent').unique());
+  assert.equal(content.previousTimes[0].outcome, 'question');
+  assert.ok(content.previousTimes[0].viewedAt);
+});
+
+test('shared file URL requires user ownership and stops working as soon as the Bot replies', async t => {
+  const { db, task, bot, submit } = await setup(t);
+  const old = process.env.CONVEX_SITE_URL;
+  process.env.CONVEX_SITE_URL = 'https://test.convex.site';
+  t.after(() => { if (old) process.env.CONVEX_SITE_URL = old; else delete process.env.CONVEX_SITE_URL; });
+  const storageId = await db.run(async ctx => {
+    const storageId = await ctx.storage.store(new Blob(['shared file']));
+    const item = JSON.parse((await ctx.db.get(task)).payload);
+    item.attachments.push({ id: 'pdf', kind: 'file', title: 'test.pdf', storageId, createdAt: 2 });
+    await ctx.db.patch(task, { payload: JSON.stringify(item) });
+    return storageId;
+  });
+  const command = { kind: 'start', botId: bot.id, sharedIds: ['pdf'] };
+  await assert.rejects(submit(0, command));
+  await db.run(ctx => ctx.db.insert('fileOwners', { userId: 'alice', itemId: 'a', attachmentId: 'pdf', storageId }));
+  await submit(0, command);
+  const job = await bot.claim();
+  assert.equal(job.attachments.length, 1);
+  assert.ok(!JSON.stringify(job).includes('secret'));
+  const url = new URL(job.attachments[0].url);
+  const path = url.pathname + url.search;
+  assert.equal(await (await db.fetch(path)).text(), 'shared file');
+  assert.equal((await db.fetch(path.replace('index=0', 'index=1'))).status, 404);
+  await bot.report(1, result);
+  assert.equal((await db.fetch(path)).status, 404);
+});
+
+test('deletion immediately hides a reply, undo restores it and only the active deletion purges it', async t => {
+  const { db, task, alice, run, bot, submit } = await setup(t);
+  const change = async (updatedAt, deletedAt) => {
+    const row = await db.run(ctx => ctx.db.get(task));
+    const before = { ...JSON.parse(row.payload), updatedAt: row.updatedAt };
+    const next = restamp(before, { ...before, deletedAt }, updatedAt);
+    await alice.mutation(api.sync.push, { items: [{ itemId: 'a', updatedAt, deletedAt, payload: JSON.stringify(next) }] });
+  };
+  await submit(0);
+  await bot.claim();
+  await bot.report(1, result);
+  const stored = () => db.run(ctx => ctx.db.query('agentRuns').unique());
+  await change(2, 2);
+  assert.equal(await run(), undefined);
+  assert.equal(await alice.query(api.agent.detail, target), null);
+  const deleted = await stored();
+  assert.ok(deleted.purgeAt > Date.now() + 86_000_000);
+  const purge = row => db.mutation(internal.fileCleanup.purgeReply, { id: task, runId: row._id, purgeAt: row.purgeAt });
+  await change(3);
+  await purge(deleted);
+  assert.equal((await run()).taskVersion, 3);
+  assert.equal((await alice.query(api.agent.detail, target)).draft, result.body);
+  await change(4, 4);
+  await purge(await stored());
+  assert.equal(await stored(), null);
+  assert.equal(await db.run(ctx => ctx.db.query('agentContent').unique()), null);
 });

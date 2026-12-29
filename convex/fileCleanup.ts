@@ -7,6 +7,35 @@ import { coerceAttachments, liveAttachments } from "../src/lib/attachments";
 const ownersFor = (ctx: MutationCtx, userId: string, itemId: string) =>
     ctx.db.query("fileOwners").withIndex("by_user_item", (q) => q.eq("userId", userId).eq("itemId", itemId));
 
+// Keep replies through the undo window. Recheck both the tombstone and the specific deletion at expiry.
+export async function reconcileReplyDeletion(ctx: MutationCtx, row: Doc<'syncItems'>) {
+    const run = await ctx.db.query('agentRuns').withIndex('by_user_task', q =>
+        q.eq('userId', row.userId).eq('taskId', row.itemId)).unique();
+    if (!run) return;
+    if (!row.deletedAt) {
+        await ctx.db.patch(run._id, { purgeAt: undefined });
+        return;
+    }
+    const purgeAt = Date.now() + 86_400_000;
+    const active = run.state === 'running' || run.state === 'queued';
+    await ctx.db.patch(run._id, { purgeAt, fileKey: undefined, ...(active
+        ? { state: 'cancelled' as const, headline: '', event: undefined, requestId: undefined } : {}) });
+    await ctx.scheduler.runAt(purgeAt, internal.fileCleanup.purgeReply, { id: row._id, runId: run._id, purgeAt });
+}
+
+export const purgeReply = internalMutation({
+    args: { id: v.id('syncItems'), runId: v.id('agentRuns'), purgeAt: v.number() },
+    handler: async (ctx, { id, runId, purgeAt }) => {
+        const item = await ctx.db.get(id);
+        const run = await ctx.db.get(runId);
+        if (!item?.deletedAt || !run || run.purgeAt !== purgeAt ||
+            run.userId !== item.userId || run.taskId !== item.itemId) return;
+        const content = await ctx.db.get(run.contentId);
+        if (content?.userId === run.userId) await ctx.db.delete(content._id);
+        await ctx.db.delete(runId);
+    },
+});
+
 /** タスク削除の取り消しと端末間の同期が届くまで、ファイルの実体だけを残す。 */
 export async function cleanupSyncedFiles(ctx: MutationCtx, row: Doc<"syncItems">, payload: Record<string, unknown> | null) {
     if (!row.deletedAt) {

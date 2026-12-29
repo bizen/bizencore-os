@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
-import { createDesktopNotifications, externalWebUrl } from '../desktop/electron/notifications.mjs';
+import { botReplyUrl, createDesktopNotifications, externalWebUrl } from '../desktop/electron/notifications.mjs';
 
 const paneId = '662a5ff1-a990-4c90-a9bd-2a773844da3c';
 test('external links cannot launch commands or carry URL credentials', () => {
@@ -50,6 +50,10 @@ test('task notifications validate payloads, isolate IDs and open the task callba
   assert.equal(notifications.notifyTask(value, () => opened++), false);
   messages[0].emit('click'); assert.equal(opened, 1);
   assert.throws(() => notifications.notifyTask({ ...value, id: '../bad' }, () => {}));
+  assert.throws(() => notifications.notifyTask({ ...value, reply: true }, () => {}));
+  assert.throws(() => notifications.notifyTask({ ...value, reply: '1', taskId: 'abc' }, () => {}));
+  assert.throws(() => notifications.notifyTask({ ...value, reply: true, inbox: true, taskId: 'abc' }, () => {}));
+  assert.equal(botReplyUrl('a&task=1'), 'https://terminal.bizencore.com/?reply=a%26task%3D1');
   assert.throws(() => notifications.notifyTask({ ...value, taskId: '\0secret' }, () => {}));
   notifications.clear();
 });

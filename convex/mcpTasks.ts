@@ -3,7 +3,7 @@ import { ConvexError, v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { cleanupFiles } from "./fileCleanup";
+import { cleanupFiles, reconcileReplyDeletion } from "./fileCleanup";
 import { notificationStateChanged, wakeNotificationChecks } from './notificationChecks';
 import { requireActiveAccount } from './accountAccess';
 import { dateInTimeZone, isDateString, isTimeString } from "../src/lib/taskDates";
@@ -160,6 +160,7 @@ export async function writeItem(ctx: MutationCtx, userId: string, item: StoredIt
             deletedAt: next.deletedAt,
             payload,
         });
+        if (!!existing.deletedAt !== !!next.deletedAt) await reconcileReplyDeletion(ctx, { ...existing, deletedAt: next.deletedAt });
         await cleanupFiles(ctx, userId, item.id, next.attachments, !!next.deletedAt);
         if (checkNotifications) await wakeNotificationChecks(ctx, userId);
         return;

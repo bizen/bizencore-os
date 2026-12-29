@@ -2,6 +2,7 @@ import type { Element, Root } from 'hast';
 import { ArrowUpRight, FileSpreadsheet, FileText, Image, Link2, Presentation } from 'lucide-react';
 import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
+import { resourceUrl, type ReplyResource } from '../../../shared/agentReply';
 import remarkGfm from 'remark-gfm';
 
 function markResources() {
@@ -21,14 +22,6 @@ function markResources() {
       }
     });
   };
-}
-
-function webUrl(href?: string) {
-  if (!href || !/^https?:\/\//i.test(href)) return;
-  try {
-    const url = new URL(href);
-    if (!url.username && !url.password) return url;
-  } catch { return; }
 }
 
 function resourceType({ hostname, pathname }: URL, image: boolean) {
@@ -56,18 +49,32 @@ function Resource({ url, children, image = false }: { url: URL; children: ReactN
   </a>;
 }
 
-export default function DocumentMarkdown({ text, resources }: { text: string; resources?: boolean }) {
-  return <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={resources ? [markResources] : []} skipHtml components={{
-    a: ({ href, className, children }) => {
-      const url = webUrl(href);
-      if (!url) return <span>{children}</span>;
-      if (className === 'resource') return <Resource url={url}>{children}</Resource>;
-      return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
-    },
-    // Do not send private document reads to external image/tracking servers.
-    img: ({ alt, src, className }) => {
-      const url = className === 'resource' && typeof src === 'string' && webUrl(src);
-      return url ? <Resource url={url} image>{alt}</Resource> : <span className="context-document-image">{alt || '画像'}</span>;
-    },
-  }}>{text}</Markdown>;
+export type DocumentProps = { text: string; resources?: boolean | ReplyResource[] };
+
+export default function DocumentMarkdown({ text, resources }: DocumentProps) {
+  const links = new Map<string, ReactNode>();
+  if (Array.isArray(resources)) {
+    for (const resource of resources) {
+      const url = resourceUrl(resource.url);
+      if (url && !links.has(url.href)) links.set(url.href, <Resource key={url.href} url={url}>{resource.title}</Resource>);
+    }
+  }
+  return <>
+    {links.size > 0 && <div className="document-resources">{[...links.values()]}</div>}
+    <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={resources ? [markResources] : []} skipHtml components={{
+      a: ({ href, className, children }) => {
+        const url = href && resourceUrl(href);
+        if (!url) return <span>{children}</span>;
+        if (links.has(url.href)) return className === 'resource' ? null : <span>{children}</span>;
+        if (className === 'resource') return <Resource url={url}>{children}</Resource>;
+        return <a href={url.href} target="_blank" rel="noopener noreferrer">{children}</a>;
+      },
+      // Do not send private document reads to external image/tracking servers.
+      img: ({ alt, src, className }) => {
+        const url = className === 'resource' && typeof src === 'string' && resourceUrl(src);
+        if (url && links.has(url.href)) return null;
+        return url ? <Resource url={url} image>{alt}</Resource> : <span className="context-document-image">{alt || '画像'}</span>;
+      },
+    }}>{text}</Markdown>
+  </>;
 }

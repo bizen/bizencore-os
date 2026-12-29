@@ -149,6 +149,23 @@ for (const action of ['connect', 'claim', 'report', 'subscription', 'subscribe',
         }),
     });
 }
+http.route({
+    path: '/agent/material', method: 'GET',
+    handler: httpAction(async (ctx, request) => {
+        const params = new URL(request.url).searchParams;
+        const key = params.get('key');
+        const index = Number(params.get('index') ?? -1);
+        const id = key?.length === 36 && Number.isInteger(index) && index >= 0 && index < 10
+            ? await ctx.runQuery(internal.agent.sharedFile, { key, index }) : null;
+        const blob = id && await ctx.storage.get(id);
+        if (!blob) return new Response(null, { status: 404 });
+        return new Response(blob, { headers: {
+            'Cache-Control': 'no-store', 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment',
+            'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
+        } });
+    }),
+});
+
 for (const path of ['/agent/pair', '/agent/claim', '/agent/report']) {
     http.route({ path, method: 'POST', handler: agentHttp });
 }

@@ -38,6 +38,9 @@ export function NotificationSettings() {
     {!desktop && !webPushSupported() ? <p className="settings-muted" role="status">この画面ではプッシュ通知を利用できません。</p> : null}
     {!desktop && saved && !saved.webPushReady ? <p className="settings-muted" role="status">プッシュ通知は配信設定の準備中です。</p> : null}
     <fieldset aria-label="この端末の通知" disabled={busy || !deviceId || !saved}>
+      <label><input type="checkbox" checked={!!value.botAction} onChange={e => change({ botAction: e.target.checked })} />Botからの質問・依頼の失敗</label>
+      <label><input type="checkbox" checked={!!value.botResult} onChange={e => change({ botResult: e.target.checked })} />Botから成果が届いたとき</label>
+      <p className="settings-muted">Botの通知にはタスク名や返信の内容を表示しません。{desktop && '通知を開くとWeb版に移動します。'}</p>
       <label><input type="checkbox" checked={value.deadline} onChange={e => change({ deadline: e.target.checked })} />時刻を指定した期限の30分前</label>
       <label><input type="checkbox" checked={value.morning} onChange={e => change({ morning: e.target.checked })} />朝のTodayまとめ（先頭タスク名も表示）</label>
       <label>通知する時刻<input type="time" aria-label="朝の通知時刻" value={value.morningTime} disabled={!value.morning} onChange={e => change({ morningTime: e.target.value })} /></label>
