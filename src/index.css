@@ -123,6 +123,10 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+:root:is(:not([data-theme]), [data-theme='black']) body:has(.app-shell--todo, .terminal-launch) {
+  background-color: #000;
+}
+
 #root {
   width: 100%;
   min-height: 100vh;

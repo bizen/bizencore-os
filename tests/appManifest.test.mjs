@@ -13,8 +13,13 @@ test('home-screen identity opens the task app in standalone mode without locking
   assert.equal(manifest.scope, '/');
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.orientation, undefined);
-  assert.equal(manifest.background_color, '#0a0b0c');
-  assert.equal(manifest.theme_color, '#0a0b0c');
+  assert.equal(manifest.background_color, '#000000');
+  assert.equal(manifest.theme_color, '#000000');
+});
+
+test('before startup the browser and home screen match the black task list', async () => {
+  const html = await readFile('index.html', 'utf8');
+  assert.match(html, /<meta name="theme-color" content="#000000"/);
 });
 
 test('all declared icons exist with the advertised PNG dimensions', async () => {
@@ -61,7 +66,7 @@ test('theme-color follows the selected theme and remains optional in MCP Apps', 
       assert.equal(selector, 'meta[name="theme-color"]');
       return { setAttribute: (key, value) => { assert.equal(key, 'content'); content = value; } };
     } };
-    for (const [theme, color] of [['black', '#0a0b0c'], ['white', '#f6f8fa'], ['original', '#121620']]) {
+    for (const [theme, color] of [['black', '#000000'], ['white', '#f6f8fa'], ['original', '#121620']]) {
       applyTheme(theme);
       assert.equal(content, color);
       assert.equal(document.documentElement.dataset.theme, theme);

@@ -89,7 +89,7 @@ try {
     assert.ok(icon.corners.every(corner => Math.min(...corner) < 240), `${icon.path}: no white corner wedges`);
     assert.ok(icon.blue > icon.size ** 2 * 0.2, `${icon.path}: Cirno's blue hair and ribbon remain visible`);
   }
-  for (const [name, color] of [['フロストホワイト', '#f6f8fa'], ['ディープネイビー', '#121620'], ['ミッドナイトブラック', '#0a0b0c']]) {
+  for (const [name, color] of [['フロストホワイト', '#f6f8fa'], ['ディープネイビー', '#121620'], ['ミッドナイトブラック', '#000000']]) {
     await page.locator('summary[aria-label="リストのメニュー"]').click();
     await page.getByRole('button', { name: '設定', exact: true }).click();
     await page.getByRole('button', { name: '外観', exact: true }).click();
@@ -109,7 +109,10 @@ try {
   }
   await page.reload();
   await page.locator('.splash-root').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#0a0b0c');
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#000000');
+  await page.locator('.app-shell--todo').waitFor();
+  assert.deepEqual(await page.evaluate(() => [document.body, document.querySelector('.app-shell--todo')]
+    .map(element => getComputedStyle(element).backgroundColor)), ['rgb(0, 0, 0)', 'rgb(0, 0, 0)']);
   await enterTaskEditing(page);
   for (const width of [390, 320, 844, 1280]) {
     await page.setViewportSize({ width, height: width === 844 ? 390 : 844 });
