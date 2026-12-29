@@ -28,7 +28,6 @@ export const FIELD_GROUPS = {
   note: ['note'],
   completionCriteria: ['completionCriteria'],
   done: ['done', 'filed', 'completedBy', 'completedByClient'],
-  started: ['started'],
   collapse: ['collapsed'],
   kind: ['kind'],
   color: ['color'],
@@ -54,10 +53,8 @@ function field(item: Stamped, key: string): unknown {
 }
 
 function stampOf(item: Stamped, group: FieldGroup): number {
-  // An older client omitting these flags must not clear them.
-  if (group === 'collapse' || group === 'started') {
-    return item.stamps?.[group] ?? (field(item, FIELD_GROUPS[group][0]) === true ? item.updatedAt : 0);
-  }
+  // An older client omitting collapse state must not expand the task.
+  if (group === 'collapse') return item.stamps?.collapse ?? (field(item, 'collapsed') === true ? item.updatedAt : 0);
   return item.stamps?.[group] ?? item.updatedAt;
 }
 
@@ -137,7 +134,8 @@ export function mergeItems<T extends Stamped>(a: T, b: T): T {
 
   merged.stamps = stamps;
   merged.updatedAt = Math.max(a.updatedAt, b.updatedAt);
-  delete merged.locked; // Convex may supply raw rows from before task locks were retired.
+  delete merged.locked;
+  delete merged.started;
   return merged as unknown as T;
 }
 

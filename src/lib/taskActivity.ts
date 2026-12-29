@@ -1,5 +1,4 @@
 import type { FunctionReturnType } from 'convex/server';
-import { taskProgressDocument } from './attachments';
 import { isTodayItem, type Item } from './taskModel';
 import type { api } from '../../convex/_generated/api';
 
@@ -30,13 +29,9 @@ export function activitiesByTask(inbox: AgentInbox) {
   return byTask;
 }
 
-export function taskViews(item: Item, today: string, status?: TaskActivity['state'] | 'result' | 'idle') {
-  const waitingForBot = status === 'queued' || status === 'sent';
-  const needsAction = status === 'waiting' || status === 'failed' || status === 'result';
-  const scheduled = isTodayItem(item, today) || (!!item.dueDate && item.dueDate <= today);
-  const hasProgress = !!item.attachments && !!taskProgressDocument(item.attachments)?.text;
-  return {
-    mine: needsAction || (!waitingForBot && (scheduled || !!item.started)),
-    ongoing: !!item.started || waitingForBot || needsAction || hasProgress,
-  };
+export function taskTurn(item: Item, today: string, status?: TaskActivity['state'] | 'result' | 'idle') {
+  if (status === 'queued' || status === 'sent') return 'delegated';
+  if (status === 'waiting' || status === 'failed' || status === 'result') return 'mine';
+  if (isTodayItem(item, today) || (item.dueDate && item.dueDate <= today)) return 'mine';
+  return null;
 }

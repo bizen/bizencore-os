@@ -1,11 +1,11 @@
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useQuery } from 'convex/react';
-import { activitiesByTask, taskViews, type AgentInbox } from '../../lib/taskActivity';
+import { activitiesByTask, taskTurn, type AgentInbox } from '../../lib/taskActivity';
 import { BotConnections, CopyBotTask } from './BotConnections';
 import { DraftPanel } from './DraftPanel';
 import { runStatus, useTerminalAgent, type TerminalAgent } from './useTerminalAgent';
 import { WorkCard } from './TaskWork';
-import { ArrowUp, CalendarDays, Check, ChevronLeft, ListFilter, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, Search, Settings2, Tag, X } from 'lucide-react';
+import { ArrowUp, CalendarDays, Check, ChevronLeft, ListFilter, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, Search, Send, Settings2, Tag, UserRound, X } from 'lucide-react';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../../convex/_generated/api';
@@ -26,9 +26,9 @@ export type ListActions = {
 };
 
 const views = [
-  { id: 'mine', name: '自分の番' },
-  { id: 'all', name: 'すべて' },
-  { id: 'ongoing', name: '進行中' },
+  { id: 'mine', name: '自分の番', icon: UserRound },
+  { id: 'all', name: 'すべて', icon: ListChecks },
+  { id: 'delegated', name: '任せてる', icon: Send },
 ] as const;
 type Lens = typeof views[number]['id'];
 
@@ -83,7 +83,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
   const label = view.startsWith('label:') ? items[view.slice(6)] : undefined;
   const today = view === 'today';
   const current = view === 'all' ? lens : view;
-  const filtered = current === 'mine' || current === 'ongoing';
+  const filtered = current === 'mine' || current === 'delegated';
   const switchTo = (next: Lens) => {
     setPanel(null);
     setLens(next);
@@ -93,7 +93,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
   const activity = activitiesByTask(inbox);
   const selected = agentId ? activity.get(agentId) : undefined;
   const completions = new Map(inbox?.recentCompletions?.map(row => [row.taskId, row.headline || row.summary]));
-  const counts = { mine: 0, all: 0, ongoing: 0 };
+  const counts = { mine: 0, all: 0, delegated: 0 };
   const tasks = filtered ? [] : rows.filter(row => row.item.type === 'task');
   for (const row of allRows) {
     const { item } = row;
@@ -102,13 +102,12 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
     const request = agent?.requests.get(item.id);
     const status = activity.get(item.id)?.state ?? (request?.error ? 'failed' :
       run && run.state !== 'cancelled' ? runStatus(run, agent?.dotMode(run)).state : undefined);
-    const matches = taskViews(item, todayDate, status);
+    const turn = taskTurn(item, todayDate, status);
     if (!item.done) {
       counts.all++;
-      if (matches.mine) counts.mine++;
-      if (matches.ongoing) counts.ongoing++;
+      if (turn) counts[turn]++;
     }
-    if (filtered && (matches[current] || item.id === agentId)) tasks.push(row);
+    if (filtered && turn === current) tasks.push(row);
   }
   const batch = useBatchEdit(tasks, items, todayDate, id => {
     const state = agent?.runs.get(id)?.state;
@@ -117,7 +116,10 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
   });
 
   useImperativeHandle(listRef, () => ({
-    openAgent: taskId => setPanel({ taskId, workId: activity.get(taskId)?.work.id }),
+    openAgent: taskId => {
+      if (filtered && !tasks.some(row => row.item.id === taskId)) switchTo('all');
+      setPanel({ taskId, workId: activity.get(taskId)?.work.id });
+    },
     deleteConfirmed: batch.deleteConfirmed,
   }));
 
@@ -191,17 +193,10 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       </div>
     </dialog>
     {!editing && <>
-      {!batch.active && <nav className="todo-views" aria-label="タスクの表示">
-        {views.map(({ id, name }) => <button type="button" key={id} aria-pressed={current === id}
-          aria-label={name} aria-description={`残り${counts[id]}件`} onClick={() => switchTo(id)}>
-          {name}<Remaining value={counts[id]} />
-        </button>)}
-      </nav>}
+      {!batch.active && <ViewBar current={view === 'all' ? lens : null} counts={counts} onChange={switchTo} />}
       {(batch.active || view !== 'all') && <h1><b key={view}>
         {label ? label.text.trim() || '無題のラベル' : today ? '今日' : views.find(v => v.id === lens)?.name}
       </b>{!batch.active && <Remaining value={remaining} />}</h1>}
-      {!batch.active && current === 'ongoing' && !!tasks.length &&
-        <p className="todo-guide">自分で着手したタスクと、Botに任せたタスク</p>}
       {batch.active && !tasks.length && <p className="todo-empty">選択できるタスクがありません。</p>}
       {tasks.length > 0 && <ul key={current} className="todo-list">
         {tasks.map(({ item }, index) => {
@@ -239,14 +234,59 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
         })}
       </ul>}
     </>}
-    <Composer today={today || current === 'mine'} started={current === 'ongoing'} todayDate={todayDate} parentId={label?.id ?? null} hidden={editing || batch.active} />
+    <Composer today={today || current === 'mine'} todayDate={todayDate} parentId={label?.id ?? null} hidden={editing || batch.active || current === 'delegated'} />
     {batch.controls}
     {!editing && !batch.active && !tasks.length && <p className="todo-empty">
-      {current === 'mine' ? '今日やることをここに書くか、「すべて」からタスクを開いて「着手」を押してください。'
-        : current === 'ongoing' ? 'タスクの詳細で「着手」を押すか、右スワイプでBotに任せると、ここに表示されます。'
+      {current === 'mine' ? 'ここに書くか、「すべて」からタスクを開いて「今日」を選べます。'
+        : current === 'delegated' ? 'タスクを右にスワイプしてBotに任せると、ここに表示されます。質問や成果は「自分の番」に届きます。'
         : '右スワイプでBotに依頼、左スワイプで削除できます。'}
     </p>}
   </div>;
+}
+
+function ViewBar({ current, counts, onChange }: {
+  current: Lens | null; counts: Record<Lens, number>; onChange: (view: Lens) => void;
+}) {
+  const drag = useRef<{ pointer: number; start: number; left: number; step: number; moved: boolean } | null>(null);
+  const skipClick = useRef(false);
+
+  return <nav className="todo-views" aria-label="タスクの表示" data-view={current}
+    onPointerMove={event => {
+      const gesture = drag.current;
+      if (!gesture || gesture.pointer !== event.pointerId) return;
+      if (!gesture.moved && Math.abs(event.clientX - gesture.start) < 5) return;
+      gesture.moved = true;
+      const index = (event.clientX - gesture.left) / gesture.step - .5;
+      event.currentTarget.style.setProperty('--drag', Math.max(0, Math.min(2, index)) * 100 + '%');
+    }}
+    onPointerUp={event => {
+      const gesture = drag.current;
+      if (!gesture || gesture.pointer !== event.pointerId || !gesture.moved) return;
+      skipClick.current = true;
+      const index = Math.floor((event.clientX - gesture.left) / gesture.step);
+      const rect = event.currentTarget.getBoundingClientRect();
+      if (views[index] && event.clientY >= rect.top - 18 && event.clientY <= rect.bottom + 18) onChange(views[index].id);
+    }}
+    onLostPointerCapture={event => {
+      if (drag.current?.pointer !== event.pointerId) return;
+      event.currentTarget.style.removeProperty('--drag');
+      drag.current = null;
+    }}>
+    {views.map(({ id, name, icon: Icon }, index) => <button type="button" key={id} aria-pressed={current === id}
+      aria-label={name} aria-description={`残り${counts[id]}件`}
+      onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        const button = event.currentTarget;
+        button.setPointerCapture(event.pointerId);
+        const { left, width } = button.getBoundingClientRect();
+        skipClick.current = false;
+        drag.current = { pointer: event.pointerId, start: event.clientX, left: left - index * width, step: width, moved: false };
+      }}
+      onClick={event => { if (!event.detail || !skipClick.current) onChange(id); }}>
+      <Icon size={22} aria-hidden />
+      <span className="todo-view-name">{name}<Remaining value={counts[id]} /></span>
+    </button>)}
+  </nav>;
 }
 
 function Remaining({ value }: { value: number }) {
@@ -260,7 +300,7 @@ function Remaining({ value }: { value: number }) {
   </span>;
 }
 
-function Composer({ today, started, todayDate, parentId, hidden }: { today: boolean; started: boolean; todayDate: string; parentId: string | null; hidden: boolean }) {
+function Composer({ today, todayDate, parentId, hidden }: { today: boolean; todayDate: string; parentId: string | null; hidden: boolean }) {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const input = useAutoGrow(title, hidden);
@@ -281,7 +321,7 @@ function Composer({ today, started, todayDate, parentId, hidden }: { today: bool
         return;
       }
       const id = taskStore.insertAfter(parentId, {
-        asChild: !!parentId, started, text: title.trim(), note: note.trim(), assignedDate: today ? todayDate : undefined,
+        asChild: !!parentId, text: title.trim(), note: note.trim(), assignedDate: today ? todayDate : undefined,
       });
       setTitle('');
       setNote('');
@@ -298,7 +338,7 @@ function Composer({ today, started, todayDate, parentId, hidden }: { today: bool
     }}>
     <label className="todo-compose-title">
       <span className="todo-ring" aria-hidden />
-      <textarea ref={input} rows={1} placeholder={started ? '今から始めるタスク' : today ? '今日やること' : '新しいタスク'} aria-label="新しいタスク" enterKeyHint="done"
+      <textarea ref={input} rows={1} placeholder={today ? '今日やること' : '新しいタスク'} aria-label="新しいタスク" enterKeyHint="done"
         value={title} onChange={event => setTitle(event.target.value)} />
     </label>
     <input className="todo-compose-note" placeholder="メモを追加" aria-label="新しいタスクのメモ"

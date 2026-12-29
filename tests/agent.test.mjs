@@ -100,12 +100,13 @@ test('only the selected Bot can claim an unsorted row, ask, resume, report and r
   assert.equal((await db.run(ctx => ctx.db.get(task))).updatedAt, 1);
 });
 
-test('folding and self-start preserve requests until a task input changes', async t => {
+test('folding and retired flags from older clients preserve requests until a task input changes', async t => {
   const { db, alice, task, bot, submit, run } = await setup(t);
   const push = async (updatedAt, patch) => {
     const row = await db.run(ctx => ctx.db.get(task));
     const before = { ...JSON.parse(row.payload), updatedAt: row.updatedAt };
     const next = restamp(before, { ...before, ...patch }, updatedAt);
+    if ('started' in patch) next.stamps.started = updatedAt;
     await alice.mutation(api.sync.push, { items: [{ itemId: 'a', updatedAt, payload: JSON.stringify(next) }] });
   };
   await submit(0);
@@ -407,6 +408,10 @@ test('signed notification retries keep one event ID and claims never fall throug
   assert.equal((await db.run(ctx => ctx.db.get(start.botId))).subscription, undefined);
 });
 
+// convex-test rounds the previous commit up to milliseconds. A runAfter(0)
+// in the next transaction can be due one tick ahead of the timer clock.
+const nextTick = 1;
+
 test('initial subscription delivers exactly the opted-in request once, then Dot can claim and report over MCP', async t => {
   const { db, alice, list, submit, run, start, enable, subscribe, receiver, delivery, rpc } = await automatic(t);
   await submit(0, start);
@@ -418,7 +423,7 @@ test('initial subscription delivers exactly the opted-in request once, then Dot 
   const { id } = (await subscribe()).result;
   assert.equal(await pending(), undefined);
   assert.equal((await subscribe()).result.id, id);
-  t.mock.timers.tick(0);
+  t.mock.timers.tick(nextTick);
   await db.finishInProgressScheduledFunctions();
   assert.equal(receiver.messages.length, 2);
   const [, message] = receiver.messages;
@@ -444,7 +449,7 @@ test('an empty selection includes new requests made during setup and excludes ca
   await submit(1, start);
   const { requestId } = await run();
   await subscribe();
-  t.mock.timers.tick(0);
+  t.mock.timers.tick(nextTick);
   await db.finishInProgressScheduledFunctions();
   assert.equal(receiver.messages.length, 2);
   assert.deepEqual(receiver.messages[1].body.data, { request_id: requestId });
@@ -464,7 +469,7 @@ test('setup skips changed tasks and revocation clears all pending delivery permi
   await enable(true, [requestId]);
   await db.run(ctx => ctx.db.patch(task, { updatedAt: 2 }));
   await subscribe();
-  t.mock.timers.tick(0);
+  t.mock.timers.tick(nextTick);
   await db.finishInProgressScheduledFunctions();
   assert.equal((await run()).state, 'failed');
   assert.ok(receiver.messages.every(({ body }) => body.challenge));
@@ -479,18 +484,18 @@ test('the scheduler delivers only new live requests and stops after revocation',
   await submit(0, start);
   await enable(true);
   await subscribe();
-  await advance(0);
+  await advance(nextTick);
   assert.equal(receiver.messages.length, 1);
   await submit(1, { kind: 'cancel' });
   await submit(1, start);
   await submit(2, { kind: 'cancel' });
-  await advance(0);
+  await advance(nextTick);
   assert.equal(receiver.messages.length, 1);
   await submit(2, start);
   receiver.status = 429;
-  await advance(0);
+  await advance(nextTick);
   assert.equal(receiver.messages.length, 2);
-  await advance(5_000);
+  await advance(5_000 + nextTick);
   assert.equal(receiver.messages.length, 3);
   assert.equal(receiver.messages[1].raw, receiver.messages[2].raw);
   await enable(false);

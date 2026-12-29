@@ -1,7 +1,7 @@
 import { internalMutation, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { changedGroups, mergeItems, type Stamps } from "../src/lib/itemMerge";
+import { changedGroups, mergeItems } from "../src/lib/itemMerge";
 import { coerceAttachments } from "../src/lib/attachments";
 import { cleanupSyncedFiles } from "./fileCleanup";
 import { notificationStateChanged, wakeNotificationChecks } from './notificationChecks';
@@ -219,14 +219,13 @@ export const push = mutation({
             }
             checkNotifications ||= notificationStateChanged(existing, merged);
             await ctx.db.patch(existing._id, merged);
-            const raw = JSON.parse(merged.payload) as PayloadItem & { stamps?: Stamps };
-            // Folding and self-start advance sync time without changing the Bot's input.
-            if (merged.updatedAt > existing.updatedAt &&
-                (raw.stamps?.collapse === merged.updatedAt || raw.stamps?.started === merged.updatedAt)) {
+            const raw = JSON.parse(merged.payload) as PayloadItem;
+            // Folding or a retired flag from an older client can advance the version without editing Bot input.
+            if (merged.updatedAt > existing.updatedAt) {
                 const previous = readPayload(existing);
                 if (previous) previous.attachments = coerceAttachments(previous.attachments);
                 const changes = previous && changedGroups(previous, raw);
-                if (changes?.length && changes.every(group => group === "collapse" || group === "started")) {
+                if (changes?.every(group => group === "collapse")) {
                     const run = await ctx.db.query("agentRuns").withIndex("by_user_task", q =>
                         q.eq("userId", identity.subject).eq("taskId", item.itemId)).unique();
                     if (run && run.taskVersion === existing.updatedAt) {

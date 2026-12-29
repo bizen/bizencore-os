@@ -66,8 +66,6 @@ export interface Item {
   /** このタスクが終わったと判断する条件 */
   completionCriteria?: string;
   done: boolean;
-  /** 自分で着手した印。今日の予定やBotへの依頼とは独立。 */
-  started?: boolean;
   collapsed?: boolean;
   /** 古いタスクは出所を推測せず未設定のままにする */
   createdBy?: 'user' | 'ai';

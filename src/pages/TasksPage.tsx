@@ -1437,7 +1437,6 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
         <TaskInspector
           key={inspected.id}
           intent={listMode ? {
-            toggleStarted: () => taskStore.setStarted(inspected.id, !inspected.started),
             complete: () => { toggleDone(inspected.id); closeInspector(); },
             delegate: !inspected.done && activeRows.some(row => row.item.id === inspected.id)
               ? () => { closeInspector(); listRef.current?.openAgent(inspected.id); } : undefined,

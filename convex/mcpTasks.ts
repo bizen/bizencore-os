@@ -46,7 +46,6 @@ interface StoredItem {
     note?: string;
     completionCriteria?: string;
     done: boolean;
-    started?: boolean;
     collapsed?: boolean;
     createdBy?: "user" | "ai";
     createdByClient?: string;
@@ -74,9 +73,10 @@ function parseRow(row: SyncRow): StoredItem | null {
 /** 消えた行も読む。書き込み前の姿と比べて、変わった欄にだけ時刻を打つため */
 function parsePayload(row: SyncRow): StoredItem | null {
     try {
-        const raw = JSON.parse(row.payload) as Partial<StoredItem> & { locked?: boolean };
+        const raw = JSON.parse(row.payload) as Partial<StoredItem> & { locked?: boolean; started?: boolean };
         if (typeof raw.text !== "string") return null;
         delete raw.locked;
+        delete raw.started;
         return {
             ...raw,
             id: row.itemId,
@@ -88,7 +88,6 @@ function parsePayload(row: SyncRow): StoredItem | null {
             dueDate: typeof raw.dueDate === "string" && isDateString(raw.dueDate) ? raw.dueDate : undefined,
             dueTime: typeof raw.dueDate === "string" && isDateString(raw.dueDate) && typeof raw.dueTime === "string" && isTimeString(raw.dueTime) ? raw.dueTime : undefined,
             done: raw.done === true,
-            started: raw.type !== "section" && raw.started === true ? true : undefined,
             collapsed: raw.type !== "section" && raw.collapsed === true ? true : undefined,
             filed: raw.filed === true ? true : undefined,
             createdBy: raw.createdBy === "user" || raw.createdBy === "ai" ? raw.createdBy : undefined,

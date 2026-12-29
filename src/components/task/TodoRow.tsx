@@ -48,8 +48,7 @@ function subtitle({ item, todayDate, context, hidden, selected }: RowContent) {
     : (due.slice(0, 4) === todayDate.slice(0, 4) ? due.slice(5) : due).replaceAll('-', '/'));
   const deadline = date && [date, item.dueTime].filter(Boolean).join(' ');
   const note = item.note?.trim().split('\n')[0];
-  const plan = item.started && !item.done ? '着手中'
-    : !item.done && due !== todayDate && isTodayItem(item, todayDate) ? '今日' : undefined;
+  const plan = !item.done && due !== todayDate && isTodayItem(item, todayDate) ? '今日' : undefined;
   return [selected !== undefined && hidden ? `${hidden}件` : undefined, plan, deadline, context,
     note || (item.estimate && formatEstimate(item.estimate))].filter(Boolean).join(' · ');
 }

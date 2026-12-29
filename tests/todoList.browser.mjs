@@ -58,7 +58,12 @@ try {
       payload: JSON.stringify({ id: String(order), order, type: 'task', parentId: null, createdAt: 1, updatedAt: 1, ...item }) })));
   });
   const row = id => page.locator('[data-row-id="' + id + '"]');
-  const all = page.getByRole('navigation', { name: 'タスクの表示' }).getByRole('button', { name: 'すべて' });
+  const views = page.getByRole('navigation', { name: 'タスクの表示' });
+  const all = views.getByRole('button', { name: 'すべて' });
+  const visibleIds = () => page.locator('.todo-row').evaluateAll(rows => rows.map(row => row.dataset.rowId));
+  assert.deepEqual(await visibleIds(), ['3', '5'], 'review and failed delivery need my input');
+  await views.getByRole('button', { name: '任せてる' }).tap();
+  assert.deepEqual(await visibleIds(), ['4'], 'progress notes alone do not indicate a pending request');
   await all.tap();
   const count = async n => assert.equal(await all.locator('.todo-digits').innerText(), String(n));
   await row(0).waitFor();

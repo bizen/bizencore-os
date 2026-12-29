@@ -15,7 +15,7 @@ try {
   const tab = name => nav.getByRole('button', { name, exact: true });
   const mine = tab('自分の番');
   const all = tab('すべて');
-  const ongoing = tab('進行中');
+  const delegated = tab('任せてる');
   const input = page.getByRole('textbox', { name: '新しいタスク', exact: true });
   const task = name => page.locator('.todo-text').filter({ hasText: name });
   const expectTasks = async (...names) => assert.deepEqual(await page.locator('.todo-title').allTextContents(), names);
@@ -25,58 +25,85 @@ try {
     await task(name).waitFor();
     await input.press('Escape');
   };
-  const toggleStart = async label => {
-    await task('応募文を書く').tap();
-    const detail = page.getByRole('dialog', { name: 'タスクの詳細' });
-    await detail.getByRole('button', { name: label, exact: true }).tap();
-    await detail.getByRole('button', { name: '閉じる（Esc）' }).tap();
-    await detail.waitFor({ state: 'hidden' });
-  };
   const settle = () => page.waitForFunction(() => document.getAnimations().every(a => a.effect.getTiming().iterations === Infinity));
   assert.equal(await mine.getAttribute('aria-pressed'), 'true');
   await create('切符を予約する');
-  await ongoing.tap();
+  await input.fill('入力途中');
+  await delegated.tap();
   await expectTasks();
-  await create('試験勉強');
+  assert.equal(await input.isVisible(), false);
   await all.tap();
+  assert.equal(await input.inputValue(), '入力途中');
+  await create('試験勉強');
   await create('応募文を書く');
   await expectTasks('切符を予約する', '試験勉強', '応募文を書く');
-  await toggleStart('着手');
-  await ongoing.tap();
-  await expectTasks('試験勉強', '応募文を書く');
+  await task('試験勉強').tap();
+  const detail = page.getByRole('dialog', { name: 'タスクの詳細' });
+  await detail.waitFor();
+  assert.equal(await detail.getByRole('button', { name: /着手/ }).count(), 0);
+  await detail.getByRole('button', { name: '今日', exact: true }).tap();
+  await detail.getByRole('button', { name: '閉じる（Esc）' }).tap();
+  await detail.waitFor({ state: 'hidden' });
+  await page.evaluate(() => localStorage.setItem('terminal.swipeBot.v1.alice', 'dot'));
   await page.reload();
+  await page.evaluate(() => window.setDot({
+    id: 'dot', name: 'ChatGPT Dots', viaMcp: true, autoUntil: Date.now() + 86400000,
+  }));
   await task('試験勉強').waitFor();
   assert.equal(await mine.getAttribute('aria-pressed'), 'true');
-  await expectTasks('切符を予約する', '試験勉強', '応募文を書く');
-  await toggleStart('着手を取り消す');
-  await expectTasks('切符を予約する', '試験勉強');
-  const run = async state => page.evaluate(state => {
-    const id = Object.values(store.getState().items).find(i => i.text === '切符を予約する').id;
-    window.updateDrafts([{ taskId: id, state, botName: 'OrcaBot', botId: 'orca', attempt: 1,
-      headline: state === 'question' ? '出発は何時ですか？' : '候補を調べています' }]);
-  }, state);
-  await run('running');
-  await expectTasks('試験勉強');
-  await ongoing.tap();
   await expectTasks('切符を予約する', '試験勉強');
   await settle();
-  await page.screenshot({ path: '/private/tmp/terminal-ongoing.png' });
-  await mine.tap();
-  for (const state of ['question', 'result', 'failed']) {
-    await run(state);
-    await expectTasks('切符を予約する', '試験勉強');
-    if (state === 'question') {
-      await settle();
-      await page.screenshot({ path: '/private/tmp/terminal-home.png' });
-    }
-    await run('queued');
-    await expectTasks('試験勉強');
+  const touch = await page.context().newCDPSession(page);
+  const box = await task('切符を予約する').boundingBox();
+  for (let i = 0; i <= 7; i++) {
+    await touch.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart',
+      touchPoints: [{ x: box.x + 15 + 16 * i, y: box.y + 20 }] });
   }
-  await run('cancelled');
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await task('切符を予約する').waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.draftActions.map(a => a.command.botId)), ['dot']);
+  await expectTasks('試験勉強');
+  await delegated.tap();
+  await expectTasks('切符を予約する');
+  const update = patch => page.evaluate(patch => {
+    window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0], ...patch }]);
+  }, patch);
+  await update({ delivery: 'sent' });
+  await task('通知済み・受取待ち').waitFor();
+  await update({ state: 'running', headline: '候補を調べています' });
+  await task('作業中').waitFor();
+  await settle();
+  await page.screenshot({ path: '/private/tmp/terminal-delegated.png' });
+  await update({ state: 'question', headline: '出発は何時ですか？' });
+  await expectTasks();
+  await mine.tap();
+  await expectTasks('切符を予約する', '試験勉強');
+  await settle();
+  await page.screenshot({ path: '/private/tmp/terminal-home.png' });
+  await page.getByRole('button', { name: '回答待ちの内容を開く' }).tap();
+  await page.getByRole('textbox', { name: '回答' }).fill('朝9時');
+  await page.getByRole('button', { name: '回答して続ける' }).tap();
+  await task('切符を予約する').waitFor({ state: 'hidden' });
+  await delegated.tap();
+  await expectTasks('切符を予約する');
+  for (const patch of [{ state: 'result' }, { state: 'failed' },
+    { state: 'queued', delivery: 'failed' }, { state: 'queued', delivery: null }]) {
+    await update(patch);
+    await expectTasks();
+    await mine.tap();
+    await expectTasks('切符を予約する', '試験勉強');
+    await update({ state: 'queued', delivery: 'sent' });
+    await expectTasks('試験勉強');
+    await delegated.tap();
+    await expectTasks('切符を予約する');
+  }
+  await update({ state: 'cancelled' });
+  await expectTasks();
+  await mine.tap();
   await expectTasks('切符を予約する', '試験勉強');
   await page.locator('.todo-row').filter({ hasText: '試験勉強' }).getByRole('button', { name: '完了にする' }).tap();
   await task('試験勉強').waitFor({ state: 'hidden' });
-  await ongoing.tap();
+  await delegated.tap();
   await expectTasks();
   await all.tap();
   await expectTasks('切符を予約する', '試験勉強', '応募文を書く');
@@ -92,11 +119,11 @@ try {
   await task('試験勉強').waitFor();
   await mine.tap();
   await expectTasks('切符を予約する', '経費を申請する', '前日の予定');
-  await ongoing.tap();
+  await delegated.tap();
   await expectTasks();
   await all.tap();
   await page.evaluate(() => {
-    for (let n = 0; n < 100; n++) store.insertAfter(null, { text: 'テスト' + n, started: true });
+    for (let n = 0; n < 100; n++) store.insertAfter(null, { text: 'テスト' + n, assignedDate: '2020-01-01' });
   });
   await input.fill('下書き');
   await input.press('Escape');
@@ -104,14 +131,31 @@ try {
     await page.setViewportSize({ width, height: 680 });
     await page.evaluate(() => scrollTo(0, 1400));
     await settle();
-    assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().top === 0));
+    assert.ok(await nav.evaluate(el => {
+      const frame = el.getBoundingClientRect();
+      return el.scrollWidth <= el.clientWidth && frame.bottom === innerHeight - 12 &&
+        document.querySelector('.todo-composer').getBoundingClientRect().bottom <= frame.top - 10 &&
+        [...el.querySelectorAll('button')].every(button => button.clientHeight >= 44 && button.scrollWidth <= button.clientWidth);
+    }));
+    assert.equal(await page.evaluate(() => document.elementFromPoint(25, innerHeight - 4).closest('.todo-row')), null);
     await mine.tap();
     assert.equal(await input.inputValue(), '下書き');
     assert.equal(await page.evaluate(() => scrollY), 0);
     await all.tap();
   }
+  const start = await all.boundingBox();
+  const end = await delegated.boundingBox();
+  for (let i = 0; i <= 6; i++) {
+    await touch.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart',
+      touchPoints: [{ x: start.x + start.width / 2 + (end.x - start.x) * i / 6, y: start.y + 24 }] });
+  }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await settle();
+  assert.equal(await delegated.getAttribute('aria-pressed'), 'true');
+  await all.tap();
+  assert.equal(await input.inputValue(), '下書き');
   assert.deepEqual(errors, []);
-  console.log('Passed home views, creation, self-start, reload, Bot handoffs, completion, sticky navigation and draft retention.');
+  console.log('Passed home views, creation, reload, exclusive Bot handoffs, completion, bottom bar taps, drag and draft retention.');
 } finally {
   await browser.close();
 }

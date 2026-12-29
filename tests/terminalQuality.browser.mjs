@@ -60,10 +60,11 @@ try {
     await settle();
     const geometry = await composer.evaluate(node => {
       const shape = getComputedStyle(node, '::after');
-      const gap = innerHeight - node.getBoundingClientRect().bottom + parseFloat(shape.bottom);
+      const dock = document.querySelector('.todo-views').getBoundingClientRect();
+      const gap = dock.top - node.getBoundingClientRect().bottom + parseFloat(shape.bottom);
       return [shape.borderBottomLeftRadius, shape.borderBottomRightRadius, Math.round(gap), getComputedStyle(node, '::before').content];
     });
-    assert.deepEqual(geometry, ['26px', '26px', 16, 'none']);
+    assert.deepEqual(geometry, ['26px', '26px', 12, 'none']);
     await page.screenshot({ path: '/private/tmp/terminal-compose-' + position + '.png' });
   }
   await page.evaluate(() => scrollTo(0, 0));
@@ -238,7 +239,10 @@ try {
   assert.deepEqual(await page.evaluate(() => window.draftActions.map(a => a.command.botId)), ['dot']);
   // Each deletion is a separate undo, even after another edit.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await page.clock.install();
+  // Screenshot and animation time must not count against the six-second undo window.
+  const now = Date.now();
+  await page.clock.install({ time: new Date(now) });
+  await page.clock.pauseAt(new Date(now + 1000));
   const stack = page.getByRole('region', { name: '削除の取り消し' });
   const undo = n => stack.getByRole('button', { name: '元に戻す', description: new RegExp('確認事項 ' + n + ' ') });
   await page.evaluate(() => scrollTo(0, 360));
@@ -249,11 +253,19 @@ try {
   await settleStack();
   const position = async n => (await undo(n).boundingBox()).y;
   const thumbY = await position(8);
+  const checkStack = async () => {
+    const rect = await stack.boundingBox();
+    const composerBox = await composer.boundingBox();
+    const dock = await page.locator('.todo-views').boundingBox();
+    assert.ok(composerBox.y + composerBox.height <= rect.y && rect.y + rect.height <= dock.y);
+  };
+  await checkStack();
   assert.equal(await stack.getByRole('button', { name: '元に戻す' }).count(), 1);
   assert.ok((await stack.boundingBox()).height < 100, 'older cards peek out behind the newest task');
   await page.screenshot({ path: '/private/tmp/terminal-delete-front.png' });
   await stack.getByRole('button', { name: 'ほか2件' }).tap();
   await settleStack();
+  await checkStack();
   assert.ok(await position(8) > await position(7) && await position(7) > await position(6));
   await page.screenshot({ path: '/private/tmp/terminal-delete-stack.png' });
   await page.evaluate(() => store.setText('demo12', '打ち合わせは火曜'));
@@ -272,6 +284,7 @@ try {
   await page.clock.fastForward(3800);
   await undo(6).tap();
   assert.ok(!(await item(6)).deletedAt, 'promoted card gets a fresh undo window');
+  await page.clock.fastForward(300);
   await stack.waitFor({ state: 'detached' });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await swipe(6, true);

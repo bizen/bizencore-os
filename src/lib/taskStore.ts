@@ -69,7 +69,6 @@ function coerceItem(raw: unknown): Item | null {
     note: typeof r.note === 'string' && r.note ? r.note : undefined,
     completionCriteria: typeof r.completionCriteria === 'string' && r.completionCriteria ? r.completionCriteria : undefined,
     done: r.done === true,
-    started: type === 'task' && r.started === true ? true : undefined,
     collapsed: type === 'task' && r.collapsed === true ? true : undefined,
     createdBy: r.createdBy === 'user' || r.createdBy === 'ai' ? r.createdBy : undefined,
     createdByClient: r.createdBy === 'ai' && typeof r.createdByClient === 'string' ? r.createdByClient : undefined,
@@ -240,7 +239,6 @@ function sameContent(a: Item, b: Item): boolean {
     a.note === b.note &&
     a.completionCriteria === b.completionCriteria &&
     a.done === b.done &&
-    a.started === b.started &&
     a.collapsed === b.collapsed &&
     a.createdBy === b.createdBy &&
     a.createdByClient === b.createdByClient &&
@@ -439,7 +437,7 @@ export const taskStore = {
    */
   insertAfter(
     anchorId: string | null,
-    options?: { type?: 'task' | 'section'; asChild?: boolean; assignedDate?: string; started?: boolean; text?: string; note?: string }
+    options?: { type?: 'task' | 'section'; asChild?: boolean; assignedDate?: string; text?: string; note?: string }
   ): string {
     const type = options?.type ?? 'task';
     const items = state.items;
@@ -474,7 +472,6 @@ export const taskStore = {
     if (options?.text) item.text = options.text;
     if (options?.note) item.note = options.note;
     if (type === 'task' && options?.assignedDate) item.assignedDate = options.assignedDate;
-    if (type === 'task' && options?.started) item.started = true;
 
     commit(withPatches([...balanced.patches, item]));
     return item.id;
@@ -488,7 +485,6 @@ export const taskStore = {
     const current = state.items[id];
     if (!isLive(current)) return;
     const merged: Item = { ...current, ...patch };
-    if (merged.type !== 'task' || merged.started !== true) delete merged.started;
     commit(withPatches([merged]), { undoable });
   },
 
@@ -522,12 +518,6 @@ export const taskStore = {
     const time = dueDate ? dueTime : undefined;
     if (current.dueDate === dueDate && current.dueTime === time) return;
     commit(withPatches([{ ...current, dueDate, dueTime: time }]));
-  },
-
-  setStarted(id: string, started: boolean): void {
-    const current = state.items[id];
-    if (!isLive(current) || current.type !== 'task' || current.done || !!current.started === started) return;
-    commit(withPatches([{ ...current, started: started ? true : undefined }]));
   },
 
   setCollapsed(id: string, collapsed: boolean): void {
@@ -827,7 +817,7 @@ export const taskStore = {
       const merged = mergeItems(local, incoming);
       if (sameStampedState(merged, incoming)) clean.push(merged);
       else ahead.push(merged.id);
-      if (sameStampedState(merged, local)) continue;
+      if (merged.updatedAt === local.updatedAt && sameStampedState(merged, local)) continue;
       next[remote.itemId] = merged;
       won.set(remote.itemId, changedGroups(local, merged));
       applied += 1;
