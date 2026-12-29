@@ -409,6 +409,37 @@ test('signed notification retries keep one event ID and claims never fall throug
   assert.equal((await db.run(ctx => ctx.db.get(start.botId))).subscription, undefined);
 });
 
+test('renotifying an unclaimed Dot job replaces the pickup ID and keeps one original attempt', async t => {
+  const { alice, enable, subscribe, submit, start, send, receiver, rpc, run } = await automatic(t);
+  await enable(true);
+  await subscribe();
+  await submit(0, start);
+  await send();
+  const first = receiver.messages.at(-1).body;
+  const { submittedAt } = (await alice.query(api.agent.detail, target)).times;
+  const renotify = () => alice.mutation(api.agent.renotify, { ...target, expectedAttempt: 1 });
+  const claim = async data => JSON.parse((await rpc('tools/call', { name: 'claim_dot_job', arguments: data })).result.content[0].text).job;
+  assert.equal((await run()).delivery, 'sent');
+
+  let now = Date.now() + 31_000;
+  t.mock.method(Date, 'now', () => now);
+  await renotify();
+  await send();
+  const next = receiver.messages.at(-1).body;
+  assert.notEqual(next.eventId, first.eventId);
+  assert.notEqual(next.data.request_id, first.data.request_id);
+  assert.equal((await run()).requestId, next.data.request_id);
+  assert.equal((await alice.query(api.agent.detail, target)).times.submittedAt, submittedAt);
+  assert.equal(await claim(first.data), null);
+  const job = await claim(next.data);
+  assert.equal(job.taskId, target.taskId);
+  assert.equal(job.attempt, 1);
+  assert.equal(await claim(next.data), null);
+
+  now += 31_000;
+  await assert.rejects(renotify(), /再通知できません/);
+});
+
 // convex-test rounds the previous commit up to milliseconds. A runAfter(0)
 // in the next transaction can be due one tick ahead of the timer clock.
 const nextTick = 1;
