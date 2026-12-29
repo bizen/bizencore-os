@@ -5148,67 +5148,30 @@ a.context-title:hover {
 .request-progress {
   min-width: 0;
   display: grid;
-  gap: 18px;
+  gap: 12px;
+  margin-bottom: 6px;
   color: var(--todo-ink);
   font-variant-numeric: tabular-nums;
 }
 .request-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
 .request-status strong { font-size: 17px; line-height: 1.3; letter-spacing: -.35px; font-weight: 600; }
 .request-duration, .request-progress time { font-size: 13px; font-weight: 450; color: var(--todo-muted); }
-.request-progress ol { display: flex; list-style: none; margin: 0; padding: 0; }
+.request-progress ol { display: flex; gap: 5px; list-style: none; margin: 0; padding: 0; }
 .request-progress li {
   flex: 1;
-  min-width: 0;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  color: var(--todo-muted);
-  font-size: 12px;
-  line-height: 1.3;
-  letter-spacing: -.15px;
-}
-.request-progress li + li::before {
-  content: '';
-  position: absolute;
-  top: 16px;
-  right: calc(50% + 21px);
-  width: calc(100% - 42px);
-  height: 1.5px;
+  height: 4px;
+  border-radius: 2px;
   background: var(--todo-ring);
 }
-.request-node {
-  display: grid;
-  place-items: center;
-  position: relative;
-  width: 34px;
-  height: 34px;
-  margin-bottom: 4px;
-  border: 1.5px solid var(--todo-ring);
-  border-radius: 50%;
-}
-.request-progress [data-reached] { color: var(--todo-ink); }
-.request-progress [data-reached] .request-node { border-color: var(--action-stroke); }
-.request-progress li[data-reached]::before { background: var(--action-stroke); }
-.request-progress [aria-current] { color: var(--action-stroke); font-weight: 600; }
-.request-progress li time { font-size: 12px; }
+.request-progress [data-reached] { background: var(--todo-ink); }
 .request-progress .request-update { color: var(--todo-ink); font-size: 15px; }
 .request-update time { margin-right: 5px; }
 .result-scroll .request-progress { margin: 16px 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .request-progress [aria-current] .request-node { animation: todo-pop 260ms ease-out; }
-  .request-progress li + li::before { transition: background-color 300ms ease-out; }
-  .request-progress[data-active] [aria-current] .request-node::after {
-    content: '';
-    position: absolute;
-    inset: -1px;
-    border-radius: 50%;
-    border: 1px solid;
-    animation: request-pulse 2.2s ease-out infinite;
-  }
+  .request-progress li { transition: background-color 240ms ease-out; }
+  .request-progress[data-active] [aria-current] { animation: request-pulse 2.2s ease-in-out infinite; }
 }
 @keyframes request-pulse {
-  0% { transform: scale(1); opacity: .8; }
-  75%, 100% { transform: scale(1.4); opacity: 0; }
+  0%, 100% { opacity: 1; }
+  50% { opacity: .72; }
 }

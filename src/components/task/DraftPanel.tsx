@@ -29,13 +29,8 @@ function DotPickup({ run, account, agent }: { run: Run; account: string; agent: 
     } finally { setBusy(false); }
   }
   return <>
-    {!agent.automatic ? <DotSetup agent={agent} requestId={run.requestId} /> :
-    <p role="status">{run.delivery === 'pending' ? t('Dotに通知しています。画面は閉じて大丈夫です。', 'Notifying Dot. You can close this screen.')
-      : run.delivery === 'sent' ? coolingDown
-        ? t('通知を送りました。Dotが受け取ると「作業中」に変わります。', 'Notification sent. Work starts when Dot picks up your request.')
-        : t('通知を送りましたが、Dotはまだ受け取っていません。再通知しても反応がなければ「手動で渡す」から同じ依頼を送れます。', 'Dot hasn’t picked up your request. If notifying again doesn’t help, send the same request manually.')
-      : run.delivery === 'failed' ? t('通知を送れませんでした。もう一度通知してください。', 'Couldn’t send a notification. Try again.')
-      : t('この依頼はまだDotに通知していません。', 'Dot hasn’t been notified about this request yet.')}</p>}
+    {!agent.automatic && <DotSetup agent={agent} requestId={run.requestId} />}
+    {agent.automatic && run.delivery === 'failed' && <p role="alert">{t('通知を送れませんでした。もう一度通知してください。', 'Couldn’t send a notification. Try again.')}</p>}
     {agent.automatic && !coolingDown && run.delivery !== 'pending' && <button type="button" className="agent-primary" disabled={busy} onClick={resend}>
       {busy ? t('送信中…', 'Sending…') : run.delivery ? t('もう一度通知する', 'Notify again') : t('Dotに通知する', 'Notify Dot')}
     </button>}

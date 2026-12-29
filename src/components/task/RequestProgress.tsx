@@ -1,4 +1,3 @@
-import { Bell, LoaderCircle, MessageCircle, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FunctionReturnType } from 'convex/server';
 import type { api } from '../../../convex/_generated/api';
@@ -45,22 +44,20 @@ export function RequestProgress({ run, times, dotAuto }: {
   const notified = run.delivery === 'sent';
   const status = runStatus(run, dotAuto);
   const title = failed ? t('依頼が停止しました', 'Request stopped')
-    : run.state === 'running' ? t('Botが受け取りました', 'Picked up')
-    : status.state === 'waiting' ? t('通知前の確認', 'Before notifying Dot')
     : status.state === 'sent' ? t('Dotの受取待ち', 'Waiting for Dot')
     : run.state === 'question' ? t('質問が届きました', 'Question received')
     : run.state === 'result' ? t('成果を受信', 'Result received')
     : status.label;
   // Manual pickup can skip notification. A timed-out request also has repliedAt, but no reply.
   const steps = [
-    { label: t('依頼', 'Request'), icon: Send, reached: true, at: times?.submittedAt },
+    { label: t('依頼', 'Request'), reached: true, at: times?.submittedAt },
     ...(notified || (!pickedUp && (dotAuto !== undefined || run.requestId)) ? [{
-      label: notified ? t('通知済み', 'Notified') : t('通知', 'Notify'), icon: Bell,
+      label: notified ? t('通知済み', 'Notified') : t('通知', 'Notify'),
       reached: notified, at: notified ? times?.deliveredAt : undefined,
     }] : []),
-    { label: t('作業', 'Working'), icon: LoaderCircle, reached: pickedUp, at: times?.claimedAt },
+    { label: t('作業', 'Working'), reached: pickedUp, at: times?.claimedAt },
     { label: run.state === 'question' ? t('質問', 'Question') : t('返信', 'Reply'),
-      icon: MessageCircle, reached: reply, at: reply ? times?.repliedAt : undefined },
+      reached: reply, at: reply ? times?.repliedAt : undefined },
   ];
   const current = steps.filter(step => step.reached).length - 1;
   const active = status.state === 'queued' || status.state === 'sent' || status.state === 'running';
@@ -69,13 +66,10 @@ export function RequestProgress({ run, times, dotAuto }: {
       <strong role="status">{title}</strong>
       {times && <span className="request-duration">{t('依頼から', 'Total')} <Elapsed start={times.submittedAt} end={times.repliedAt} /></span>}
     </div>
-    <ol>
-      {steps.map(({ label, icon: Icon, reached, at }, index) => <li key={label}
-        aria-current={index === current && !failed ? 'step' : undefined} data-reached={reached || undefined}>
-        <span className="request-node"><Icon size={17} strokeWidth={2} aria-hidden /></span>
-        <span>{label}</span>
-        {at && <time dateTime={new Date(at).toISOString()}>{clock.format(at)}</time>}
-      </li>)}
+    <ol role="list">
+      {steps.map(({ label, reached, at }, index) => <li key={label}
+        aria-label={at ? `${label} ${clock.format(at)}` : label}
+        aria-current={index === current && !failed ? 'step' : undefined} data-reached={reached || undefined} />)}
     </ol>
     {run.state === 'running' && run.headline && <p className="request-update" role="status">
       {run.updatedAt && <time>{clock.format(run.updatedAt)}</time>} {run.headline}

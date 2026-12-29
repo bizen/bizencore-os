@@ -414,7 +414,7 @@ try {
   assert.equal(await resend.count(), 0);
   await changeRun({ delivery: 'sent', renotifyAt: Date.now() + 300 });
   await sheet.getByText('Dotの受取待ち', { exact: true }).waitFor();
-  await row(2).getByText('通知済み・受取待ち', { exact: true }).waitFor();
+  assert.equal(await row(2).getByText('通知済み・受取待ち', { exact: true }).count(), 0);
   await resend.waitFor();
   await manual.waitFor();
   await changeRun({ state: 'running' });

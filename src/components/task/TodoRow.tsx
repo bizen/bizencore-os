@@ -164,6 +164,9 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     : planned ? t('AIに依頼する', 'Ask AI') : status?.label ?? (item.stepOwner === 'human' ? t('自分', 'Me') : undefined);
   const report = activity ? activity.work.headline || activity.work.text : native ? run?.headline || run?.botName : progress;
   const detail = submitError || (reply ? undefined : item.done ? result : report) || subtitle(props);
+  const expanded = props.agent && !activity && !submitError && !submitting && !item.done &&
+    (run?.state === 'queued' || run?.state === 'running');
+  const showSubtitle = !expanded && (label || detail);
   const documentName = run?.hasPlan ? t('ブレイクダウン', 'Breakdown') : t('成果', 'Result');
   const replyLabel = question
     ? t(`${title}の質問に回答する、${run.headline}`, `Answer a question about ${title}. ${run.headline}`)
@@ -181,7 +184,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   const origin = () => row.current!.querySelector<HTMLButtonElement>('.todo-text')!;
   const open = () => actions.current.onAgent(origin());
 
-  return <li className="todo-row" data-compact={!preview && !label && !detail || undefined} data-row-id={item.id} data-state={state} data-level={props.depth || undefined}
+  return <li className="todo-row" data-compact={!preview && !showSubtitle || undefined} data-row-id={item.id} data-state={state} data-level={props.depth || undefined}
     ref={row} style={rest}>
     <div className="todo-track"
       onClickCapture={event => {
@@ -236,7 +239,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
             <PreviewIcon size={19} strokeWidth={1.7} aria-hidden />
             <span>{run.headline.trim() && run.headline.trim() !== title ? run.headline : t(`${run.botName}の${question ? '質問' : documentName}`, `${question ? 'Question' : documentName} from ${run.botName}`)}</span>
             <ChevronRight size={16} aria-hidden />
-          </span> : (label || detail) && <span className="todo-sub" key={state + detail} aria-live="polite">
+          </span> : showSubtitle && <span className="todo-sub" key={state + detail} aria-live="polite">
             {label && <strong>{label}</strong>}{label && detail && ' · '}{detail}
           </span>}
         </button>
