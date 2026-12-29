@@ -210,14 +210,15 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
           const showDraft = !work && agent?.ready && (agent.bots.length > 0 || run);
           const open = () => setPanel({ taskId: item.id, workId: work?.work.id });
           const quickStart = showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error && agent.quick;
-          const reader = !work && run?.state === 'result';
+          const reader = !work && (run?.state === 'result' || run?.state === 'question');
           const draft = task?.id === item.id && agent && (showDraft || run) &&
             <DraftPanel key={run?.attempt ?? 0} agent={agent} item={item} run={run} close={closeAgent}
               reader={reader ? {
                 inspect: origin => { closeAgent(); onInspect(item.id, origin); },
                 complete: () => { closeAgent(); onToggle(item.id); },
               } : undefined} />;
-          return <TodoRow key={item.id} selected={batch.selection?.has(item.id)} onSelect={batch.active ? batch.toggle : undefined} run={showDraft ? run : undefined}
+          return <TodoRow key={item.id} selected={batch.selection?.has(item.id)} onSelect={batch.active ? batch.toggle : undefined}
+            run={showDraft ? run : undefined} showReplyPreview={current === 'mine'}
             onDelete={() => batch.swipeDelete(item.id)} dotAuto={agent?.dotMode(run)} submitting={!work && request?.pending}
             submitError={!work ? request?.error : undefined} onPull={quickStart ? () => {
               if (agent.dot?.id === quickStart && !agent.automatic && !agent.pendingIds) open();

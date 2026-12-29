@@ -5,9 +5,9 @@ const DocumentMarkdown = lazy(() => import('./DocumentMarkdown').catch(() => ({
   default: ({ text }: { text: string }) => <p className="context-document-loading">{text}</p>,
 })));
 
-export function DocumentBody({ text }: { text: string }) {
+export function DocumentBody({ text, resources }: { text: string; resources?: boolean }) {
   return <Suspense fallback={<p className="context-document-loading">{text}</p>}>
-    <DocumentMarkdown text={text} />
+    <DocumentMarkdown text={text} resources={resources} />
   </Suspense>;
 }
 

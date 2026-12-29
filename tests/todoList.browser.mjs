@@ -426,13 +426,18 @@ try {
   await page.reload();
   await all.tap();
   await row(2).getByRole('button', { name: '回答待ちの内容を開く' }).tap();
-  await sheet.getByRole('textbox', { name: '回答' }).fill('12月15日');
-  await sheet.getByRole('button', { name: '回答して続ける' }).tap();
-  await sheet.waitFor({ state: 'detached' });
+  const question = page.getByRole('dialog', { name: '質問に回答' });
+  await question.getByRole('textbox', { name: '回答' }).fill('12月15日');
+  await question.getByRole('button', { name: '回答して続ける' }).tap();
+  await question.waitFor({ state: 'detached' });
   assert.deepEqual(await page.evaluate(() => window.draftActions[0].command), { kind: 'answer', text: '12月15日' });
   await page.evaluate(() => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0], state: 'result',
     headline: '返品の連絡文', draft: '12月15日注文分の返品をお願いします。', answers: [] }]));
-  await row(2).getByRole('button', { name: '成果を開く' }).tap();
+  const openResult = row(2).getByRole('button', { name: '成果を開く' });
+  await openResult.waitFor();
+  assert.doesNotMatch(await row(2).innerText(), /返品の連絡文|成果が届きました/);
+  await row(2).getByText('木曜まで').waitFor();
+  await openResult.tap();
   const reader = page.getByRole('dialog', { name: '成果の確認' });
   await reader.getByText('12月15日注文分の返品をお願いします。').waitFor();
   await reader.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
@@ -442,7 +447,9 @@ try {
   await page.screenshot({ path: '/private/tmp/bizencore-terminal-result.png' });
   await finish.tap();
   await reader.waitFor({ state: 'detached' });
-  await row(2).getByText('返品の連絡文').tap();
+  await row(2).getByRole('button', { name: '未完了に戻す' }).waitFor();
+  assert.doesNotMatch(await row(2).innerText(), /返品の連絡文/);
+  await row(2).getByText('店舗で返品する').tap();
   await reader.getByText('12月15日注文分の返品をお願いします。').waitFor();
   assert.equal(await finish.count(), 0);
   await reader.getByRole('button', { name: '閉じる' }).tap();

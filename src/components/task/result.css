@@ -154,3 +154,16 @@
     .result-reader[open] { animation-name: todo-slide; }
   }
 }
+.result-reader[data-question] {
+  height: fit-content;
+  max-height: min(86dvh, 860px);
+}
+.result-reader[data-question] .result-shell { height: auto; max-height: inherit; }
+.result-reader[data-question] header > svg { color: var(--todo-wait); }
+.result-reader[data-question] .result-scroll { flex: auto; padding-bottom: 6px; }
+.result-reader[data-question] .context-document-content { margin-bottom: 18px; }
+.result-reader[data-question] details > button { color: var(--todo-wait); }
+.result-reader[data-question] summary { color: var(--todo-muted); font-size: 14px; }
+@media (max-width: 680px) {
+  .result-reader[data-question] { max-height: calc(100dvh - max(16px, env(safe-area-inset-top))); }
+}

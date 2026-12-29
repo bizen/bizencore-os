@@ -1,6 +1,7 @@
 @import './components/task/bot.css';
 @import './components/task/intent.css';
 @import './components/task/result.css';
+@import './components/task/resource.css';
 
 :root {
   color-scheme: dark;
@@ -4264,6 +4265,8 @@ a.context-title:hover {
   overflow-wrap: anywhere;
 }
 .todo-result-preview svg:first-child { color: var(--action-stroke); }
+.todo-row[data-state='waiting'] .todo-result-preview svg:first-child { color: var(--todo-wait); }
+.todo-row[data-state='waiting'] .todo-result-preview > span { -webkit-line-clamp: 3; }
 .todo-result-preview svg:last-child { color: var(--todo-muted); }
 .todo-row:not([data-pulling]) .todo-text:active .todo-result-preview { background: rgba(var(--surface-rgb), .11); }
 @media (prefers-reduced-motion: no-preference) {

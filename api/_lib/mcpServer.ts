@@ -373,7 +373,7 @@ export function createBizencoreMcp(options: McpOptions) {
         }, ({ request_id }, ctx) => call(ctx, 'dot/claim', { requestId: request_id }));
         server.registerTool('report_dot_job', {
           title: 'Return a Dot response to Terminal',
-          description: 'Reply only to a job received from claim_dot_job with its exact taskId and attempt. Put a single question in headline for question, or the full draft in body for result. Only progress keeps the attempt open. Does not complete the task.',
+          description: 'Reply only to a job received from claim_dot_job with its exact taskId and attempt. For question put one question in headline and optional context in body. For result put the full response in body. Include existing user-accessible deliverables as [name](https://...) links, one per line. Never invent links or change sharing permissions. Only progress keeps the attempt open. Does not complete the task.',
           inputSchema: z.object({
             taskId: z.string().min(1), attempt: z.number().int().positive(),
             kind: z.enum(['progress', 'question', 'result', 'failed']),

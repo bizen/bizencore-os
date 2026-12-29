@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleDot, FileText, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, CircleDot, FileText, MessageCircleQuestion, Trash2 } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { taskProgressDocument } from '../../lib/attachments';
 import type { TaskActivity } from '../../lib/taskActivity';
@@ -26,6 +26,7 @@ type RowContent = {
   hidden?: number;
   activity?: TaskActivity;
   run?: Run;
+  showReplyPreview: boolean;
   submitting?: boolean;
   submitError?: string;
   result?: string;
@@ -38,7 +39,8 @@ export function TodoRow(props: RowContent & RowActions) {
   const actions = useRef<RowActions>(props);
   useLayoutEffect(() => { actions.current = props; });
   return <Row item={item} context={context} todayDate={todayDate} hidden={hidden}
-    dotAuto={props.dotAuto} activity={activity} run={run} submitting={submitting} submitError={submitError} result={result}
+    dotAuto={props.dotAuto} activity={activity} run={run} showReplyPreview={props.showReplyPreview}
+    submitting={submitting} submitError={submitError} result={result}
     agent={agent} selected={props.selected} selecting={!!props.onSelect} actions={actions} collapsible={!!props.onCollapse} />;
 }
 
@@ -65,6 +67,8 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   const dragged = useRef(false);
   const title = item.text.trim() || '無題';
   const hasResult = run?.state === 'result';
+  const question = run?.state === 'question' && !item.done;
+  const reply = hasResult || question;
   const canPull = !props.selecting && (!item.done || hasResult);
   const cancel = () => {
     const gesture = pull.current;
@@ -147,15 +151,18 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     : submitError ? { state: 'failed', label: '要確認' } : activity ?? native;
   const state = item.done ? 'done' : status?.state ?? (progress ? 'agent' : 'idle');
   const completion = item.completedBy === 'ai' ? 'AIが完了' : '完了';
-  const label = item.done ? completion : status?.label;
+  const preview = reply && props.showReplyPreview && !submitError && !submitting;
+  const PreviewIcon = question ? MessageCircleQuestion : FileText;
+  const label = item.done ? completion : hasResult && state === 'result' ? undefined : status?.label;
   const report = activity ? activity.work.headline || activity.work.text : native ? run?.headline || run?.botName : progress;
-  const detail = (item.done ? result : submitError || report) || subtitle(props);
+  const detail = submitError || (reply ? undefined : item.done ? result : report) || subtitle(props);
+  const replyLabel = question ? `${title}の質問に回答する、${run.headline}` : hasResult ? `${title}の成果を見る` : undefined;
   const agentAction = activity ? `${title}のBotとのやりとり` : native ? `${title}の依頼を開く` : `${title}をAgentに依頼`;
   const needsInput = canPull && (state === 'waiting' || (state === 'failed' && !!(run || activity)) || state === 'result' || ((state === 'queued' || state === 'sent') && !!run));
   const toggleLabel = state === 'result' ? '成果を開く' : needsInput ? `${label}の内容を開く` : item.done ? '未完了に戻す' : '完了にする';
   const open = () => actions.current.onAgent();
 
-  return <li className="todo-row" data-compact={!label && !detail || undefined} data-row-id={item.id} data-state={state}
+  return <li className="todo-row" data-compact={!preview && !label && !detail || undefined} data-row-id={item.id} data-state={state}
     ref={row} style={rest}>
     <div className="todo-track"
       onClickCapture={event => {
@@ -206,21 +213,21 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
           onClick={needsInput ? open : () => actions.current.onToggle()}>
           <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>
         </button>
-        <button type="button" className="todo-text" aria-haspopup="dialog" aria-label={hasResult ? `${title}の成果を見る` : undefined} onClick={event => {
-          if (hasResult || (run?.state === 'queued' && props.dotAuto !== undefined)) open();
+        <button type="button" className="todo-text" aria-haspopup="dialog" aria-label={replyLabel} onClick={event => {
+          if (reply || (run?.state === 'queued' && props.dotAuto !== undefined)) open();
           else actions.current.onInspect(event.currentTarget);
         }}>
           <span className="todo-title">{title}</span>
-          {hasResult ? <span className="todo-result-preview" aria-live="polite">
-            <FileText size={19} strokeWidth={1.7} aria-hidden />
-            <span>{run.headline.trim() && run.headline.trim() !== title ? run.headline : `${run.botName}の成果`}</span>
+          {preview ? <span className="todo-result-preview" aria-live="polite">
+            <PreviewIcon size={19} strokeWidth={1.7} aria-hidden />
+            <span>{run.headline.trim() && run.headline.trim() !== title ? run.headline : `${run.botName}の${question ? '質問' : '成果'}`}</span>
             <ChevronRight size={16} aria-hidden />
           </span> : (label || detail) && <span className="todo-sub" key={state + detail} aria-live="polite">
             {label && <strong>{label}</strong>}{label && detail && ' · '}{detail}
           </span>}
         </button>
         {collapsible && <TaskFold text={title} hidden={props.hidden} onToggle={() => actions.current.onCollapse?.()} />}
-        {canPull && !hasResult && <button type="button" className="todo-agent" aria-label={agentAction} aria-haspopup="dialog" title={agentAction} onClick={open}>
+        {canPull && !reply && <button type="button" className="todo-agent" aria-label={agentAction} aria-haspopup="dialog" title={agentAction} onClick={open}>
           <CircleDot size={21} />
         </button>}
       </div>

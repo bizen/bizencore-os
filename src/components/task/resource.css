@@ -1,0 +1,35 @@
+.context-document-content a.document-resource {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  width: 100%;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-block: 3px;
+  border-radius: 16px;
+  background: rgba(var(--surface-rgb), .065);
+  color: var(--todo-ink);
+  text-decoration: none;
+  white-space: normal;
+  font-size: 15px;
+  line-height: 1.4;
+  font-weight: 550;
+}
+.document-resource > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.document-resource > svg { flex: none; color: var(--action-stroke); }
+.document-resource > svg:last-child { color: var(--todo-muted); }
+.document-resource small {
+  display: block;
+  margin-top: 2px;
+  color: var(--todo-muted);
+  font-size: 13px;
+  font-weight: 400;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.context-document-content a.document-resource:active { background: rgba(var(--surface-rgb), .12); }
+@media (prefers-reduced-motion: no-preference) {
+  .document-resource { transition: transform 160ms ease, background-color 160ms; }
+  .document-resource:active { transform: scale(.985); }
+}

@@ -83,12 +83,13 @@ export function DraftPanel({ agent, item, run, close, reader }: {
     <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => send({ kind: 'start', botId: bot.id })}>
       {request?.pending ? '依頼中…' : needsSetup ? '依頼を保存して設定へ' : bot.name + 'に依頼'}</button>
   </>;
-  if (result && reader) {
+  if ((result || question) && reader) {
     return <ResultReader item={item} run={run} loading={detail === undefined} draft={draft}
       close={close} {...reader} history={history}
       changed={changed} pending={request?.pending} error={request?.error} needsSetup={needsSetup}
       restart={start ? startOptions : undefined}
-      revise={text => send({ kind: 'revise', text })} />;
+      context={content?.context} cancel={() => send({ kind: 'cancel' })}
+      reply={text => send({ kind: question ? 'answer' : 'revise', text })} />;
   }
   return <section className="agent-draft" aria-busy={request?.pending}>
     {run && run.state !== 'cancelled' && <>

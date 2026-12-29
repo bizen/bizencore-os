@@ -74,16 +74,33 @@ try {
   await task('作業中').waitFor();
   await settle();
   await page.screenshot({ path: '/private/tmp/terminal-delegated.png' });
-  await update({ state: 'question', headline: '出発は何時ですか？' });
+  const timetable = 'https://docs.google.com/spreadsheets/d/example/edit#gid=7';
+  await update({ state: 'question', headline: '出発は何時ですか？',
+    context: '午前中の便をまとめました。\n\n[候補の一覧](' + timetable + ')' });
   await expectTasks();
   await mine.tap();
   await expectTasks('切符を予約する', '試験勉強');
   await settle();
   await page.screenshot({ path: '/private/tmp/terminal-home.png' });
-  await page.getByRole('button', { name: '回答待ちの内容を開く' }).tap();
-  await page.getByRole('textbox', { name: '回答' }).fill('朝9時');
+  await task('切符を予約する').getByText('出発は何時ですか？', { exact: true }).tap();
+  const question = page.getByRole('dialog', { name: '質問に回答' });
+  const link = question.getByRole('link', { name: /候補の一覧/ });
+  assert.equal(await link.getAttribute('href'), timetable);
+  assert.equal(await question.getByRole('button', { name: 'タスクを完了' }).count(), 0);
+  assert.ok(await question.getByRole('button', { name: '回答して続ける' }).isDisabled());
+  await settle();
+  await page.screenshot({ path: '/private/tmp/terminal-question.png' });
+  const submit = question.getByRole('button', { name: '回答して続ける' });
+  const bottom = async () => submit.evaluate(el => el.getBoundingClientRect().bottom);
+  assert.ok(844 - await bottom() < 50);
+  await page.setViewportSize({ width: 320, height: 440 });
+  await settle();
+  assert.ok(await bottom() <= 440);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await question.getByRole('textbox', { name: '回答' }).fill('朝9時');
   await page.getByRole('button', { name: '回答して続ける' }).tap();
   await task('切符を予約する').waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => window.draftActions.at(-1).command), { kind: 'answer', text: '朝9時' });
   await delegated.tap();
   await expectTasks('切符を予約する');
   for (const patch of [{ state: 'result' }, { state: 'failed' },

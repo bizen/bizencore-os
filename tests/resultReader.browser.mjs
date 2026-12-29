@@ -38,11 +38,19 @@ try {
   await page.screenshot({ path: '/private/tmp/terminal-result-entry.png' });
   const preview = entry.getByText(headline, { exact: true });
   assert.ok((await preview.boundingBox()).height > 0);
+  const tabs = page.getByRole('navigation', { name: 'タスクの表示' });
+  await tabs.getByRole('button', { name: 'すべて' }).tap();
+  await entry.waitFor();
+  assert.equal(await entry.innerText(), title);
+  await entry.tap();
+  await reader.getByRole('heading', { name: headline }).waitFor();
+  await button('閉じる').tap();
+  await tabs.getByRole('button', { name: '自分の番' }).tap();
   await preview.tap();
   await body.getByRole('heading', { name: '炊きたてのごはんを楽しむ' }).waitFor();
   assert.equal(await body.getByRole('heading', { name: headline }).count(), 1);
-  assert.equal(await body.locator('a').count(), 1);
-  assert.equal(await body.getByRole('link').getAttribute('href'), 'https://example.com/menu');
+  assert.equal(await body.getByRole('link', { name: /お店の案内/ }).getAttribute('href'), 'https://example.com/menu');
+  assert.equal(await body.getByRole('link', { name: '無効' }).count(), 0);
   assert.equal(await body.locator('img').count(), 0);
   await settle();
   await page.screenshot({ path: '/private/tmp/terminal-result-reader.png' });
@@ -81,6 +89,21 @@ try {
   await button('修正を送信').tap();
   await reader.waitFor({ state: 'detached' });
   assert.deepEqual(await page.evaluate(() => window.draftActions.map(a => a.command)), [{ kind: 'revise', text: '予算も追加して' }]);
+  const sheet = 'https://docs.google.com/spreadsheets/d/example/edit#gid=9';
+  const pdf = 'https://example.com/plan.pdf?version=2';
+  const links = [sheet, '[旅のしおり](' + pdf + ')', '[地図](https://example.org/map)'].join('\n');
+  await page.evaluate(links => {
+    const latest = JSON.parse(localStorage.drafts)[0];
+    window.updateDrafts([{ ...latest, state: 'result', headline: '京都の旅程と予算', draft: links }]);
+  }, links);
+  await entry.tap();
+  await body.getByRole('link', { name: /Google スプレッドシート/ }).waitFor();
+  assert.deepEqual(await body.getByRole('link').evaluateAll(links => links.map(a => a.href)), [sheet, pdf, 'https://example.org/map']);
+  assert.ok(await body.getByText(/docs.google.com/).isVisible());
+  assert.ok(await body.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.screenshot({ path: '/private/tmp/terminal-resources.png' });
+  await button('原文を表示').tap();
+  assert.equal(await body.locator('article').textContent(), links);
   assert.deepEqual(errors, []);
   console.log('Passed result preview, reading, original, copy, task details and revision.');
 } finally { await browser.close(); }

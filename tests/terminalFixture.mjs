@@ -99,6 +99,7 @@ const { outputFiles } = await build({
   } }],
 });
 const css = (await readFile('src/index.css', 'utf8')).replace("@import './components/task/bot.css';", await readFile('src/components/task/bot.css', 'utf8'))
+  .replace("@import './components/task/resource.css';", await readFile('src/components/task/resource.css', 'utf8'))
   .replace("@import './components/task/result.css';", await readFile('src/components/task/result.css', 'utf8'))
   .replace("@import './components/task/intent.css';", await readFile('src/components/task/intent.css', 'utf8'));
 export const html = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>
