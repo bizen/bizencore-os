@@ -26,14 +26,14 @@ try {
     assert.ok(style[2] >= 1);
   };
   await input.waitFor();
-  const composerRing = page.locator('.todo-compose-title .todo-ring');
-  await checkOutline(composerRing);
-  assert.equal(await composerRing.locator('svg').count(), 0);
+  const mark = page.locator('.todo-header .todo-mark');
+  await checkOutline(mark);
+  assert.equal(await page.locator('.todo-composer .todo-ring').count(), 0);
   await page.keyboard.press('Control+k');
   assert.equal(await input.isVisible(), true);
   assert.equal(await page.locator('a[href="/count"]').count(), 0);
   assert.equal(await note.isVisible(), false);
-  await composerRing.tap();
+  await page.locator('.todo-compose-title').tap({ position: { x: 12, y: 32 } });
   await note.waitFor();
   assert.equal(await input.evaluate(el => el === document.activeElement), true);
   await input.fill('  ');
@@ -270,8 +270,11 @@ try {
     await page.setViewportSize({ width, height: 844 });
     for (const theme of ['black', 'original', 'white']) {
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-      await composerRing.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
-      assert.equal(await composerRing.evaluate(el => getComputedStyle(el).borderTopColor),
+      const box = await mark.boundingBox();
+      const header = await page.locator('.todo-header').boundingBox();
+      assert.ok(Math.abs(box.x + box.width / 2 - width / 2) < 1);
+      assert.ok(Math.abs(box.y + box.height / 2 - header.y - header.height / 2) < 1);
+      assert.equal(await mark.evaluate(el => getComputedStyle(el).borderTopColor),
         theme === 'white' ? 'rgb(5, 118, 175)' : 'rgb(120, 214, 255)');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }

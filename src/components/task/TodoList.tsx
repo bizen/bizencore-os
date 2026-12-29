@@ -246,8 +246,11 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       {editing && <button className="edit-lists" aria-label={t('リストを選択', 'Choose list')} type="button" onClick={() => picker.current?.showModal()}>
         <Tag size={18} /><span>{label?.text.trim() || t('リスト', 'Lists')}</span>
       </button>}
-      {!editing && (pairing || agent?.settingUp) && <button className="bot-resume" type="button"
-        onClick={() => connections.current?.showModal()}><CircleDot size={17} />{t('Dotの設定を続ける', 'Finish Dot setup')}</button>}
+      {!editing && (pairing || agent?.settingUp
+        ? <button className="bot-resume" type="button" onClick={() => connections.current?.showModal()}>
+            <CircleDot size={17} />{t('Dotの設定を続ける', 'Finish Dot setup')}
+          </button>
+        : <span className="todo-mark" aria-hidden />)}
       <AppUpdateButton />
       <details ref={menu} className="todo-options" onKeyDown={event => {
         if (event.key === 'Escape') {
@@ -469,7 +472,6 @@ function Composer({ today, todayDate, parentId, hidden }: { today: boolean; toda
       });
     }}>
     <label className="todo-compose-title">
-      <span className="todo-ring" aria-hidden />
       <textarea ref={input} rows={1} placeholder={today ? t('今日やること', 'What’s on for today?') : t('新しいタスク', 'New task')} aria-label={t('新しいタスク', 'New task')} enterKeyHint="done"
         value={title} onChange={event => setTitle(event.target.value)} />
     </label>
