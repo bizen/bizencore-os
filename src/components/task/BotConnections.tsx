@@ -11,7 +11,10 @@ const names = ['ChatGPT Dots', 'OrcaBot', 'Grok Bot'] as const;
 type BotName = typeof names[number];
 const hex = (bytes: Uint8Array) => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 
-const planning = t('job.planOnly が true のときはブレイクダウンだけを提案し、作業は始めないでください。複雑な依頼も、本人の判断が途中で必要ならブレイクダウンにできます。result の body に要約、steps に {text,owner,ready} を最大10件。担当は human または ai、今すぐ開始できる ai のみ ready=true。本人の判断や外部への送信は human に残してください。', 'If job.planOnly is true, propose only a breakdown and do not start work. For complex requests that require my input along the way, you can also propose a breakdown. Put the summary in the result body and up to 10 {text,owner,ready} entries in steps. Set owner to human or ai. Only set ready=true for ai steps that can start now. Leave decisions and external communication to the human. ');
+const planning = t(
+  'job.instructions に従ってください。job.planOnly なら提案だけを返します。job.autoPlan なら、成果物を分けるか本人に作業を引き継ぐ必要があるときだけ2〜10件に分解してください。単純な依頼はそのまま成果を返し、情報が足りなければ question で聞いてください。分解時は result の body に要約、steps に作業順で {text,owner,ready} を入れてください。job.remainingSteps があり、計画を変更するときだけ、成果に更新後の残作業全件を添えてください。human の内容と順序は維持してください。判断、購入、外部への送信は human に残し、独立して進められる ai だけ ready=true。各作業は Terminal から別途依頼が届いてから始めてください。',
+  'Follow job.instructions. For job.planOnly, propose steps for review only. For job.autoPlan, split into 2 to 10 steps only for distinct deliverables or human handoffs. Return simple results directly. Ask a question if blocked on missing information. When splitting, put a summary in the result body and {text,owner,ready} entries in steps in dependency order. If job.remainingSteps is present and the plan changes, include all revised remaining steps with the result. Keep human steps unchanged and in order. Assign decisions, purchases and external actions to human. Set ready=true only for independent ai steps. Wait for Terminal to request each step separately. ',
+);
 
 function instructions(code: string) {
   const site = import.meta.env.VITE_CONVEX_SITE_URL || convexUrl?.replace(/\.convex\.cloud$/, '.convex.site');
