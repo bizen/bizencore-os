@@ -416,7 +416,12 @@ try {
   await sheet.getByText('Dotの受取待ち', { exact: true }).waitFor();
   assert.equal(await row(2).getByText('通知済み・受取待ち', { exact: true }).count(), 0);
   await resend.waitFor();
+  await sheet.getByText('手動で渡す').tap();
   await manual.waitFor();
+  await manual.tap();
+  const newId = await page.evaluate(() => JSON.parse(localStorage.drafts)[0].requestId);
+  assert.notEqual(newId, 'only-this-attempt');
+  assert.ok(await page.evaluate(id => window.promptText.includes(id) && !window.promptText.includes('only-this-attempt'), newId));
   await changeRun({ state: 'running' });
   await row(2).getByText('作業中', { exact: true }).waitFor();
   assert.equal(await manual.count(), 0);

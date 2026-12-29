@@ -627,7 +627,8 @@ export const renotify = mutation({
             throw new ConvexError('再通知は前回の通知から30秒後にできます。');
         }
         if (!await currentInput(ctx, run)) return;
-        await ctx.db.patch(run._id, { event, times: { ...timing(run), eventAt: event.at, deliveredAt: undefined } });
+        const requestId = run.event ? crypto.randomUUID() : run.requestId;
+        await ctx.db.patch(run._id, { requestId, event, times: { ...timing(run), eventAt: event.at, deliveredAt: undefined } });
         await ctx.scheduler.runAfter(0, internal.dotDelivery.send, { id: run._id, eventId: event.id });
     },
 });

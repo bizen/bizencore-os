@@ -90,7 +90,8 @@ const { outputFiles } = await build({
       } : getFunctionName(ref) === 'agent:renotify' ? async args => {
         window.renotifyArgs = args;
         window.updateDrafts(JSON.parse(drafts()).map(run => run.taskId === args.taskId
-          ? { ...run, delivery: 'pending', renotifyAt: Date.now() + 30000 } : run));
+          ? { ...run, requestId: run.delivery ? crypto.randomUUID() : run.requestId,
+              delivery: 'pending', renotifyAt: Date.now() + 30000 } : run));
       } : getFunctionName(ref) === 'agent:disconnect' ? async () => window.setDot(null) : getFunctionName(ref) === 'agent:submit' ? submit : getFunctionName(ref).startsWith('grokBot:')
         ? async args => window.botActions.push([getFunctionName(ref), args]) : mutate;
       export const useAction = () => mutate;
