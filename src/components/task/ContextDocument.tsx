@@ -5,6 +5,12 @@ const DocumentMarkdown = lazy(() => import('./DocumentMarkdown').catch(() => ({
   default: ({ text }: { text: string }) => <p className="context-document-loading">{text}</p>,
 })));
 
+export function DocumentBody({ text }: { text: string }) {
+  return <Suspense fallback={<p className="context-document-loading">{text}</p>}>
+    <DocumentMarkdown text={text} />
+  </Suspense>;
+}
+
 export interface ContextDocumentData {
   id: string;
   title: string;
@@ -71,7 +77,7 @@ export function ContextDocumentViewer({ document, onClose }: { document: Context
           <span role="status" className="context-document-status">{error || (copied ? 'コピーしました' : '')}</span>
         </div>
         <article className="context-document-content" tabIndex={0} aria-label="資料の本文">
-          <Suspense fallback={<p className="context-document-loading">{document.text}</p>}><DocumentMarkdown text={document.text} /></Suspense>
+          <DocumentBody text={document.text} />
         </article>
       </div>
     </dialog>, window.document.body,

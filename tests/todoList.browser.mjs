@@ -433,13 +433,19 @@ try {
   await page.evaluate(() => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0], state: 'result',
     headline: '返品の連絡文', draft: '12月15日注文分の返品をお願いします。', answers: [] }]));
   await row(2).getByRole('button', { name: '成果を開く' }).tap();
-  await sheet.getByText('12月15日注文分の返品をお願いします。').waitFor();
-  await sheet.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  const reader = page.getByRole('dialog', { name: '成果の確認' });
+  await reader.getByText('12月15日注文分の返品をお願いします。').waitFor();
+  await reader.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
   await checkOutline(row(2).locator('.todo-check .todo-ring'), '::before');
-  await checkOutline(sheet.locator('.agent-primary'));
-  await page.screenshot({ path: '/private/tmp/terminal-draft.png' });
-  await sheet.getByRole('button', { name: '確認してタスクを完了' }).tap();
-  await sheet.waitFor({ state: 'detached' });
+  const finish = reader.getByRole('button', { name: 'タスクを完了' });
+  await checkOutline(finish);
+  await page.screenshot({ path: '/private/tmp/bizencore-terminal-result.png' });
+  await finish.tap();
+  await reader.waitFor({ state: 'detached' });
+  await row(2).getByText('成果を見る').tap();
+  await reader.getByText('12月15日注文分の返品をお願いします。').waitFor();
+  assert.equal(await finish.count(), 0);
+  await reader.getByRole('button', { name: '閉じる' }).tap();
   await row(2).getByRole('button', { name: '未完了に戻す' }).tap();
   await page.evaluate(() => { window.updateDrafts([]); window.draftActions = []; window.notSynced = true; });
   await row(2).scrollIntoViewIfNeeded();

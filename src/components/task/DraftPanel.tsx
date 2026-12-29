@@ -4,6 +4,7 @@ import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import { api } from '../../../convex/_generated/api';
 import type { Item } from '../../lib/taskModel';
+import { ResultReader } from './ResultReader';
 import { BotConnections, CopyDotPrompt, DotSetup } from './BotConnections';
 import { runStatus, useBeforeExpiry, type Command, type Run, type TerminalAgent } from './useTerminalAgent';
 
@@ -39,8 +40,9 @@ function DotPickup({ run, account, agent }: { run: Run; account: string; agent: 
   </>;
 }
 
-export function DraftPanel({ agent, item, run, close, complete }: {
-  agent: TerminalAgent; item: Item; run?: Run; close: () => void; complete?: () => void;
+export function DraftPanel({ agent, item, run, close, reader }: {
+  reader?: { inspect: (origin: HTMLElement) => void; complete: () => void };
+  agent: TerminalAgent; item: Item; run?: Run; close: () => void;
 }) {
   const detail = useQuery(api.agent.detail, run && agent.account ? { expectedUserId: agent.account, taskId: item.id } : 'skip');
   const [text, setText] = useState('');
@@ -66,6 +68,28 @@ export function DraftPanel({ agent, item, run, close, complete }: {
       close();
     }
   };
+  const history = !!content?.answers.length && <details>
+    <summary>これまでの回答</summary>
+    {content.answers.map(({ question, answer }, i) => <p key={i}>{question}<br />{answer}</p>)}
+  </details>;
+  const startOptions = !bot ? <BotConnections agent={agent} /> : <>
+    {agent.bots.length > 1 && <div className="bot-choices" role="group" aria-label="依頼先">{agent.bots.map(option => <button type="button" key={option.id}
+      aria-pressed={option.id === bot.id} onClick={() => setSelected(option.id)}>
+      {option.id === bot.id && <Check size={16} />}{option.name}</button>)}</div>}
+    <p>タイトル、メモ、ゴールと依頼後のやりとりを共有します。添付やほかのタスクは含みません。</p>
+    {bot.viaMcp && !agent.automatic && <p>{needsSetup ? '依頼を保存したら、Dotの自動受取を設定できます。' : '自動受取の設定が完了するとDotに通知します。'}</p>}
+    {!needsSetup && <label><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
+      次回から右スワイプだけで依頼</label>}
+    <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => send({ kind: 'start', botId: bot.id })}>
+      {request?.pending ? '依頼中…' : needsSetup ? '依頼を保存して設定へ' : bot.name + 'に依頼'}</button>
+  </>;
+  if (result && reader) {
+    return <ResultReader item={item} run={run} loading={detail === undefined} draft={draft}
+      close={close} {...reader} history={history}
+      changed={changed} pending={request?.pending} error={request?.error} needsSetup={needsSetup}
+      restart={start ? startOptions : undefined}
+      revise={text => send({ kind: 'revise', text })} />;
+  }
   return <section className="agent-draft" aria-busy={request?.pending}>
     {run && run.state !== 'cancelled' && <>
       <h3>{run.botName} · {run.headline || runStatus(run, agent.dotMode(run)).label}</h3>
@@ -74,10 +98,7 @@ export function DraftPanel({ agent, item, run, close, complete }: {
         : <p>Botが次に確認したときに受け取ります。画面は閉じて大丈夫です。</p>)}
       {run.state === 'running' && <p>Botが受け取りました。取り消してもBot側の作業が続く場合があります。</p>}
       {content?.context && <p>{content.context}</p>}
-      {!!content?.answers.length && <details>
-        <summary>これまでの回答</summary>
-        {content.answers.map(({ question, answer }, i) => <p key={i}>{question}<br />{answer}</p>)}
-      </details>}
+      {history}
       {draft && !result && <p>前回の成果</p>}
       {draft && <div className="agent-paper">
         <div>{draft}</div>
@@ -89,18 +110,7 @@ export function DraftPanel({ agent, item, run, close, complete }: {
       {changed && !item.done && <p>依頼後にタスクが変更されています。</p>}
     </>}
     {!item.done && <>
-      {start && !bot && <BotConnections agent={agent} />}
-      {start && bot && <>
-        {agent.bots.length > 1 && <div className="bot-choices" role="group" aria-label="依頼先">{agent.bots.map(option => <button type="button" key={option.id}
-          aria-pressed={option.id === bot.id} onClick={() => setSelected(option.id)}>
-          {option.id === bot.id && <Check size={16} />}{option.name}</button>)}</div>}
-        <p>タイトル、メモ、ゴールと依頼後のやりとりを共有します。添付やほかのタスクは含みません。</p>
-        {bot.viaMcp && !agent.automatic && <p>{needsSetup ? '依頼を保存したら、Dotの自動受取を設定できます。' : '自動受取の設定が完了するとDotに通知します。'}</p>}
-        {!needsSetup && <label><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
-          次回から右スワイプだけで依頼</label>}
-        <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => send({ kind: 'start', botId: bot.id })}>
-          {request?.pending ? '依頼中…' : needsSetup ? '依頼を保存して設定へ' : bot.name + 'に依頼'}</button>
-      </>}
+      {start && startOptions}
       {!start && (question || result) && connected && <form onSubmit={event => {
         event.preventDefault();
         void send({ kind: question ? 'answer' : 'revise', text });
@@ -111,11 +121,8 @@ export function DraftPanel({ agent, item, run, close, complete }: {
         {(question || text.trim()) && <button className="agent-primary" disabled={!text.trim() || request?.pending}>
           {question ? '回答して続ける' : '修正を依頼'}</button>}
       </form>}
-      {result && draft && !changed && complete && !text.trim() && <button className="agent-primary" type="button" onClick={complete}>
-        <Check size={18} />確認してタスクを完了</button>}
       {!start && run?.state === 'failed' && connected && <button type="button" className="agent-primary"
         disabled={request?.pending} onClick={() => send({ kind: 'retry' })}>もう一度試す</button>}
-      {changed && result && complete && <button type="button" onClick={complete}>自分でタスクを完了にする</button>}
       {(active || question || run?.state === 'failed') && <button type="button" disabled={request?.pending} onClick={() => send({ kind: 'cancel' })}>
         {run?.state === 'failed' ? '依頼を終了する' : '依頼を取り消す'}</button>}
     </>}
