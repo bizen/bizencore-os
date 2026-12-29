@@ -6,7 +6,8 @@ import { accountActive } from './accountAccess';
 import { depthOf, hasOpenDescendants, loadItem, loadItems, stampAfter, writeItem, type StoredItem } from './mcpTasks';
 import { MAX_DEPTH } from '../src/lib/taskModel';
 import { attachmentLabel, liveAttachments } from '../src/lib/attachments';
-import { parseReplyExtras, parseSteps, resourceUrl } from '../shared/agentReply';
+import { parseReplyExtras, parseSteps, resourceUrl, type PlanStep } from '../shared/agentReply';
+import { automaticSteps, planningInstructions, stepInstructions } from '../shared/automaticSteps';
 import { notifyAgentReply } from './notifications';
 import { handoffRefs, planSteps, replyResources } from './schema';
 
@@ -61,8 +62,8 @@ export const list = query({
                     ? selectedRequests(bot, rows, bot.autoRequestIds).map(row => row.requestId) : undefined,
                 autoPendingUntil: bot.autoPendingUntil, autoUntil: bot.subscription?.expiresAt })),
             runs: rows.filter((_, i) => visible[i]).map(({ taskId, attempt, taskVersion, state, headline, botId, botName,
-                requestId, event, acceptedAt, viewedAt, resourceTitles, updatedAt, planOnly, planApplied, hasPlan, canShare }) =>
-                ({ taskId, attempt, taskVersion, state, headline, botId, botName, requestId, acceptedAt, viewedAt, resourceTitles, updatedAt, planOnly, planApplied, hasPlan, canShare, delivery: event?.state,
+                requestId, event, acceptedAt, viewedAt, resourceTitles, updatedAt, autoPlan, planOnly, planApplied, hasPlan, canShare }) =>
+                ({ taskId, attempt, taskVersion, state, headline, botId, botName, requestId, acceptedAt, viewedAt, resourceTitles, updatedAt, autoPlan, planOnly, planApplied, hasPlan, canShare, delivery: event?.state,
                     renotifyAt: event && event.state !== 'failed' ? event.at + 30_000 : undefined })) };
     },
 });
@@ -150,12 +151,12 @@ async function taskInput(ctx: QueryCtx, userId: string, taskId: string, version:
 }
 
 async function queueAttempt(ctx: MutationCtx, bot: Doc<'agentBots'>, taskId: string, taskVersion: number,
-    contentId: Run['contentId'], now: number, run?: Run | null, planOnly?: boolean) {
+    contentId: Run['contentId'], now: number, run?: Run | null, planOnly?: boolean, autoPlan?: boolean) {
     const userId = bot.userId;
     const attempt = (run?.attempt ?? 0) + 1;
     const requestId = bot.viaMcp ? crypto.randomUUID() : undefined;
     const event = newEvent(bot, now);
-    const next = { requestId, planOnly, hasPlan: undefined, planApplied: undefined, canShare: undefined, event, times: { attempt, submittedAt: now, eventAt: event?.at },
+    const next = { requestId, planOnly, autoPlan, hasPlan: undefined, planApplied: undefined, canShare: undefined, event, times: { attempt, submittedAt: now, eventAt: event?.at },
         viewedAt: undefined, acceptedAt: undefined, fileKey: undefined, resourceTitles: undefined, userId, botId: bot._id, botName: bot.name, taskId, taskVersion, attempt, contentId, updatedAt: now, state: 'queued' as const, headline: '' };
     const id = run?._id ?? await ctx.db.insert('agentRuns', next);
     if (run) await ctx.db.patch(id, next);
@@ -227,7 +228,7 @@ async function selectedHandoffs(ctx: QueryCtx, userId: string, taskId: string, r
 export const submit = mutation({
     args: { ...target, taskVersion: v.number(), expectedAttempt: v.number(), language: v.optional(v.literal('en')), command: v.union(
         v.object({ kind: v.literal('start'), botId: v.id('agentBots'), sharedIds: v.optional(v.array(v.string())),
-            planOnly: v.optional(v.boolean()), handoffs: v.optional(handoffRefs) }), v.object({ kind: v.literal('retry') }),
+            planOnly: v.optional(v.boolean()), autoPlan: v.optional(v.boolean()), handoffs: v.optional(handoffRefs) }), v.object({ kind: v.literal('retry') }),
         v.object({ kind: v.literal('answer'), text: v.string() }), v.object({ kind: v.literal('revise'), text: v.string() }),
         v.object({ kind: v.literal('cancel') }),
     ) },
@@ -281,16 +282,37 @@ export const submit = mutation({
         }
         const contentId = run?.contentId ?? await ctx.db.insert('agentContent', { userId, answers });
         await ctx.db.patch(contentId, { language: reset ? language : content?.language, answers, revision, sharedIds, context: undefined, choices: undefined,
-            handoffs: refs, steps: undefined, childIds: undefined, parentTitle: reset ? undefined : content?.parentTitle,
+            handoffs: refs, steps: undefined, childIds: undefined, refinedAt: undefined, canRefine: undefined, planParent: reset ? undefined : content?.planParent,
+            parentTitle: reset ? undefined : content?.parentTitle,
             resources: undefined, draft: reset ? undefined : content?.draft,
             previousTimes: run ? [...(content?.previousTimes ?? []), timing(run)].slice(-50) : undefined });
         await queueAttempt(ctx, bot, taskId, taskVersion, contentId, now, run,
-            reset ? command.planOnly : run?.planOnly || run?.hasPlan);
+            reset ? command.planOnly : run?.planOnly || run?.hasPlan,
+            reset ? (!command.planOnly && command.autoPlan) || undefined : run?.autoPlan);
         return 'ok' as const;
     },
 });
 
-// One transaction owns the decision, all new rows, and only the starts explicitly approved.
+async function queueStep(ctx: MutationCtx, bot: Doc<'agentBots'>, parent: StoredItem, step: StoredItem,
+    content: Doc<'agentContent'>, automatic: boolean) {
+    const contentId = await ctx.db.insert('agentContent', { userId: bot.userId, answers: [], language: content.language,
+        parentTitle: parent.text, planParent: automatic ? parent.id : undefined });
+    await queueAttempt(ctx, bot, step.id, step.updatedAt, contentId, Date.now());
+}
+
+async function createSteps(ctx: MutationCtx, parent: StoredItem, steps: PlanStep[], order: number,
+    stamp: number, content: Doc<'agentContent'>, bot: Doc<'agentBots'> | null, automatic: boolean) {
+    const ids: string[] = [];
+    for (const step of steps) {
+        const item: StoredItem = { id: crypto.randomUUID(), type: 'task', text: step.text, parentId: parent.id, order: order++,
+            done: false, createdBy: automatic ? 'ai' : 'user', createdAt: stamp, updatedAt: stamp, stepOwner: step.owner };
+        ids.push(item.id);
+        await writeItem(ctx, content.userId, item);
+        if (step.ready && bot) await queueStep(ctx, bot, parent, item, content, automatic);
+    }
+    return ids;
+}
+
 export const approvePlan = mutation({
     args: { ...target, attempt: v.number(), steps: planSteps },
     handler: async (ctx, { expectedUserId: userId, taskId, attempt, steps }) => {
@@ -321,27 +343,149 @@ export const approvePlan = mutation({
         if (approved.some(s => s.ready) && (!bot || bot.userId !== userId || !connected(bot))) {
             throw new ConvexError('依頼先の接続を確認するか、今すぐ依頼する作業を外してください。');
         }
-        let order = existing.reduce((n, child) => Math.max(n, child.order + 1), 0);
-        const stamp = stampAfter(items);
-        const childIds: string[] = [];
+        const order = existing.reduce((n, child) => Math.max(n, child.order + 1), 0);
+        const childIds = await createSteps(ctx, parent, approved, order, stampAfter(items), content, bot, false);
         const now = Date.now();
-        for (const step of approved) {
-            const id = crypto.randomUUID();
-            childIds.push(id);
-            await writeItem(ctx, userId, { id, type: 'task', text: step.text, parentId: taskId, order: order++,
-                done: false, createdBy: 'user', createdAt: now, updatedAt: stamp, stepOwner: step.owner });
-            if (step.ready && bot) {
-                const contentId = await ctx.db.insert('agentContent', { userId, answers: [], language: content.language, parentTitle: parent.text });
-                await queueAttempt(ctx, bot, id, stamp, contentId, now);
-            }
-        }
         await ctx.db.patch(content._id, { steps: approved, childIds });
         const viewedAt = run.viewedAt ?? now;
-        await ctx.db.patch(run._id, { planApplied: true, acceptedAt: now, viewedAt,
+        await ctx.db.patch(run._id, { autoPlan: undefined, planApplied: true, acceptedAt: now, viewedAt,
             times: { ...timing(run), viewedAt, acceptedAt: now, disposition: 'continue' } });
         return childIds;
     },
 });
+
+async function applyAutomaticPlan(ctx: MutationCtx, run: Run, content: Doc<'agentContent'>,
+    bot: Doc<'agentBots'>, proposed: PlanStep[], headline: string) {
+    const items = await loadItems(ctx, run.userId);
+    const byId = new Map(items.map(item => [item.id, item]));
+    const parent = byId.get(run.taskId);
+    if (!parent || parent.stepOwner || items.some(item => item.parentId === parent.id) ||
+        depthOf(byId, parent.id) >= MAX_DEPTH || proposed.length < 2) return false;
+
+    const steps = automaticSteps(proposed);
+    const stamp = stampAfter(items);
+    const childIds = await createSteps(ctx, parent, steps, 0, stamp, content, bot, true);
+    await writeItem(ctx, run.userId, { ...parent, collapsed: true, updatedAt: stamp });
+    await ctx.db.patch(content._id, { steps, childIds });
+    const now = Date.now();
+    await ctx.db.patch(run._id, { taskVersion: stamp, state: 'result', headline, updatedAt: now, fileKey: undefined,
+        hasPlan: true, planApplied: true, viewedAt: now, acceptedAt: now,
+        times: { ...timing(run), outcome: 'result', repliedAt: now, viewedAt: now, acceptedAt: now, disposition: 'continue' } });
+    return true;
+}
+
+type StepRow = { item: StoredItem; step: PlanStep; run: Run | null };
+async function automaticPlan(ctx: QueryCtx, userId: string, parentId: string) {
+    const root = await runFor(ctx, userId, parentId);
+    if (!root?.autoPlan || !root.planApplied || root.purgeAt) return;
+    const content = await ctx.db.get(root.contentId);
+    const parent = await loadItem(ctx, userId, parentId);
+    if (!parent || parent.done || parent.filed || parent.updatedAt !== root.taskVersion ||
+        content?.userId !== userId || !content.steps || content.childIds?.length !== content.steps.length) return;
+    const rows: StepRow[] = [];
+    for (const [i, id] of content.childIds.entries()) {
+        const item = await loadItem(ctx, userId, id);
+        const step = content.steps[i];
+        // A manual change to the structure hands control back to the owner.
+        if (!item || item.parentId !== parentId || item.createdBy !== 'ai' || item.type !== 'task' ||
+            item.text !== step.text || item.stepOwner !== step.owner || item.order !== i) return;
+        rows.push({ item, step, run: await runFor(ctx, userId, id) });
+    }
+    return { parent, root, content, rows };
+}
+
+type AutomaticPlan = NonNullable<Awaited<ReturnType<typeof automaticPlan>>>;
+
+function delivered({ item, step, run }: StepRow, botId: Run['botId']) {
+    if (item.done) return item.completedBy === 'user';
+    return step.owner === 'ai' && run?.botId === botId && run.state === 'result' && !run.hasPlan && !run.purgeAt && run.taskVersion === item.updatedAt;
+}
+
+function untouched({ item, run }: StepRow) {
+    return !run && !item.done && !item.filed && item.updatedAt === item.createdAt;
+}
+
+export async function advanceAutomaticPlan(ctx: MutationCtx, userId: string, parentId: string) {
+    const plan = await automaticPlan(ctx, userId, parentId);
+    if (!plan) return;
+    const next = plan.rows.findIndex(row => !delivered(row, plan.root.botId));
+    if (next <= 0) return;
+    const row = plan.rows[next];
+    if (row.step.owner !== 'ai' || row.run || row.item.done || row.item.filed ||
+        row.item.note || row.item.completionCriteria || row.item.attachments?.length ||
+        (row.item.updatedAt !== row.item.createdAt && row.item.updatedAt !== plan.content.refinedAt)) return;
+    const items = await loadItems(ctx, userId);
+    if (items.some(item => item.parentId === row.item.id ||
+        (item.parentId === parentId && !plan.content.childIds?.includes(item.id)))) return;
+    const bot = await ctx.db.get(plan.root.botId);
+    if (!bot || bot.userId !== userId || !connected(bot)) return;
+    await queueStep(ctx, bot, plan.parent, row.item, plan.content, true);
+}
+
+// Only a sequential step can refine the unstarted tail, once per root.
+function remaining(plan: AutomaticPlan, index: number) {
+    if (plan.content.refinedAt || index >= 9 || !plan.rows.slice(0, index).every(row => delivered(row, plan.root.botId))) return;
+    const tail = plan.rows.slice(index + 1);
+    if (tail.every(untouched)) return tail.map(row => row.step);
+}
+
+async function stepContext(ctx: QueryCtx, run: Run, parentId: string, en: boolean) {
+    const plan = await automaticPlan(ctx, run.userId, parentId);
+    if (!plan || plan.root.botId !== run.botId) return;
+    const index = plan.rows.findIndex(row => row.item.id === run.taskId);
+    if (index < 0) return;
+    const earlier = plan.rows.slice(0, index);
+    if (!plan.rows[index].step.ready && !earlier.every(row => delivered(row, plan.root.botId))) return;
+    const handoffs = [];
+    for (const row of earlier) {
+        if (row.run?.botId !== run.botId || row.run.state !== 'result' || row.run.hasPlan || !delivered(row, run.botId)) continue;
+        const content = await ctx.db.get(row.run.contentId);
+        if (content?.userId === run.userId && content.planParent === parentId) {
+            handoffs.push({ title: row.step.text, headline: row.run.headline, draft: content.draft, resources: content.resources });
+        }
+    }
+    const remainingSteps = remaining(plan, index);
+    return { instructions: stepInstructions(en, !!remainingSteps), remainingSteps,
+        ...(handoffs.length ? { handoffs: handoffs.slice(-5) } : {}) };
+}
+
+async function refinePlan(ctx: MutationCtx, run: Run, parentId: string, bot: Doc<'agentBots'>, proposed: PlanStep[]) {
+    const plan = await automaticPlan(ctx, run.userId, parentId);
+    if (!plan || plan.root.botId !== bot._id) return;
+    const index = plan.rows.findIndex(row => row.item.id === run.taskId);
+    if (index < 0 || !remaining(plan, index)) return;
+    const kept = plan.rows.slice(0, index + 1);
+    const tail = plan.rows.slice(index + 1);
+    const steps = automaticSteps(proposed);
+    const all = parseSteps([...kept.map(row => row.step), ...steps]);
+    if (!all) return;
+    const humans = tail.filter(row => row.step.owner === 'human').map(row => row.step.text);
+    for (const step of steps) if (step.owner === 'human' && humans[0] === step.text) humans.shift();
+    if (humans.length) return;
+    const items = await loadItems(ctx, run.userId);
+    if (items.some(item => (item.parentId === parentId && !plan.content.childIds?.includes(item.id)) ||
+        tail.some(row => item.parentId === row.item.id))) return;
+    const stamp = stampAfter(items);
+    const childIds = kept.map(row => row.item.id);
+    for (const step of steps) {
+        const existing = tail.find(row => row.step.owner === step.owner && row.step.text === step.text);
+        if (existing) {
+            let item = existing.item;
+            if (item.order !== childIds.length) {
+                item = { ...item, order: childIds.length, updatedAt: stamp };
+                await writeItem(ctx, run.userId, item);
+            }
+            childIds.push(item.id);
+            if (step.ready) await queueStep(ctx, bot, plan.parent, item, plan.content, true);
+        } else {
+            childIds.push(...await createSteps(ctx, plan.parent, [step], childIds.length, stamp, plan.content, bot, true));
+        }
+    }
+    for (const { item } of tail) {
+        if (!childIds.includes(item.id)) await writeItem(ctx, run.userId, { ...item, deletedAt: stamp, updatedAt: stamp });
+    }
+    await ctx.db.patch(plan.content._id, { steps: all, childIds, refinedAt: stamp });
+}
 
 async function finish(ctx: MutationCtx, run: Run, state: 'result' | 'question' | 'failed', headline: string, resourceTitles?: string[]) {
     const now = Date.now();
@@ -474,13 +618,21 @@ export const claim = internalMutation({
             ...(att.kind === 'text' ? { text: att.text } : {
                 url: att.kind === 'file' ? `${site}/agent/material?key=${fileKey}&index=${index}` : att.url }),
         }));
+        const step = content.planParent ? await stepContext(ctx, run, content.planParent, content.language === 'en') : undefined;
+        if (content.planParent && !step) {
+            await finish(ctx, run, 'failed', changed);
+            return { job: null };
+        }
         const now = Date.now();
+        if (step?.remainingSteps) await ctx.db.patch(content._id, { canRefine: true });
         await ctx.db.patch(run._id, { state: 'running', fileKey, updatedAt: now, times: { ...timing(run), claimedAt: now } });
         return { job: {
             ...(content.language === 'en' ? { language: 'en' } : {}),
             ...(run.planOnly ? { planOnly: true, instructions: content.language === 'en'
                 ? 'Propose a breakdown in English only. Do not start work. Return kind=result, a summary in body, and up to 10 steps with {text,owner,ready}. Use owner human or ai. Set ready only for independent AI work that can start immediately. Reserve decisions, applications and sending for the human. If steps are unavailable, prefix each body line with [Me], [AI] or [AI later].'
                 : 'ブレイクダウンのみ提案し、作業は開始しない。kind=result、bodyに要約、stepsに最大10件の{text,owner,ready}を返す。ownerはhumanかai。readyは今すぐ独立して着手できるaiの作業だけtrue。判断・応募・送信はhumanに残す。stepsが利用できない場合はbodyの各行を[自分]、[AI]、[AI・後で]のいずれかで始める。' } : content.language === 'en' ? { instructions: 'Respond in English unless the task requests another language.' } : {}),
+            ...(run.autoPlan && !run.planOnly ? { autoPlan: true, instructions: planningInstructions(content.language === 'en') } : {}),
+            ...step,
             ...(content.parentTitle ? { parentTitle: content.parentTitle } : {}),
             ...(shared.length ? { handoffs: shared } : {}),
             ...(attachments.length ? { attachments } : {}), taskId: run.taskId, attempt: run.attempt, ...task, answers: content.answers,
@@ -508,8 +660,14 @@ export const report = internalMutation({
                 ({ text, owner: role === '自分' || role === 'Me' ? 'human' : 'ai', ready: role === 'AI' }));
             extras.steps = parseSteps(rows) ?? undefined;
         }
+        if (kind === 'result' && content.planParent && extras.steps) {
+            if (content.canRefine) await refinePlan(ctx, run, content.planParent, bot, extras.steps);
+            extras.steps = undefined;
+        }
         if (kind === 'result') await ctx.db.patch(run.contentId, { steps: extras.steps, draft: body, revision: undefined, context: undefined, resources: extras.resources });
         else await ctx.db.patch(run.contentId, { context: body, choices: extras.choices, resources: extras.resources });
+        if (kind === 'result' && run.autoPlan && !run.planOnly && extras.steps &&
+            await applyAutomaticPlan(ctx, run, content, bot, extras.steps, headline)) return true;
         if (kind === 'progress') await ctx.db.patch(run._id, { headline, updatedAt: Date.now() });
         else {
             const titles = new Set(extras.resources?.map(r => r.title));
@@ -522,6 +680,7 @@ export const report = internalMutation({
             await ctx.db.patch(run._id, { hasPlan, canShare: (kind === 'result' && !hasPlan) ||
                 ((kind === 'question' || hasPlan) && content.answers.length > 0) });
             await finish(ctx, { ...run, hasPlan }, kind, headline, titles.size ? [...titles] : undefined);
+            if (kind === 'result' && content.planParent) await advanceAutomaticPlan(ctx, run.userId, content.planParent);
         }
         return true;
     },

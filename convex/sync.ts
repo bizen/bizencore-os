@@ -7,6 +7,7 @@ import { cleanupSyncedFiles, reconcileReplyDeletion } from "./fileCleanup";
 import { notificationStateChanged, wakeNotificationChecks } from './notificationChecks';
 import { isTimeZone } from "../src/lib/taskDates";
 import { accountActive, requireActiveAccount } from './accountAccess';
+import { advanceAutomaticPlan } from './agent';
 import { refreshPatrolTimeZone } from './grokBot';
 
 export const getTimeZone = query({
@@ -180,6 +181,7 @@ export const push = mutation({
         await requireActiveAccount(ctx, identity.subject);
 
         let checkNotifications = false;
+        const completedSteps = new Set<string>();
         for (const item of items) {
             const existing = await ctx.db
                 .query("syncItems")
@@ -227,6 +229,8 @@ export const push = mutation({
                 const previous = readPayload(existing);
                 if (previous) previous.attachments = coerceAttachments(previous.attachments);
                 const changes = previous && changedGroups(previous, raw);
+                if (!previous?.done && raw.done && raw.completedBy === 'user' && raw.createdBy === 'ai' &&
+                    raw.stepOwner && typeof raw.parentId === 'string') completedSteps.add(raw.parentId);
                 if (changes?.every(group => ['collapse', 'position', 'deadline', 'today', 'color', 'estimate', 'kind', 'deleted'].includes(group))) {
                     const run = await ctx.db.query("agentRuns").withIndex("by_user_task", q =>
                         q.eq("userId", identity.subject).eq("taskId", item.itemId)).unique();
@@ -238,6 +242,7 @@ export const push = mutation({
             await cleanupSyncedFiles(ctx, { ...existing, ...merged }, raw);
         }
 
+        for (const parent of completedSteps) await advanceAutomaticPlan(ctx, identity.subject, parent);
         if (checkNotifications) await wakeNotificationChecks(ctx, identity.subject);
         return { ok: true };
     },

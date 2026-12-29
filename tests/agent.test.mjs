@@ -637,6 +637,209 @@ const proposal = [
   { text: '文案を作る', owner: 'ai', ready: false },
 ];
 
+async function syncedTasks(alice) {
+  return (await alice.query(api.sync.pull, {})).filter(row => !row.deletedAt)
+    .map(row => ({ ...JSON.parse(row.payload), id: row.itemId, updatedAt: row.updatedAt }))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+}
+
+async function editTask(alice, item, patch) {
+  const updatedAt = item.updatedAt + 1;
+  const payload = JSON.stringify(restamp(item, { ...item, ...patch }, updatedAt));
+  await alice.mutation(api.sync.push, { items: [{ itemId: item.id, updatedAt, payload }] });
+}
+
+async function startAutomaticTask(t) {
+  const fixture = await setup(t);
+  const { bot, submit } = fixture;
+  await submit(0, { kind: 'start', botId: bot.id, autoPlan: true });
+  const job = await bot.claim();
+  assert.equal(job.autoPlan, true);
+  assert.match(job.instructions, /steps/);
+  return fixture;
+}
+
+test('automatic breakdown leaves a simple reply on its original task, even after a question', async t => {
+  const { alice, bot, submit, run } = await startAutomaticTask(t);
+  assert.equal((await bot.report(1, question)).status, 200);
+  assert.equal(await bot.claim(), null);
+  await submit(1, { kind: 'answer', text: '金曜日' });
+  assert.equal((await bot.claim()).autoPlan, true);
+  assert.equal((await bot.report(2, result)).status, 200);
+  const current = await run();
+  assert.equal(current.state, 'result');
+  assert.equal((await alice.query(api.agent.detail, target)).draft, result.body);
+  assert.ok(!current.hasPlan);
+  assert.equal((await syncedTasks(alice)).length, 2);
+  assert.equal(await bot.claim(), null);
+});
+
+test('automatic breakdown dispatches each Dot step once, hands off results and reserves sending for the owner', async t => {
+  const { db, alice, submit, list, start, enable, subscribe, rpc, receiver, dot } = await automatic(t);
+  await enable(true);
+  await subscribe();
+  const pickup = async () => {
+    t.mock.timers.tick(nextTick);
+    await db.finishInProgressScheduledFunctions();
+    const event = receiver.messages.at(-1).body.data;
+    const reply = await rpc('tools/call', { name: 'claim_dot_job', arguments: event });
+    return JSON.parse(reply.result.content[0].text).job;
+  };
+  await submit(0, { ...start, autoPlan: true, sharedIds: ['x'] });
+  const root = await pickup();
+  assert.equal(root.autoPlan, true);
+  assert.equal(root.attachments[0].text, 'secret');
+  const send = { text: '応募書類を送信する', owner: 'ai', ready: true };
+  const report = { taskId: root.taskId, attempt: root.attempt, ...result, steps: [proposal[0], proposal[2], send] };
+  const reply = await rpc('tools/call', { name: 'report_dot_job', arguments: report });
+  assert.equal(JSON.parse(reply.result.content[0].text).accepted, true);
+  assert.equal((await dot('report', report)).ok, false);
+  const items = await syncedTasks(alice);
+  assert.equal(items.find(item => item.id === 'a').collapsed, true);
+  const children = items.filter(item => item.parentId === 'a');
+  assert.deepEqual(children.map(c => [c.text, c.stepOwner, c.createdBy]), [
+    [proposal[0].text, 'ai', 'ai'], [proposal[2].text, 'ai', 'ai'], [send.text, 'human', 'ai'],
+  ]);
+  const { runs } = await list();
+  const parent = runs.find(row => row.taskId === 'a');
+  assert.equal(parent.autoPlan, true);
+  assert.equal(parent.planApplied, true);
+  assert.deepEqual(runs.filter(row => row.state === 'queued').map(row => row.taskId), [children[0].id]);
+  const first = await pickup();
+  assert.equal(first.taskId, children[0].id);
+  assert.ok(!first.autoPlan);
+  assert.equal(first.parentTitle, root.title);
+  assert.equal(first.attachments, undefined);
+  assert.equal(first.note, undefined);
+  const work = { taskId: first.taskId, attempt: first.attempt, ...result, body: '候補はA社です。' };
+  assert.equal((await dot('report', work)).ok, true);
+  assert.equal((await dot('report', work)).ok, false);
+  const second = await pickup();
+  assert.equal(second.taskId, children[1].id);
+  assert.equal(second.handoffs[0].draft, work.body);
+  assert.equal((await dot('report', { taskId: second.taskId, attempt: second.attempt, ...result })).ok, true);
+  t.mock.timers.tick(nextTick);
+  await db.finishInProgressScheduledFunctions();
+  assert.equal(receiver.messages.length, 4); // subscription challenge, parent, two AI steps
+  assert.equal((await list()).runs.some(row => row.taskId === children[2].id), false);
+});
+
+test('automatic breakdown waits for both parallel results even when the second arrives first', async t => {
+  const { alice, bot } = await startAutomaticTask(t);
+  const steps = [proposal[0], { ...proposal[0], text: '締切を調べる' }, proposal[2], proposal[1]];
+  assert.equal((await bot.report(1, { ...result, steps })).status, 200);
+  const [first, second, next] = (await syncedTasks(alice)).filter(item => item.parentId === 'a');
+  assert.deepEqual(new Set([(await bot.claim()).taskId, (await bot.claim()).taskId]), new Set([first.id, second.id]));
+  assert.equal((await bot.report(1, { taskId: second.id, ...result, body: '締切は金曜日' })).status, 200);
+  assert.equal(await bot.claim(), null);
+  assert.equal((await bot.report(1, { taskId: first.id, ...result, body: '候補はA社' })).status, 200);
+  const draft = await bot.claim();
+  assert.equal(draft.taskId, next.id);
+  assert.deepEqual(new Set(draft.handoffs.map(h => h.draft)), new Set(['候補はA社', '締切は金曜日']));
+  assert.equal(await bot.claim(), null);
+});
+
+test('automatic breakdown waits for the owner, resumes questions and keeps human notes private', async t => {
+  const { alice, bot } = await startAutomaticTask(t);
+  assert.equal((await bot.report(1, { ...result, steps: proposal })).status, 200);
+  const [first, human, last] = (await syncedTasks(alice)).filter(item => item.parentId === 'a');
+  assert.equal((await bot.claim()).taskId, first.id);
+  assert.equal((await bot.report(1, { taskId: first.id, ...result })).status, 200);
+  assert.equal(await bot.claim(), null);
+  await editTask(alice, human, { done: true, completedBy: 'user', note: 'PRIVATE' });
+  const job = await bot.claim();
+  assert.equal(job.taskId, last.id);
+  assert.ok(!JSON.stringify(job).includes('PRIVATE'));
+  assert.equal((await bot.report(1, { taskId: last.id, ...question })).status, 200);
+  assert.equal(await bot.claim(), null);
+  await alice.mutation(api.agent.submit, { ...owner, taskId: last.id, expectedAttempt: 1,
+    taskVersion: last.updatedAt, command: { kind: 'answer', text: '金曜日' } });
+  const resumed = await bot.claim();
+  assert.equal(resumed.taskId, last.id);
+  assert.deepEqual(resumed.answers, [{ question: question.headline, answer: '金曜日' }]);
+  assert.equal(resumed.handoffs[0].draft, result.body);
+  assert.ok(!JSON.stringify(resumed).includes('PRIVATE'));
+  assert.equal(await bot.claim(), null);
+});
+
+test('automatic breakdown rejects stale reports before creating children', async t => {
+  const { alice, bot } = await startAutomaticTask(t);
+  const root = (await syncedTasks(alice)).find(item => item.id === 'a');
+  await editTask(alice, root, { text: '別の案内文を書く' });
+  assert.equal((await bot.report(1, { ...result, steps: proposal })).status, 409);
+  assert.equal((await syncedTasks(alice)).length, 2);
+  assert.equal(await bot.claim(), null);
+});
+
+test('automatic breakdown keeps human approval in place when a revision tries to skip it', async t => {
+  const { alice, bot } = await startAutomaticTask(t);
+  await bot.report(1, { ...result, steps: proposal });
+  const first = await bot.claim();
+  const original = await syncedTasks(alice);
+  await bot.report(1, { taskId: first.taskId, ...result, steps: [{ ...proposal[2], ready: true }] });
+  assert.deepEqual(await syncedTasks(alice), original);
+  assert.equal(await bot.claim(), null);
+});
+
+test('automatic breakdown does not send a private note added to a future step', async t => {
+  const { alice, bot } = await startAutomaticTask(t);
+  await bot.report(1, { ...result, steps: [proposal[0], proposal[2]] });
+  const first = await bot.claim();
+  const next = (await syncedTasks(alice)).find(item => item.text === proposal[2].text);
+  await editTask(alice, next, { note: 'PRIVATE' });
+  await bot.report(1, { taskId: first.taskId, ...result });
+  assert.equal(await bot.claim(), null);
+  assert.equal((await syncedTasks(alice)).find(item => item.id === next.id).note, 'PRIVATE');
+});
+
+test('automatic breakdown still dispatches a retained AI step after an earlier step becomes unnecessary', async t => {
+  const { alice, bot } = await startAutomaticTask(t);
+  const obsolete = { ...proposal[2], text: '資料を比較する' };
+  const steps = [proposal[0], obsolete, proposal[2], proposal[1]];
+  assert.equal((await bot.report(1, { ...result, steps })).status, 200);
+  const children = (await syncedTasks(alice)).filter(item => item.parentId === 'a');
+  const job = await bot.claim();
+  const output = { taskId: job.taskId, ...result, steps: [proposal[2], proposal[1]] };
+  assert.equal((await bot.report(1, output)).status, 200);
+  const draft = await bot.claim();
+  assert.equal(draft?.taskId, children[2].id);
+  assert.equal(draft.handoffs[0].draft, result.body);
+});
+
+for (const edited of [false, true]) {
+  test(edited ? 'automatic breakdown preserves pending edits made during work'
+    : 'automatic breakdown updates future work while keeping unchanged step IDs', async t => {
+    const { alice, bot } = await startAutomaticTask(t);
+    const steps = [proposal[0], proposal[2], proposal[1]];
+    assert.equal((await bot.report(1, { ...result, steps })).status, 200);
+    const pending = async () => (await syncedTasks(alice)).filter(item => item.parentId === 'a' && !item.filed);
+    const [first, next, human] = await pending();
+    const job = await bot.claim();
+    assert.equal(job.taskId, first.id);
+    assert.deepEqual(job.remainingSteps, steps.slice(1));
+    if (edited) await editTask(alice, next, { text: '自分で書く', note: 'PRIVATE' });
+    const replacement = { text: '候補を比較する', owner: 'ai', ready: false };
+    const output = { taskId: first.id, ...result, steps: [replacement, proposal[1]] };
+    assert.equal((await bot.report(1, output)).status, 200);
+    const children = await pending();
+    assert.equal(children.length, 3);
+    assert.equal(children[0].id, first.id);
+    assert.equal(children[2].id, human.id);
+    if (edited) {
+      assert.equal(children[1].id, next.id);
+      assert.equal(children[1].text, '自分で書く');
+      assert.equal(children[1].note, 'PRIVATE');
+      assert.equal(await bot.claim(), null);
+    } else {
+      assert.equal(children[1].text, replacement.text);
+      const updated = await bot.claim();
+      assert.equal(updated.taskId, children[1].id);
+      assert.equal(updated.handoffs[0].draft, result.body);
+      assert.equal(await bot.claim(), null);
+    }
+  });
+}
+
 test('plan approval creates ordered children exactly once and queues only approved work via Dot events', async t => {
   const { db, dot, alice, bob, submit, list, run, start, enable, subscribe, rpc } = await automatic(t);
   await enable(true);
