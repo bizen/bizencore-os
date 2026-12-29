@@ -1,7 +1,7 @@
 import { locale, t, translateError } from '../../lib/i18n';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { Check, ChevronRight, Copy, ListTree } from 'lucide-react';
+import { Check, ChevronRight, Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { liveAttachments, attachmentLabel } from '../../lib/attachments';
 import { taskStore } from '../../lib/taskStore';
@@ -47,8 +47,9 @@ function sameSource(a: Source, b: Source) {
   return a.taskId === b.taskId && a.attempt === b.attempt && a.version === b.version;
 }
 
-export function DraftPanel({ agent, item, items, run, close, reader, todayDate }: {
+export function DraftPanel({ agent, item, items, run, close, reader, todayDate, autoPlan }: {
   items: ItemMap;
+  autoPlan: boolean;
   todayDate?: string;
   reader?: { inspect: (origin: HTMLElement) => void; complete: () => void; inspectNew: (id: string) => void };
   agent: TerminalAgent; item: Item; run?: Run; close: () => void;
@@ -134,8 +135,8 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
       close();
     }
   };
-  const begin = (planOnly = false) => bot && send({ kind: 'start', botId: bot.id,
-    ...(sharedIds.length ? { sharedIds } : {}), ...(planOnly ? { planOnly } : {}),
+  const begin = () => bot && send({ kind: 'start', botId: bot.id,
+    ...(sharedIds.length ? { sharedIds } : {}), ...(autoPlan ? { autoPlan } : {}),
     ...(handoffs.length ? { handoffs } : {}) });
   const times = content?.times?.attempt === run?.attempt ? content?.times : undefined;
   const progress = run && <RequestProgress run={run} times={times} dotAuto={agent.dotMode(run)} />;
@@ -158,6 +159,7 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
       aria-pressed={option.id === bot.id} disabled={request?.pending} onClick={() => { setSelected(option.id); setSelection(undefined); }}>
       {option.id === bot.id && <Check size={16} />}{option.name}</button>)}</div>}
     <p>{t('タイトル、メモ、ゴールと依頼後のやりとりを共有します。', 'Shares the title, notes, goal and subsequent conversation.')}</p>
+    {autoPlan && <p>{t('必要に応じてAIがサブタスクを作って進めます。判断や送信は「自分」に残ります。', 'The agent can create subtasks and start work as needed. Decisions and sending stay with you.')}</p>}
     {!!sources?.length && <fieldset className="agent-materials plan-handoffs">
       <legend>{t('回答・成果を引き継ぐ ·', 'Include answers and results ·')} {handoffs.length}{t('件', '')}</legend>
       <p>{t(`選んだタスクの名前、質問と回答、成果の本文と資料リンクを${bot.name}に共有します。最大5件です。`, `Share titles, questions and answers, full results and links from up to 5 tasks with ${bot.name}.`)}</p>
@@ -189,10 +191,8 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
     {bot.viaMcp && !agent.automatic && <p>{needsSetup ? t('依頼を保存したら、Dotの自動受取を設定できます。', 'Save the request to set up automatic delivery to Dot.') : t('自動受取の設定が完了するとDotに通知します。', 'Dot will be notified when automatic delivery is ready.')}</p>}
     {!needsSetup && <label><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
       {t('次回から右スワイプだけで依頼', 'Swipe right to send future requests')}{materials.length > 0 && t('（資料があるときは毎回確認）', ' (confirm each time you attach materials)')}</label>}
-    <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => begin()}>
+    <button className="agent-primary" type="button" disabled={request?.pending} onClick={begin}>
       {request?.pending ? t('依頼中…', 'Sending…') : needsSetup ? t('依頼を保存して設定へ', 'Save and set up') : t(bot.name + 'に依頼', `Send to ${bot.name}`)}</button>
-    {canSplit && !subtasks.length && <button type="button" className="bot-secondary" disabled={request?.pending}
-      onClick={() => begin(true)}><ListTree size={18} aria-hidden />{t('ブレイクダウンを依頼', 'Request a breakdown')}</button>}
   </>;
   if ((result || question) && reader) {
     const applied = run.planApplied || content?.planApplied;

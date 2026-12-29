@@ -11,6 +11,7 @@ import { runStatus, type Run } from './useTerminalAgent';
 
 type RowActions = {
   onSelect?: (id: string) => void;
+  onQuestion?: () => void;
   onCollapse?: () => void;
   onPull: (origin: HTMLElement) => void;
   onDelete: () => void;
@@ -26,6 +27,7 @@ type RowContent = {
   context?: string;
   depth: number;
   progress?: string;
+  stepHint?: string;
   unfinished: boolean;
   chooseStep: boolean;
   todayDate: string;
@@ -45,7 +47,7 @@ export function TodoRow(props: RowContent & RowActions) {
   const actions = useRef<RowActions>(props);
   useLayoutEffect(() => { actions.current = props; });
   return <Row item={item} context={context} todayDate={todayDate} hidden={hidden}
-    depth={props.depth} progress={props.progress} unfinished={props.unfinished} chooseStep={props.chooseStep}
+    depth={props.depth} progress={props.progress} stepHint={props.stepHint} unfinished={props.unfinished} chooseStep={props.chooseStep}
     dotAuto={props.dotAuto} activity={activity} run={run} showReplyPreview={props.showReplyPreview}
     submitting={submitting} submitError={submitError} result={result}
     agent={agent} selected={props.selected} selecting={!!props.onSelect} actions={actions} collapsible={!!props.onCollapse} />;
@@ -159,11 +161,11 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   const completion = item.completedBy === 'ai' ? t('AIが完了', 'Completed by AI') : t('完了', 'Done');
   const preview = reply && props.showReplyPreview && !submitError && !submitting;
   const PreviewIcon = question ? MessageCircleQuestion : FileText;
-  const planned = !item.done && item.stepOwner === 'ai' && !status && !accepted && !props.progress;
+  const planned = !item.done && item.stepOwner === 'ai' && !status && !accepted && !props.progress && !props.stepHint;
   const label = item.done ? completion : hasResult && state === 'result' ? undefined
-    : planned ? t('AIに依頼する', 'Ask AI') : status?.label ?? (item.stepOwner === 'human' ? t('自分', 'Me') : undefined);
+    : planned ? t('AIに依頼する', 'Ask AI') : status?.label ?? props.stepHint ?? (item.stepOwner === 'human' ? t('自分', 'Me') : undefined);
   const report = activity ? activity.work.headline || activity.work.text : native ? run?.headline || run?.botName : progress;
-  const detail = submitError || (reply ? undefined : item.done ? result : report) || subtitle(props);
+  const detail = submitError || (reply ? undefined : item.done ? result : report) || (!props.stepHint && subtitle(props));
   const expanded = props.agent && !activity && !submitError && !submitting && !item.done &&
     (run?.state === 'queued' || run?.state === 'running');
   const showSubtitle = !expanded && (label || detail);
@@ -215,7 +217,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
       onPointerCancel={interrupted} onLostPointerCapture={interrupted}
       onKeyDown={event => { if (event.key === 'Escape') cancel(); }}>
       {canPull && <div className="todo-reveal" aria-hidden="true">
-        {props.chooseStep ? <><ListTree size={24} /><span className="todo-breakdown">{t('ブレイクダウン', 'Breakdown')}</span></> : <><CircleDot size={24} strokeWidth={2.2} /><span>Agent</span></>}
+        {props.chooseStep ? <><ListTree size={24} /><span className="todo-breakdown">{t('サブタスク', 'Subtasks')}</span></> : <><CircleDot size={24} strokeWidth={2.2} /><span>Agent</span></>}
       </div>}
       <div className="todo-delete" aria-hidden="true">
         <Trash2 size={22} strokeWidth={2.1} /><span>{t('削除', 'Delete')}</span>
@@ -227,7 +229,8 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
           <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>
         </button>
         <button type="button" className="todo-text" aria-haspopup="dialog" aria-label={replyLabel} onClick={event => {
-          if (reply || planned || (item.done && accepted) || (run?.state === 'queued' && props.dotAuto !== undefined)) open();
+          if (actions.current.onQuestion) actions.current.onQuestion();
+          else if (reply || planned || (item.done && accepted) || (run?.state === 'queued' && props.dotAuto !== undefined)) open();
           else actions.current.onInspect(event.currentTarget);
         }}>
           {props.progress ? <span className="step-heading">

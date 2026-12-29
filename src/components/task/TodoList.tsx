@@ -16,7 +16,7 @@ import type { ViewMode } from '../../pages/TasksPage';
 import { liveAttachments } from '../../lib/attachments';
 import { ReplyList } from './ReplyList';
 import { TodoRow } from './TodoRow';
-import { isLive, type Item, type ItemMap, type Row } from '../../lib/taskModel';
+import { isLive, MAX_DEPTH, type Item, type ItemMap, type Row } from '../../lib/taskModel';
 import { taskStore } from '../../lib/taskStore';
 import { useAutoGrow } from '../../lib/useAutoGrow';
 import { AppHeaderAuth } from '../AppHeaderAuth';
@@ -77,9 +77,9 @@ function AccountList(props: Props & { account: string | null; inbox: AgentInbox 
 
 // Read the full tree before filtering. A reopened descendant keeps its branch unfinished.
 function stepIndex(rows: Row[], items: ItemMap, agent?: TerminalAgent) {
-  const groups = new Map<string, { total: number; finished: number; shareable: boolean }>();
+  type Group = { total: number; finished: number; shareable: boolean; automatic: boolean; next?: Item; question?: Item; result?: Item };
+  const groups = new Map<string, Group>();
   const depths = new Map<string, number>();
-  const nextSteps = new Map<string, string>();
   const canShare = (id: string) => {
     const run = agent?.runs.get(id);
     return run?.canShare || (run?.state === 'result' && !run.hasPlan);
@@ -92,11 +92,24 @@ function stepIndex(rows: Row[], items: ItemMap, agent?: TerminalAgent) {
   for (let i = rows.length - 1; i >= 0; i--) {
     const { item } = rows[i];
     if (!item.parentId || !depths.has(item.id)) continue;
-    const group = groups.get(item.parentId) ?? { total: 0, finished: 0, shareable: false };
+    const parent = agent?.runs.get(item.parentId);
+    const group: Group = groups.get(item.parentId) ?? {
+      total: 0, finished: 0, shareable: false, automatic: !!(parent?.autoPlan && parent.planApplied),
+    };
     group.total++;
     const branch = groups.get(item.id);
     if (item.done && (!branch || branch.finished === branch.total)) group.finished++;
-    else if (item.stepOwner) nextSteps.set(item.parentId, item.id);
+    else if (item.stepOwner) {
+      const run = agent?.runs.get(item.id);
+      // A delivered result can unblock the next step without marking this one complete.
+      if (group.automatic && item.stepOwner === 'ai' && run?.state === 'result' &&
+        !run.hasPlan && run.taskVersion === item.updatedAt && run.botId === parent?.botId && !branch) {
+        group.result ??= item;
+      } else {
+        group.next = item;
+        if (run?.state === 'question') group.question = item;
+      }
+    }
     if (canShare(item.id) || (item.stepOwner === 'human' && item.done && item.note)) group.shareable = true;
     groups.set(item.parentId, group);
   }
@@ -104,12 +117,31 @@ function stepIndex(rows: Row[], items: ItemMap, agent?: TerminalAgent) {
     // A parent returns to the owner for final sign-off once the last step is done.
     const group = groups.get(item.id);
     if (!status && group) return group.total === group.finished ? 'mine' : null;
+    const parent = item.parentId ? groups.get(item.parentId) : undefined;
+    if (!status && parent?.automatic && item.stepOwner) {
+      return parent.next?.id === item.id ? 'mine' : null;
+    }
     const scheduled = taskTurn(item, today, status);
     if (scheduled || !depths.has(item.id) || item.assignedDate || item.dueDate) return scheduled;
-    if (item.stepOwner && item.parentId && nextSteps.get(item.parentId) !== item.id) return null;
+    if (item.stepOwner && item.parentId && parent?.next?.id !== item.id) return null;
     return 'mine';
   }
-  return { groups, depths, turnFor, canShare };
+  function stepHint(item: Item, folded: boolean) {
+    const group = groups.get(item.id);
+    if (folded && group?.automatic) {
+      const next = group.question ?? group.next ?? group.result;
+      if (!next) return;
+      const run = agent?.runs.get(next.id);
+      const status = run && runStatus(run, agent?.dotMode(run)).label;
+      const label = status ?? (next.stepOwner === 'human' ? t('自分', 'Me') : t('AIに依頼する', 'Ask AI'));
+      return label + ' · ' + (group.question ? run?.headline || next.text : next.text);
+    }
+    const parent = item.parentId ? groups.get(item.parentId) : undefined;
+    if (parent?.automatic && item.stepOwner && parent.next?.id !== item.id && !agent?.runs.has(item.id)) {
+      return item.stepOwner === 'ai' ? t('AI · 前の作業待ち', 'AI · Waiting on earlier steps') : t('自分 · 前の作業待ち', 'Me · Waiting on earlier steps');
+    }
+  }
+  return { groups, depths, turnFor, canShare, stepHint };
 }
 
 function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, completing, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
@@ -140,7 +172,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
   const unread = new Map<string, number>();
   let working = false;
   const pairing = useBeforeExpiry(agent?.dotPending?.expiresAt);
-  const { groups, depths, turnFor, canShare } = stepIndex(allRows, items, agent);
+  const { groups, depths, turnFor, canShare, stepHint } = stepIndex(allRows, items, agent);
   const activeRun = (id: string) => {
     const run = agent?.runs.get(id);
     return run?.planApplied ? undefined : run;
@@ -235,7 +267,8 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
     return () => document.removeEventListener('pointerdown', dismiss);
   }, []);
 
-  if (panel && (editing || !isLive(task) || (task.done && !agent?.runs.has(task.id)) ||
+  if (panel && (editing || !isLive(task) || (groups.get(task.id)?.automatic && !selected) ||
+    (task.done && !agent?.runs.has(task.id)) ||
     selected?.work.id !== panel.workId || !tasks.some(row => row.item.id === agentId))) setPanel(null);
 
   return <div className="todo" data-editing={editing || undefined} data-batch={batch.active || undefined}>
@@ -319,6 +352,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
           const handoff = depth && item.parentId && (groups.get(item.parentId)?.shareable || canShare(item.parentId));
           const hidden = filtered ? undefined : hiddenCounts.get(item.id);
           const canCollapse = !filtered && (!!hidden || tasks[index + 1]?.item.parentId === item.id);
+          const question = hidden && group?.automatic ? group.question : undefined;
           const work = activity.get(item.id);
           const run = activeRun(item.id);
           const request = agent?.requests.get(item.id);
@@ -326,11 +360,12 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
           const open = () => setPanel({ taskId: item.id, workId: work?.work.id });
           const inspect = (origin: HTMLElement) => onInspect(item.id, origin);
           const chooseStep = !!group && !work && (!run || run.state === 'cancelled');
-          const quickStart = !group && !handoff && item.stepOwner !== 'ai' && showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error &&
+          const autoPlan = !group && !item.stepOwner && depth < MAX_DEPTH;
+          const quickStart = !group && !handoff && !item.stepOwner && showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error &&
             !liveAttachments(item.attachments).length && agent.quick;
           const reader = !work && (run?.state === 'result' || run?.state === 'question');
           const draft = task?.id === item.id && agent && (showDraft || run) &&
-            <DraftPanel key={run?.attempt ?? 0} items={items} todayDate={todayDate} agent={agent} item={item} run={run} close={closeAgent}
+            <DraftPanel key={run?.attempt ?? 0} items={items} autoPlan={autoPlan} todayDate={todayDate} agent={agent} item={item} run={run} close={closeAgent}
               reader={reader ? {
                 inspect: origin => { closeAgent(); onInspect(item.id, origin); },
                 inspectNew: (id: string) => {
@@ -341,18 +376,19 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
                 complete: () => { closeAgent(); onToggle(item.id); },
               } : undefined} />;
           return <TodoRow key={item.id} selected={batch.selection?.has(item.id)} onSelect={batch.active ? batch.toggle : undefined}
-            depth={inTree ? depth : 0} progress={group && `${group.finished}/${group.total}`}
+            depth={inTree ? depth : 0} progress={group && `${group.finished}/${group.total}`} stepHint={stepHint(item, !!hidden)}
             unfinished={!!group && group.finished !== group.total} chooseStep={chooseStep}
             run={showDraft ? run : undefined} showReplyPreview={current === 'mine'}
             onDelete={() => batch.swipeDelete(item.id)} dotAuto={agent?.dotMode(run)} submitting={!work && request?.pending}
             submitError={!work ? request?.error : undefined} onPull={chooseStep ? inspect : quickStart ? () => {
               if (agent.dot?.id === quickStart && !agent.automatic && !agent.pendingIds) open();
               else setPanel(null);
-              void agent.send(item, { kind: 'start', botId: quickStart });
+              void agent.send(item, { kind: 'start', botId: quickStart, ...(autoPlan ? { autoPlan } : {}) });
             } : open} item={item} context={context} todayDate={todayDate}
             hidden={hidden} onCollapse={canCollapse ? () => onCollapse(item.id) : undefined}
             activity={work} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
             onInspect={inspect} onAgent={chooseStep ? inspect : open}
+            onQuestion={question ? () => openAgent(question.id) : undefined}
             agent={reader ? draft : task?.id === item.id && <AgentPanel item={task} botName={!work && run?.state !== 'cancelled' ? run?.botName : undefined} onClose={closeAgent}>
               {selected && account && <WorkCard key={selected.work.id} row={selected.work} canReply userId={account}
                 botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />}

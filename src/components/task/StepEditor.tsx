@@ -31,7 +31,9 @@ export function StepEditor({ item, items, steps, actions }: {
             <span>{step.done && <Check size={14} />}</span>
           </button>
           <button type="button" className="step-name" onClick={() => actions.step(step.id, 'open')}>
-            <span>{step.text || t('無題', 'Untitled')}</span><ChevronRight size={15} />
+            <span>{step.text || t('無題', 'Untitled')}
+              {step.stepOwner && <small>{step.stepOwner === 'ai' ? 'AI' : t('自分', 'Me')}</small>}
+            </span><ChevronRight size={15} />
           </button>
           {!step.done && <button type="button" className="step-delegate" aria-label={t(`${step.text}の依頼を開く`, `Open request for ${step.text}`)}
             onClick={() => actions.step(step.id, 'delegate')}><CircleDot size={20} /></button>}

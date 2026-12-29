@@ -22,8 +22,9 @@ try {
   await open('VCに応募する');
   await button('Botに依頼').tap();
   await button('OrcaBot').tap();
-  await button('ブレイクダウンを依頼').tap();
-  assert.deepEqual(await page.evaluate(() => window.draftActions[0].command), { kind: 'start', botId: 'orca', planOnly: true });
+  assert.equal(await button('ブレイクダウンを依頼').count(), 0);
+  await button('OrcaBotに依頼').tap();
+  assert.deepEqual(await page.evaluate(() => window.draftActions[0].command), { kind: 'start', botId: 'orca', autoPlan: true });
   await page.evaluate(() => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0],
     state: 'result', hasPlan: true, headline: '応募準備を分担する', draft: '候補を絞ったら応募文を作りましょう。', steps: [
       { text: 'VCの候補を調べる', owner: 'ai', ready: true },

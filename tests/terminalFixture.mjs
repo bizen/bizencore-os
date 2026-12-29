@@ -48,7 +48,7 @@ const { outputFiles } = await build({
           window.setDot({ ...window.dot, autoRequestIds: [...window.dot.autoRequestIds, bot.requestId] });
         }
         window.updateDrafts([...runs, { ...bot, taskId: args.taskId, taskVersion: args.taskVersion,
-          planOnly: args.command.planOnly, handoffs: args.command.handoffs,
+          planOnly: args.command.planOnly, autoPlan: args.command.autoPlan, handoffs: args.command.handoffs,
           state: args.command.kind === 'cancel' ? 'cancelled' : 'queued', attempt: args.expectedAttempt + 1, headline: '', answers: [] }]);
         return 'ok';
       };
@@ -73,7 +73,7 @@ const { outputFiles } = await build({
             botName: parent.botName, state: 'queued', attempt: 1, answers: [], headline: '' });
           return taskId;
         });
-        Object.assign(parent, { planApplied: true, acceptedAt: Date.now() });
+        Object.assign(parent, { planApplied: true, autoPlan: undefined, acceptedAt: Date.now() });
         window.updateDrafts(runs);
         return ids;
       } : getFunctionName(ref) === 'agent:receive' ? async args => {

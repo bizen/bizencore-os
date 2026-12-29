@@ -44,6 +44,7 @@
   line-height: 1.4;
   padding-block: 8px;
 }
+.step-editor .step-name small { display: block; color: var(--todo-muted); font-size: 13px; }
 .step-editor svg { flex-shrink: 0; }
 .step-editor .step-name svg { color: var(--todo-muted); }
 .step-editor .step-check, .step-editor .step-delegate { flex: none; width: 44px; }

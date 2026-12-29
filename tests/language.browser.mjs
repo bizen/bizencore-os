@@ -62,7 +62,9 @@ try {
   await task.tap();
   await button('Ask a bot').tap();
   await button('OrcaBot').tap();
-  await button('Request a breakdown').tap();
+  await page.getByText(/can create subtasks/).waitFor();
+  await button('Send to OrcaBot').tap();
+  assert.equal(await page.evaluate(() => window.draftActions[0].command.autoPlan), true);
   assert.equal(await page.evaluate(() => window.draftActions[0].language), 'en');
   await page.evaluate(() => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0],
     state: 'result', hasPlan: true, headline: 'Application plan', draft: 'Check deadlines first.', steps: [

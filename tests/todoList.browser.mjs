@@ -443,7 +443,7 @@ try {
   const actions = await page.evaluate(() => window.draftActions);
   assert.equal(actions.length, 1);
   assert.equal(actions[0].taskId, '2');
-  assert.deepEqual(actions[0].command, { kind: 'start', botId: 'orca' });
+  assert.deepEqual(actions[0].command, { kind: 'start', botId: 'orca', autoPlan: true });
   await page.evaluate(() => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0], state: 'question',
     headline: '注文日はいつですか？', context: '返品の連絡に必要です。', answers: [] }]));
   await page.reload();

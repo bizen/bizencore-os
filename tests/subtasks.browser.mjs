@@ -61,6 +61,7 @@ try {
   await button('エージェント').tap();
   assert.deepEqual(await titles(), ['候補を調べる']);
   assert.equal(await page.evaluate(() => draftActions.length), 1);
+  assert.equal(await page.evaluate(() => draftActions[0].command.autoPlan), true);
   await page.evaluate(() => {
     const run = JSON.parse(localStorage.drafts)[0];
     window.updateDrafts([{ ...run, state: 'question', headline: 'どの地域？' }]);
@@ -112,6 +113,49 @@ try {
   assert.equal(await page.getByText('AIに依頼する', { exact: true }).count(), 1);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: '/private/tmp/terminal-subtasks.png' });
+  await button('海外VCに応募するのサブタスクを収納').tap();
+  await page.evaluate(() => {
+    store.toggleDone('a');
+    const { items } = store.getState();
+    const job = (id, state) => ({ taskId: id, taskVersion: items[id].updatedAt,
+      botId: 'orca', botName: 'OrcaBot', state, attempt: 1, answers: [], headline: '' });
+    window.updateDrafts([
+      { ...job('plan', 'result'), planApplied: true, autoPlan: true, hasPlan: true },
+      job('a', 'running'),
+    ]);
+  });
+  await page.getByText('作業中 · 現地調査').waitFor();
+  await button('自分').tap();
+  assert.deepEqual(await titles(), []);
+  await button('エージェント').tap();
+  assert.deepEqual(await titles(), ['現地調査']);
+  await page.evaluate(() => {
+    const [plan, job] = JSON.parse(localStorage.drafts);
+    window.updateDrafts([plan, { ...job, state: 'question', headline: 'どの国を調べる？' }]);
+  });
+  await button('ぜんぶ').tap();
+  await page.getByText('回答待ち · どの国を調べる？').tap();
+  await page.getByRole('dialog', { name: '質問に回答' }).getByRole('button', { name: '閉じる' }).tap();
+  await button('自分').tap();
+  assert.deepEqual(await titles(), ['現地調査']);
+  await page.getByText('どの国を調べる？').tap();
+  await page.getByRole('textbox', { name: '回答' }).fill('米国');
+  await button('回答して続ける').tap();
+  assert.deepEqual(await page.evaluate(() => draftActions.at(-1).command), { kind: 'answer', text: '米国' });
+  await page.evaluate(() => {
+    const [plan, job] = JSON.parse(localStorage.drafts);
+    window.updateDrafts([plan, { ...job, state: 'result', draft: 'VCリスト', headline: '候補一覧' }]);
+  });
+  await page.getByText('候補一覧').waitFor();
+  assert.deepEqual(await titles(), ['現地調査', '選択']);
+  await button('ぜんぶ').tap();
+  await page.getByText('自分 · 選択').waitFor();
+  await button('海外VCに応募するのサブタスクを展開').tap();
+  assert.equal(await page.getByText('AI · 前の作業待ち', { exact: true }).count(), 2);
+  await page.getByText('海外VCに応募する', { exact: true }).tap();
+  assert.deepEqual(await inspect.locator('.step-name small').allTextContents(), ['AI', '自分', 'AI', '自分', 'AI']);
+  assert.ok(await inspect.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await page.screenshot({ path: '/private/tmp/terminal-auto-steps.png' });
   assert.deepEqual(errors, []);
   console.log('Passed mobile subtask editing, protected completion, progress, swiping, ordered plan, explicit sharing and tab ownership.');
 } finally { await browser.close(); }
