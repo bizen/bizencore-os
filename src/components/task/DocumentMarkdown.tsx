@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import type { Element, Root } from 'hast';
 import { ArrowUpRight, FileSpreadsheet, FileText, Image, Link2, Presentation } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -27,16 +28,16 @@ function markResources() {
 function resourceType({ hostname, pathname }: URL, image: boolean) {
   const path = pathname.toLowerCase();
   if (hostname === 'docs.google.com') {
-    if (path.startsWith('/spreadsheets/')) return [FileSpreadsheet, 'Google スプレッドシート'] as const;
-    if (path.startsWith('/document/')) return [FileText, 'Google ドキュメント'] as const;
-    if (path.startsWith('/presentation/')) return [Presentation, 'Google スライド'] as const;
+    if (path.startsWith('/spreadsheets/')) return [FileSpreadsheet, t('Google スプレッドシート', 'Google Sheets')] as const;
+    if (path.startsWith('/document/')) return [FileText, t('Google ドキュメント', 'Google Docs')] as const;
+    if (path.startsWith('/presentation/')) return [Presentation, t('Google スライド', 'Google Slides')] as const;
   }
-  if (/\.(xlsx?|csv|tsv|ods)$/.test(path)) return [FileSpreadsheet, 'スプレッドシート'] as const;
-  if (/\.(pptx?|odp)$/.test(path)) return [Presentation, 'スライド'] as const;
+  if (/\.(xlsx?|csv|tsv|ods)$/.test(path)) return [FileSpreadsheet, t('スプレッドシート', 'Spreadsheet')] as const;
+  if (/\.(pptx?|odp)$/.test(path)) return [Presentation, t('スライド', 'Slides')] as const;
   if (path.endsWith('.pdf')) return [FileText, 'PDF'] as const;
-  if (/\.(docx?|txt|md|odt)$/.test(path)) return [FileText, 'ドキュメント'] as const;
-  if (image || /\.(png|jpe?g|webp|gif|heic|svg)$/.test(path)) return [Image, '画像'] as const;
-  return [Link2, 'リンクを開く'] as const;
+  if (/\.(docx?|txt|md|odt)$/.test(path)) return [FileText, t('ドキュメント', 'Document')] as const;
+  if (image || /\.(png|jpe?g|webp|gif|heic|svg)$/.test(path)) return [Image, t('画像', 'Image')] as const;
+  return [Link2, t('リンクを開く', 'Open link')] as const;
 }
 
 function Resource({ url, children, image = false }: { url: URL; children: ReactNode; image?: boolean }) {
@@ -73,7 +74,7 @@ export default function DocumentMarkdown({ text, resources }: DocumentProps) {
       img: ({ alt, src, className }) => {
         const url = className === 'resource' && typeof src === 'string' && resourceUrl(src);
         if (url && links.has(url.href)) return null;
-        return url ? <Resource url={url} image>{alt}</Resource> : <span className="context-document-image">{alt || '画像'}</span>;
+        return url ? <Resource url={url} image>{alt}</Resource> : <span className="context-document-image">{alt || t('画像', 'Image')}</span>;
       },
     }}>{text}</Markdown>
   </>;

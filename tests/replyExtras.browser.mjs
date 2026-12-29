@@ -30,7 +30,7 @@ const { outputFiles } = await build({
 });
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 320, height: 645 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 320, height: 645 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   page.setDefaultTimeout(3500);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));

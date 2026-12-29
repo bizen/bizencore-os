@@ -38,7 +38,7 @@ const css = await readFile('src/index.css', 'utf8');
 const browser = await chromium.launch();
 try {
   const open = async legacy => {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const context = await browser.newContext({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } });
     const page = await context.newPage(); actors.set(page, 'a');
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(value => { if (!localStorage.getItem('seeded')) { localStorage.setItem('chrct.tasks.focusedLabels', JSON.stringify(value)); localStorage.setItem('seeded', '1'); } }, legacy);

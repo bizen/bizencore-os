@@ -57,7 +57,7 @@ const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNE
 try {
   const errors = [];
   const fixturePage = async viewport => {
-    const page = await browser.newPage({ viewport });
+    const page = await browser.newPage({ locale: 'ja-JP', viewport });
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => route.request().url() === 'https://deletion.test/' ? route.fulfill({
       contentType: 'text/html', body: `<style>${css}</style><div id="root"></div><script>${outputFiles[0].text.replaceAll('</script', '<\\/script')}</script>`,

@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useEffect, useState, type RefObject } from 'react';
 
 const MARKS = 8;
@@ -46,10 +47,10 @@ export function TaskScrollRail({ container, controls }: { container?: RefObject<
     const progress = Math.max(0, Math.min(1, (clientY - rect.top - 8 - 7) / (rect.height - 16 - 14)));
     scroller().scrollTop = progress * position.maximum;
   };
-  return <div className="task-scroll-rail" role="scrollbar" aria-label="タスクリストのスクロール位置"
+  return <div className="task-scroll-rail" role="scrollbar" aria-label={t("タスクリストのスクロール位置", 'Task list scroll position')}
     aria-controls={controls} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100}
     aria-valuenow={Math.round(position.progress * 100)} tabIndex={0}
-    title={`スクロール位置 ${Math.round(position.progress * 100)}%`}
+    title={`${t('スクロール位置', 'Scroll position')} ${Math.round(position.progress * 100)}%`}
     onKeyDown={event => {
       const element = scroller();
       const page = (container ? element.clientHeight : window.innerHeight) * 0.9;

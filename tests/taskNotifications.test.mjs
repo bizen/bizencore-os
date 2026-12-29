@@ -75,3 +75,12 @@ test('push key setup keeps secrets private and refuses to rotate an existing key
     assert.ok(original === await readFile(file, 'utf8'));
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
+
+test('device language changes notification copy without changing task text or delivery keys', () => {
+  const items = map(task('原文', { assignedDate: '2026-10-23', dueDate: '2026-10-23', dueTime: '09:20' }),
+    task('完了', { done: true, completedBy: 'ai', stamps: { done: now } }));
+  const english = taskNotices(items, { ...all, language: 'en' }, 'UTC', now, now);
+  assert.deepEqual(english.map(n => n.key), taskNotices(items, all, 'UTC', now, now).map(n => n.key));
+  assert.deepEqual(english.map(n => n.title), ['Due soon', 'An agent completed a task', 'Today']);
+  assert.deepEqual(english.map(n => n.body), ['原文 (in 20 min)', '完了', '1 task, 0 carried over. First up: 原文']);
+});

@@ -114,6 +114,7 @@ export default defineSchema({
       .index('by_user', ['userId']).index('by_user_task', ['userId', 'taskId'])
       .index('by_bot_state', ['botId', 'state', 'updatedAt']),
     agentContent: defineTable({
+        language: v.optional(v.literal('en')),
         userId: v.string(), answers: v.array(v.object({ question: v.string(), answer: v.string() })),
         context: v.optional(v.string()), draft: v.optional(v.string()), revision: v.optional(v.string()),
         choices: v.optional(v.array(v.string())), resources: v.optional(replyResources),

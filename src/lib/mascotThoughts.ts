@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { dateInTimeZone, localDateString } from './taskDates';
 import { deadlineInstant } from './taskNotifications';
 import { flattenToday, isLive, todayCarryDays, type ItemMap } from './taskModel';
@@ -5,12 +6,12 @@ import { flattenToday, isLive, todayCarryDays, type ItemMap } from './taskModel'
 export type MascotThought = { key: string; kind: string; taskId?: string; title?: string; ending: string };
 
 const lines = {
-  curious: ['、いつやるのかな……', '、ちょっと気になる……', 'が終わったら、すっきりしそう……'],
-  today: ['から始めるのかな……', '、今日できるかな……', '、今日の一歩だね……'],
-  carry: ['、ずっと気になってる……', '、今日は進むかな……', '、少しずつでもいいよね……'],
-  deadline: ['、そろそろ期限だね……', '、もうすぐ期限かぁ……', '、期限が近づいてるね……'],
-  joy: ['、終わったんだね……！', '、ひとつ片づいたね……', '、できたね……！'],
-  rest: ['ちょっと伸びしようかな……', 'ひと息つこうかな……', 'ここで、のんびり待ってるね……'],
+  curious: [t('、いつやるのかな……', '… when should we start?'), t('、ちょっと気になる……', '… still on my mind.'), t('が終わったら、すっきりしそう……', '… imagine getting that done!')],
+  today: [t('から始めるのかな……', '… first up?'), t('、今日できるかな……', '… maybe today?'), t('、今日の一歩だね……', '… a little step for today.')],
+  carry: [t('、ずっと気になってる……', '… still thinking about it.'), t('、今日は進むかな……', '… a little progress today?'), t('、少しずつでもいいよね……', '… one step at a time.')],
+  deadline: [t('、そろそろ期限だね……', '… due soon.'), t('、もうすぐ期限かぁ……', '… almost time.'), t('、期限が近づいてるね……', '… that deadline’s coming up.')],
+  joy: [t('、終わったんだね……！', '… all done!'), t('、ひとつ片づいたね……', '… one down!'), t('、できたね……！', '… you did it!')],
+  rest: [t('ちょっと伸びしようかな……', 'Time for a stretch…'), t('ひと息つこうかな……', 'Maybe a short break…'), t('ここで、のんびり待ってるね……', 'I’ll be here…')],
 };
 
 export function mascotThoughts(items: ItemMap, now: number, since: number, timeZone: string | null): MascotThought[] {

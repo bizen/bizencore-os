@@ -1,3 +1,4 @@
+import { t } from '../src/lib/i18n';
 import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Bot, Columns2, ExternalLink, FolderOpen, Link2, ListTodo, Maximize2, Minimize2, Minus, PanelsTopLeft, Play, Plus, RotateCcw, Search, Settings2, Square, Tag, X } from 'lucide-react';
 import { Terminal } from '@xterm/xterm';
@@ -28,7 +29,6 @@ import { TaskTools, type ToolsIntent } from './TaskTools';
 
 type Pane = { id: string; agent: bridge.AgentId; cwd: string; assignments?: PaneAssignment[]; labelId?: string; resumeSessionId?: string; busy?: boolean; launchRequested?: boolean };
 const newPane = (cwd = ''): Pane => ({ id: crypto.randomUUID(), agent: 'claude', cwd });
-const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function labelOf(item: Item, items: ItemMap): string {
   const visited = new Set<string>();
@@ -46,12 +46,12 @@ function AgentSetup({ diagnostic }: { diagnostic: bridge.AgentDiagnostic }) {
   const [error, setError] = useState('');
   const claude = diagnostic.id === 'claude';
   const link = (title: string, url: string) => <a href={url} onClick={event => {
-    event.preventDefault(); void bridge.openExternal(url).catch(failure => setError(message(failure)));
+    event.preventDefault(); void bridge.openExternal(url).catch(failure => setError(bridge.message(failure)));
   }}>{title}<ExternalLink size={12} aria-hidden /></a>;
   return <div className="agent-setup-diagnostic">
-    <strong>{diagnostic.name}</strong><small title={diagnostic.path ?? ''}>{diagnostic.path ?? '見つかりません'}{diagnostic.version ? ` · ${diagnostic.version}` : ''}</small>
-    {diagnostic.problem ? <p role="alert">{diagnostic.problem}</p> : null}
-    <div>{link('インストール', claude ? 'https://code.claude.com/docs/en/setup' : 'https://developers.openai.com/codex/cli')}{link('認証', claude ? 'https://code.claude.com/docs/en/authentication' : 'https://developers.openai.com/codex/auth')}</div>
+    <strong>{diagnostic.name}</strong><small title={diagnostic.path ?? ''}>{diagnostic.path ?? t('見つかりません', "Not found")}{diagnostic.version ? ` · ${diagnostic.version}` : ''}</small>
+    {diagnostic.problem ? <p role="alert">{bridge.message(diagnostic.problem)}</p> : null}
+    <div>{link(t('インストール', "Install"), claude ? 'https://code.claude.com/docs/en/setup' : 'https://developers.openai.com/codex/cli')}{link(t('認証', "Sign in"), claude ? 'https://code.claude.com/docs/en/authentication' : 'https://developers.openai.com/codex/auth')}</div>
     <code>{claude ? 'curl -fsSL https://claude.ai/install.sh | bash' : 'npm install -g @openai/codex'}</code>
     {claude ? <div className="agent-auth-commands"><code>claude</code><code>/login</code></div> : <code>codex login</code>}
     {error ? <p className="agent-error" role="alert">{error}</p> : null}
@@ -74,16 +74,16 @@ function ResumePicker({ pane, update, onReady }: { pane: Pane; update: (pane: Pa
       if (!current) return;
       const valid = values.filter(value => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id));
       setSessions(valid); onReady(valid.some(value => value.id === pane.resumeSessionId));
-    }).catch(failure => { if (current) setError(message(failure)); }).finally(() => { if (current) setLoading(false); });
+    }).catch(failure => { if (current) setError(bridge.message(failure)); }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [pane.agent, pane.cwd, pane.resumeSessionId, refresh, onReady]);
   return <div className="agent-resume-picker">
-    <select aria-label="CLIセッション" value={pane.resumeSessionId ?? ''} onChange={event => update({ ...pane, resumeSessionId: event.target.value || undefined })}>
-      <option value="">新しいセッション</option>
-      {pane.resumeSessionId && !sessions.some(value => value.id === pane.resumeSessionId) ? <option value={pane.resumeSessionId} disabled>{loading ? '会話を確認中…' : '会話を利用できません'}</option> : null}
+    <select aria-label={t("CLIセッション", "CLI session")} value={pane.resumeSessionId ?? ''} onChange={event => update({ ...pane, resumeSessionId: event.target.value || undefined })}>
+      <option value="">{t("新しいセッション", "New session")}</option>
+      {pane.resumeSessionId && !sessions.some(value => value.id === pane.resumeSessionId) ? <option value={pane.resumeSessionId} disabled>{loading ? t('会話を確認中…', "Checking conversations…") : t('会話を利用できません', "Conversations unavailable")}</option> : null}
       {sessions.map(value => <option key={value.id} value={value.id}>{value.title || value.id}{Number.isFinite(value.updatedAt) ? ` · ${new Date(value.updatedAt).toLocaleDateString()}` : ''}</option>)}
     </select>
-    <button type="button" className="icon-btn" title="会話履歴を更新" aria-label="会話履歴を更新" disabled={loading || !pane.cwd || !bridge.conversationsSupported} onClick={() => setRefresh(value => value + 1)}><RotateCcw size={14} /></button>
+    <button type="button" className="icon-btn" title={t("会話履歴を更新", "Refresh conversation history")} aria-label={t("会話履歴を更新", "Refresh conversation history")} disabled={loading || !pane.cwd || !bridge.conversationsSupported} onClick={() => setRefresh(value => value + 1)}><RotateCcw size={14} /></button>
     {error ? <p role="alert" className="agent-error">{error}</p> : null}
   </div>;
 }
@@ -99,7 +99,7 @@ function AgentLauncher({ draft, items, available, onLaunch, onClose, onAgentChan
   const [choosingFolder, setChoosingFolder] = useState(false);
   const labels = Object.values(items).filter(item => isLive(item) && item.type === 'section').sort(compareItems);
   const tasks = Object.values(items).filter(item => isLive(item) && item.type === 'task' && !item.done && !item.filed && labelOf(item, items) === label).sort(compareItems);
-  return <form className="agent-launcher" aria-label="エージェントを起動する" onSubmit={event => {
+  return <form className="agent-launcher" aria-label={t("エージェントを起動する", "Start an agent")} onSubmit={event => {
     event.preventDefault();
     const assignment = taskId ? { taskId, intent, mode: draft.assignments?.[0]?.mode ?? (mcpAvailable ? 'mcp' : 'text') } as PaneAssignment : undefined;
     const failure = onLaunch({ ...draft, agent, cwd, labelId: label || undefined, assignments: assignment ? [assignment] : [], resumeSessionId: undefined, launchRequested: true });
@@ -108,39 +108,39 @@ function AgentLauncher({ draft, items, available, onLaunch, onClose, onAgentChan
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { if (event.key === 'Enter') event.preventDefault(); return; }
     if (event.key === 'Escape') { event.preventDefault(); onClose(); }
   }}>
-    <div className="agent-launcher-head"><h2>エージェントを起動</h2><button type="button" className="icon-btn" title="閉じる" aria-label="起動設定を閉じる" onClick={onClose}><X size={15} /></button></div>
+    <div className="agent-launcher-head"><h2>{t("エージェントを起動", "Start agent")}</h2><button type="button" className="icon-btn" title={t("閉じる", "Close")} aria-label={t("起動設定を閉じる", "Close launch settings")} onClick={onClose}><X size={15} /></button></div>
     <div className="agent-launcher-grid">
     <label className="agent-launcher-field" title={agent === 'claude' ? 'Claude Code' : 'Codex'}>
-      <Bot size={20} aria-hidden /><span className="agent-launcher-field-name">エージェント</span>
+      <Bot size={20} aria-hidden /><span className="agent-launcher-field-name">{t("エージェント", "Agent")}</span>
       <small>{agent === 'claude' ? 'Claude Code' : 'Codex'}</small>
-      <select autoFocus aria-label="起動するエージェント" value={agent} onChange={event => onAgentChange(event.target.value as bridge.AgentId)}>
+      <select autoFocus aria-label={t("起動するエージェント", "Agent to start")} value={agent} onChange={event => onAgentChange(event.target.value as bridge.AgentId)}>
       <option value="claude">Claude Code</option><option value="codex">Codex</option>
     </select></label>
-    <button type="button" className="agent-launcher-field agent-launcher-folder agent-folder-select" aria-label="作業フォルダを選択" title={cwd || 'フォルダを選択'} disabled={choosingFolder} onClick={async () => {
+    <button type="button" className="agent-launcher-field agent-launcher-folder agent-folder-select" aria-label={t("作業フォルダを選択", "Choose working folder")} title={cwd || t('フォルダを選択', "Choose folder")} disabled={choosingFolder} onClick={async () => {
       setChoosingFolder(true);
       try { const value = await bridge.folder(); if (value) { setCwd(value); setError(''); } }
-      catch (failure) { setError(message(failure)); }
+      catch (failure) { setError(bridge.message(failure)); }
       finally { setChoosingFolder(false); }
-    }}><FolderOpen size={20} aria-hidden /><span className="agent-launcher-field-name">作業フォルダ</span><small>{choosingFolder ? '選択中…' : cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd || '未選択'}</small></button>
+    }}><FolderOpen size={20} aria-hidden /><span className="agent-launcher-field-name">{t("作業フォルダ", "Working folder")}</span><small>{choosingFolder ? t('選択中…', "Choosing…") : cwd.split(/[\\/]/).filter(Boolean).at(-1) || cwd || t('未選択', "None selected")}</small></button>
     {bridge.taskHandoffSupported ? <>
-      <label className="agent-launcher-field" title={items[label]?.text || 'ラベルなし'}>
-        <Tag size={20} aria-hidden /><span className="agent-launcher-field-name">ラベル<span className="agent-launcher-optional">（任意）</span></span>
-        <small>{items[label]?.text || 'ラベルなし'}</small>
-        <select aria-label="ラベル" value={label} onChange={event => { setLabel(event.target.value); setTaskId(''); }}>
-        <option value="">ラベルなし</option>{labels.map(item => <option key={item.id} value={item.id}>{item.text || '（無題）'}</option>)}
+      <label className="agent-launcher-field" title={items[label]?.text || t('ラベルなし', "No label")}>
+        <Tag size={20} aria-hidden /><span className="agent-launcher-field-name">{t("ラベル", "Label")}<span className="agent-launcher-optional">{t("（任意）", "(optional)")}</span></span>
+        <small>{items[label]?.text || t('ラベルなし', "No label")}</small>
+        <select aria-label={t("ラベル", "Label")} value={label} onChange={event => { setLabel(event.target.value); setTaskId(''); }}>
+        <option value="">{t("ラベルなし", "No label")}</option>{labels.map(item => <option key={item.id} value={item.id}>{item.text || t('（無題）', "(Untitled)")}</option>)}
       </select></label>
-      <label className="agent-launcher-field" title={items[taskId]?.text || '担当なし'}>
-        <ListTodo size={20} aria-hidden /><span className="agent-launcher-field-name">タスク<span className="agent-launcher-optional">（任意）</span></span>
-        <small>{items[taskId]?.text || '担当なし'}</small>
-        <select aria-label="担当タスク" value={taskId} onChange={event => setTaskId(event.target.value)}>
-        <option value="">担当なし</option>{tasks.map(item => <option key={item.id} value={item.id}>{item.parentId && items[item.parentId]?.type === 'task' ? `${items[item.parentId].text} › ` : ''}{item.text || '（無題）'}</option>)}
+      <label className="agent-launcher-field" title={items[taskId]?.text || t('担当なし', "Unassigned")}>
+        <ListTodo size={20} aria-hidden /><span className="agent-launcher-field-name">{t("タスク", "Task")}<span className="agent-launcher-optional">{t("（任意）", "(optional)")}</span></span>
+        <small>{items[taskId]?.text || t('担当なし', "Unassigned")}</small>
+        <select aria-label={t("担当タスク", "Assigned task")} value={taskId} onChange={event => setTaskId(event.target.value)}>
+        <option value="">{t("担当なし", "Unassigned")}</option>{tasks.map(item => <option key={item.id} value={item.id}>{item.parentId && items[item.parentId]?.type === 'task' ? `${items[item.parentId].text} › ` : ''}{item.text || t('（無題）', "(Untitled)")}</option>)}
       </select></label>
     </> : null}
     </div>
     {taskId && bridge.taskHandoffSupported ? <HandoffIntentControl intent={intent} onChange={setIntent} /> : null}
     {available.find(value => value.id === agent && (!value.path || value.problem)) ? <AgentSetup diagnostic={available.find(value => value.id === agent)!} /> : null}
     {error ? <p className="agent-error" role="alert">{error}</p> : null}
-    <button type="submit" className="ghost-btn agent-launch-submit" disabled={!cwd || choosingFolder || !available.find(value => value.id === agent)?.path || Boolean(taskId && !tasks.some(task => task.id === taskId))}><Play size={15} />起動する</button>
+    <button type="submit" className="ghost-btn agent-launch-submit" disabled={!cwd || choosingFolder || !available.find(value => value.id === agent)?.path || Boolean(taskId && !tasks.some(task => task.id === taskId))}><Play size={15} />{t("起動する", "Start")}</button>
   </form>;
 }
 function TaskAssignmentPicker({ pane, items, onAssign, onClose }: { pane: Pane; items: ItemMap; onAssign: (value: PaneAssignment) => string | null; onClose: () => void }) {
@@ -150,18 +150,18 @@ function TaskAssignmentPicker({ pane, items, onAssign, onClose }: { pane: Pane; 
   const [error, setError] = useState('');
   const labels = Object.values(items).filter(item => isLive(item) && item.type === 'section').sort(compareItems);
   const tasks = Object.values(items).filter(item => isLive(item) && item.type === 'task' && !item.done && !item.filed && labelOf(item, items) === label).sort(compareItems);
-  return <div className="agent-task-picker" role="region" aria-label="担当タスクを選択">
-    <select autoFocus aria-label="ラベル" value={label} onChange={event => { setLabel(event.target.value); setTaskId(''); setError(''); }}>
-      <option value="">ラベルなし</option>{labels.map(item => <option key={item.id} value={item.id}>{item.text || '（無題）'}</option>)}
+  return <div className="agent-task-picker" role="region" aria-label={t("担当タスクを選択", "Select a task to assign")}>
+    <select autoFocus aria-label={t("ラベル", "Label")} value={label} onChange={event => { setLabel(event.target.value); setTaskId(''); setError(''); }}>
+      <option value="">{t("ラベルなし", "No label")}</option>{labels.map(item => <option key={item.id} value={item.id}>{item.text || t('（無題）', "(Untitled)")}</option>)}
     </select>
-    <select aria-label="担当タスク" value={taskId} onChange={event => { setTaskId(event.target.value); setError(''); }}>
-      <option value="">タスクを選択</option>{tasks.map(item => <option key={item.id} value={item.id}>{item.parentId && items[item.parentId]?.type === 'task' ? `${items[item.parentId].text} › ` : ''}{item.text || '（無題）'}</option>)}
+    <select aria-label={t("担当タスク", "Assigned task")} value={taskId} onChange={event => { setTaskId(event.target.value); setError(''); }}>
+      <option value="">{t("タスクを選択", "Select task")}</option>{tasks.map(item => <option key={item.id} value={item.id}>{item.parentId && items[item.parentId]?.type === 'task' ? `${items[item.parentId].text} › ` : ''}{item.text || t('（無題）', "(Untitled)")}</option>)}
     </select>
     <HandoffIntentControl intent={intent} onChange={setIntent} />
     <div className="agent-assignment-actions"><button type="button" className="ghost-btn" disabled={!tasks.some(item => item.id === taskId)} onClick={() => {
       const failure = onAssign({ taskId, intent, mode: pane.assignments?.[0]?.mode ?? (mcpAvailable ? 'mcp' : 'text') });
       if (failure) setError(failure); else onClose();
-    }}><Link2 size={14} />割り当て</button><button type="button" className="icon-btn" title="閉じる" aria-label="タスク選択を閉じる" onClick={onClose}><X size={14} /></button></div>
+    }}><Link2 size={14} />{t("割り当て", "Assign")}</button><button type="button" className="icon-btn" title={t("閉じる", "Close")} aria-label={t("タスク選択を閉じる", "Close task picker")} onClick={onClose}><X size={14} /></button></div>
     {error ? <p role="alert" className="agent-error">{error}</p> : null}
   </div>;
 }
@@ -222,7 +222,7 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
     term.loadAddon(addon);
     term.loadAddon(searchAddon);
     term.loadAddon(new WebLinksAddon((_event, uri) => {
-      void bridge.openExternal(uri).catch(failure => { if (mounted.current) setError(message(failure)); });
+      void bridge.openExternal(uri).catch(failure => { if (mounted.current) setError(bridge.message(failure)); });
     }));
     term.open(host.current!);
     terminal.current = term;
@@ -242,7 +242,7 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
     let frame = 0;
     const resize = term.onResize(({ cols, rows }) => {
       if (alive.current) void bridge.resize(pane.id, cols, rows).catch(e => {
-        if (mounted.current && alive.current) setError(message(e));
+        if (mounted.current && alive.current) setError(bridge.message(e));
       });
     });
     const observer = new ResizeObserver(() => {
@@ -256,7 +256,7 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
     const input = term.onData(data => {
       if (alive.current) validation.input(data);
       if (alive.current) void bridge.write(pane.id, data).catch(e => {
-        if (mounted.current && alive.current) setError(message(e));
+        if (mounted.current && alive.current) setError(bridge.message(e));
       });
     });
     return () => {
@@ -288,7 +288,14 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
       ...launchAssignments[0],
       prompt: launchAssignments.map(value => buildTaskHandoff(items[value.taskId], items, value.mode, value.intent)).join('\n\n---\n\n'),
     } : undefined;
-    if (handoff && !confirm(`${launchAssignments.map(value => `「${items[value.taskId].text || '（無題）'}」を${value.intent === 'consult' ? '検討' : '実行'}`).join('\n')}\n${executable.name}へ渡して開始しますか？`)) return;
+    if (handoff) {
+      const summary = launchAssignments.map(value => {
+        const title = items[value.taskId].text || t('（無題）', '(Untitled)');
+        const action = value.intent === 'consult' ? t('検討', 'Discuss') : t('実行', 'Run');
+        return t(`「${title}」を${action}`, `${action} “${title}”`);
+      }).join('\n');
+      if (!confirm(`${summary}\n${t(`${executable.name}へ渡して開始しますか？`, `Send to ${executable.name} and start?`)}`)) return;
+    }
     setError(''); setStatus('starting');
     fit.current?.fit();
     const term = terminal.current!;
@@ -301,7 +308,7 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
         if (event.kind === 'data') term.write(new Uint8Array(event.bytes), () => {
           if (mounted.current && event.sequence !== undefined && event.streamId) {
             void bridge.acknowledgeOutput(pane.id, event.streamId, event.sequence).catch(e => {
-              if (mounted.current && alive.current) setError(message(e));
+              if (mounted.current && alive.current) setError(bridge.message(e));
             });
           }
         });
@@ -310,7 +317,7 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
           alive.current = false;
           setStatus('exited');
           releaseGpu();
-          term.writeln(`\r\n[終了: ${event.code ?? '停止'}]`);
+          term.writeln(`\r\n[${t('終了', 'Exited')}: ${event.code ?? t('停止', 'Stopped')}]`);
         }
       }, handoff, pane.resumeSessionId);
       if (!mounted.current) { await bridge.stop(pane.id); return; }
@@ -318,14 +325,14 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
       if (handoff) update(current => ({ ...current, busy: !exited, assignments: current.assignments?.map(value => launchAssignments.some(sent => sent.taskId === value.taskId) ? { ...value, sentAt: Date.now() } : value) }));
       if (!exited) { alive.current = true; setStatus('running'); term.focus(); }
     } catch (e) {
-      if (mounted.current) { releaseGpu(); setError(message(e)); setStatus('idle'); }
+      if (mounted.current) { releaseGpu(); setError(bridge.message(e)); setStatus('idle'); }
     }
   };
   const halt = async () => {
-    if (!confirm('このエージェントを停止しますか？実行中の処理も終了します。')) return;
+    if (!confirm(t('このエージェントを停止しますか？実行中の処理も終了します。', "Stop this agent? This will end any work in progress."))) return;
     setStatus('stopping');
     try { await bridge.stop(pane.id); }
-    catch (e) { setError(message(e)); setStatus('running'); }
+    catch (e) { setError(bridge.message(e)); setStatus('running'); }
   };
 
   const autoLaunch = useEffectEvent(launch);
@@ -333,24 +340,24 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
     if (pane.launchRequested && !autoLaunched.current) { autoLaunched.current = true; void autoLaunch(); }
   }, [pane.launchRequested]);
 
-  return <section id={`pane-${pane.id}`} tabIndex={-1} className={`agent-pane${status === 'idle' ? ' is-idle' : ''}`} hidden={hidden} onFocusCapture={onSelect} onPointerDown={onSelect} aria-label={`${executable?.name ?? pane.agent}ペイン`}>
+  return <section id={`pane-${pane.id}`} tabIndex={-1} className={`agent-pane${status === 'idle' ? ' is-idle' : ''}`} hidden={hidden} onFocusCapture={onSelect} onPointerDown={onSelect} aria-label={t(`${executable?.name ?? pane.agent}ペイン`, `${executable?.name ?? pane.agent} pane`)}>
     <header className="agent-pane-head">
-      <select aria-label="エージェント" value={pane.agent} disabled={busy} onChange={e => { setResumeReady(false); update({ ...pane, agent: e.target.value as bridge.AgentId, resumeSessionId: undefined }); }}>
+      <select aria-label={t("エージェント", "Agent")} value={pane.agent} disabled={busy} onChange={e => { setResumeReady(false); update({ ...pane, agent: e.target.value as bridge.AgentId, resumeSessionId: undefined }); }}>
         <option value="claude">Claude Code</option><option value="codex">Codex</option>
       </select>
-      <span className={`agent-status agent-status-${status}`} title={{ idle: '未起動', starting: '起動中', running: '実行中', stopping: '停止中', exited: '終了' }[status]} />
-      <button type="button" className="icon-btn" disabled={busy} title={pane.cwd || '作業フォルダを選択'} aria-label="作業フォルダを選択" onClick={async () => {
+      <span className={`agent-status agent-status-${status}`} title={{ idle: t('未起動', "Idle"), starting: t('起動中', "Starting"), running: t('実行中', "Running"), stopping: t('停止中', "Stopping"), exited: t('終了', "Exited") }[status]} />
+      <button type="button" className="icon-btn" disabled={busy} title={pane.cwd || t('作業フォルダを選択', "Choose working folder")} aria-label={t("作業フォルダを選択", "Choose working folder")} onClick={async () => {
         try { const cwd = await bridge.folder(); if (cwd && typeof cwd === 'string' && cwd !== pane.cwd) { setResumeReady(false); update({ ...pane, cwd, resumeSessionId: undefined }); } }
-        catch (e) { setError(message(e)); }
+        catch (e) { setError(bridge.message(e)); }
       }}><FolderOpen size={15} /></button>
-      <span className="agent-cwd" title={pane.cwd}>{pane.cwd.split('/').filter(Boolean).at(-1) || 'フォルダ未選択'}</span>
-      {bridge.taskHandoffSupported ? <button type="button" className="icon-btn" title="担当タスクを選択" aria-label="担当タスクを選択" aria-expanded={pickerOpen} onClick={() => setPickerOpen(value => !value)}><Link2 size={14} /></button> : null}
-      <button type="button" className="icon-btn" disabled={busy ? status !== 'running' : !canLaunch || !pane.cwd || !executable?.path} title={busy ? '停止' : pane.resumeSessionId ? '会話を再開' : pane.assignments?.length ? 'タスクを渡して起動' : '新しいセッションを起動'} aria-label={busy ? 'エージェントを停止' : 'エージェントを起動'} onClick={() => void (busy ? halt() : launch())}>
+      <span className="agent-cwd" title={pane.cwd}>{pane.cwd.split('/').filter(Boolean).at(-1) || t('フォルダ未選択', "No folder selected")}</span>
+      {bridge.taskHandoffSupported ? <button type="button" className="icon-btn" title={t("担当タスクを選択", "Select a task to assign")} aria-label={t("担当タスクを選択", "Select a task to assign")} aria-expanded={pickerOpen} onClick={() => setPickerOpen(value => !value)}><Link2 size={14} /></button> : null}
+      <button type="button" className="icon-btn" disabled={busy ? status !== 'running' : !canLaunch || !pane.cwd || !executable?.path} title={busy ? t('停止', "Stopped") : pane.resumeSessionId ? t('会話を再開', "Resume conversation") : pane.assignments?.length ? t('タスクを渡して起動', "Assign task and start") : t('新しいセッションを起動', "Start a new session")} aria-label={busy ? t('エージェントを停止', "Stop agent") : t('エージェントを起動', "Start agent")} onClick={() => void (busy ? halt() : launch())}>
         {busy ? <Square size={14} /> : status === 'exited' ? <RotateCcw size={15} /> : <Play size={15} />}
       </button>
-      <button type="button" className="icon-btn" title={zoomed ? '全ペインを表示' : 'このペインを拡大'} aria-label="ペインを拡大・縮小" aria-pressed={zoomed} onClick={onZoom}>{zoomed ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
-      <button type="button" className="icon-btn" disabled={status === 'starting' || status === 'stopping'} title="ペインを閉じる" aria-label="ペインを閉じる" onClick={() => {
-        if (!alive.current || confirm('実行中のエージェントを停止してペインを閉じますか？')) close();
+      <button type="button" className="icon-btn" title={zoomed ? t('全ペインを表示', "Show all panes") : t('このペインを拡大', "Expand this pane")} aria-label={t("ペインを拡大・縮小", "Toggle pane size")} aria-pressed={zoomed} onClick={onZoom}>{zoomed ? <Minimize2 size={15} /> : <Maximize2 size={15} />}</button>
+      <button type="button" className="icon-btn" disabled={status === 'starting' || status === 'stopping'} title={t("ペインを閉じる", "Close pane")} aria-label={t("ペインを閉じる", "Close pane")} onClick={() => {
+        if (!alive.current || confirm(t('実行中のエージェントを停止してペインを閉じますか？', "Stop the running agent and close this pane?"))) close();
       }}><X size={15} /></button>
     </header>
     {!busy ? <ResumePicker pane={pane} update={update} onReady={setResumeReady} /> : null}
@@ -360,22 +367,22 @@ function AgentPane({ pane, items, available, update, reportBusy, assign, close, 
       const task = isLive(assigned) && assigned.type === 'task' ? assigned : undefined;
       const children = task ? Object.values(items).filter(item => isLive(item) && item.type === 'task' && item.parentId === task.id) : [];
       return <div className="agent-assignment" key={assignment.taskId}>
-        <div><button type="button" className="agent-assignment-title" disabled={!task || !inspector?.openTask} title="担当タスクの詳細を開く" aria-label="担当タスクの詳細を開く" onClick={() => task && inspector?.openTask?.(task.id)}>{task?.text || 'タスクが見つかりません'}</button><button type="button" className="icon-btn" title="担当タスクを外す（実行中の作業は停止しません）" aria-label="担当タスクを外す" onClick={() => update({ ...pane, assignments: assignments.filter(value => value.taskId !== assignment.taskId) })}><X size={13} /></button></div>
-        <small>{task ? items[labelOf(task, items)]?.text || 'ラベルなし' : 'ラベル不明'} · {assignment.intent === 'consult' ? '検討' : '実行'} · {assignment.mode === 'mcp' ? 'MCP' : '内容のみ'} · {task?.done ? '完了' : assignment.sentAt ? '送信済み' : '未送信'}{children.length ? ` · サブタスク ${children.filter(item => item.done).length}/${children.length}` : ''}</small>
+        <div><button type="button" className="agent-assignment-title" disabled={!task || !inspector?.openTask} title={t("担当タスクの詳細を開く", "View assigned task details")} aria-label={t("担当タスクの詳細を開く", "View assigned task details")} onClick={() => task && inspector?.openTask?.(task.id)}>{task?.text || t('タスクが見つかりません', "Task not found")}</button><button type="button" className="icon-btn" title={t("担当タスクを外す（実行中の作業は停止しません）", "Unassign task (running work will continue)")} aria-label={t("担当タスクを外す", "Unassign task")} onClick={() => update({ ...pane, assignments: assignments.filter(value => value.taskId !== assignment.taskId) })}><X size={13} /></button></div>
+        <small>{task ? items[labelOf(task, items)]?.text || t('ラベルなし', "No label") : t('ラベル不明', "Unknown label")} · {assignment.intent === 'consult' ? t('検討', "Discuss") : t('実行', "Run")} · {assignment.mode === 'mcp' ? 'MCP' : t('内容のみ', "Content only")} · {task?.done ? t('完了', "Done") : assignment.sentAt ? t('送信済み', "Sent") : t('未送信', "Unsent")}{children.length ? t(` · サブタスク ${children.filter(item => item.done).length}/${children.length}`, `· Subtasks ${children.filter(item => item.done).length}/${children.length}`) : ''}</small>
       </div>;
     })}
     {executable && (!executable.path || executable.problem) ? <AgentSetup diagnostic={executable} /> : null}
     {error ? <p role="alert" className="agent-error">{error}</p> : null}
-    {status !== 'idle' ? <div className="agent-terminal-tools"><button type="button" className="icon-btn" title="ターミナルを検索" aria-label="ターミナルを検索" aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}><Search size={14} /></button></div> : null}
+    {status !== 'idle' ? <div className="agent-terminal-tools"><button type="button" className="icon-btn" title={t("ターミナルを検索", "Search terminal")} aria-label={t("ターミナルを検索", "Search terminal")} aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}><Search size={14} /></button></div> : null}
     {searchOpen ? <form className="agent-terminal-search" role="search" onSubmit={event => { event.preventDefault(); find(query); }} onKeyDown={event => {
       if (event.key === 'Escape') { event.preventDefault(); closeSearch(); }
       if (event.key === 'Enter' && event.shiftKey) { event.preventDefault(); find(query, true); }
     }}>
-      <input ref={searchInput} aria-label="ターミナル出力を検索" value={query} onChange={event => { setQuery(event.target.value); find(event.target.value); }} />
+      <input ref={searchInput} aria-label={t("ターミナル出力を検索", "Search terminal output")} value={query} onChange={event => { setQuery(event.target.value); find(event.target.value); }} />
       <small role="status">{searchResult ? `${Math.max(0, searchResult.resultIndex + 1)}/${searchResult.resultCount}` : ''}</small>
-      <button type="button" className="icon-btn" title="前の一致" aria-label="前の一致" disabled={!query} onClick={() => find(query, true)}><ArrowUp size={14} /></button>
-      <button type="submit" className="icon-btn" title="次の一致" aria-label="次の一致" disabled={!query}><ArrowDown size={14} /></button>
-      <button type="button" className="icon-btn" title="検索を閉じる" aria-label="検索を閉じる" onClick={closeSearch}><X size={14} /></button>
+      <button type="button" className="icon-btn" title={t("前の一致", "Previous match")} aria-label={t("前の一致", "Previous match")} disabled={!query} onClick={() => find(query, true)}><ArrowUp size={14} /></button>
+      <button type="submit" className="icon-btn" title={t("次の一致", "Next match")} aria-label={t("次の一致", "Next match")} disabled={!query}><ArrowDown size={14} /></button>
+      <button type="button" className="icon-btn" title={t("検索を閉じる", "Close search")} aria-label={t("検索を閉じる", "Close search")} onClick={closeSearch}><X size={14} /></button>
     </form> : null}
     <div className="agent-terminal" ref={host} />
   </section>;
@@ -466,12 +473,12 @@ export function AgentWorkspace({ children }: { children: ReactNode }) {
   useEffect(() => {
     const current = panes.flatMap(pane => (pane.assignments ?? []).flatMap(assignment => {
       const task = items[assignment.taskId];
-      return isLive(task) && task.type === 'task' ? [{ paneId: pane.id, taskId: task.id, title: task.text || '（無題）', done: task.done === true, completedBy: task.completedBy }] : [];
+      return isLive(task) && task.type === 'task' ? [{ paneId: pane.id, taskId: task.id, title: task.text || t('（無題）', "(Untitled)"), done: task.done === true, completedBy: task.completedBy }] : [];
     }));
     const completed = completedAssignments(previousAssigned.current, current);
     previousAssigned.current = current;
     if (!account || managedCompletion || !prefs.completionNotifications || !bridge.notificationsSupported) return;
-    for (const task of completed) void bridge.notify({ paneId: task.paneId, title: 'タスク完了', body: task.title }).catch(failure => setError(message(failure)));
+    for (const task of completed) void bridge.notify({ paneId: task.paneId, title: t('タスク完了', "Task complete"), body: task.title }).catch(failure => setError(bridge.message(failure)));
   }, [items, panes, account, prefs.completionNotifications, managedCompletion]);
   useEffect(() => bridge.onFocusPane(id => {
     if (!panesRef.current.some(pane => pane.id === id)) return;
@@ -489,14 +496,14 @@ export function AgentWorkspace({ children }: { children: ReactNode }) {
   }, [focusRequest, selectedId]);
   const reportBusy = useCallback((id: string, busy: boolean) => setPanes(values => values.map(pane => pane.id === id && pane.busy !== busy ? { ...pane, busy } : pane)), []);
   const assign = (id: string | null, assignment: PaneAssignment, verified = false) => {
-    if (toolsBusy) return 'オーケストレーション・分解を停止してから割り当ててください';
+    if (toolsBusy) return t('オーケストレーション・ブレイクダウンを停止してから割り当ててください', "Stop orchestration or breakdown before assigning a task");
     const task = items[assignment.taskId];
-    if (!verified && (!isLive(task) || task.type !== 'task' || task.done || task.filed)) return '未完了のタスクを選択してください';
-    if (assignment.mode === 'mcp' && !mcpAvailable) return 'このデスクトップではMCP接続を利用できません';
+    if (!verified && (!isLive(task) || task.type !== 'task' || task.done || task.filed)) return t('未完了のタスクを選択してください', "Select an open task");
+    if (assignment.mode === 'mcp' && !mcpAvailable) return t('このデスクトップではMCP接続を利用できません', "MCP is unavailable in this desktop app");
     const current = panesRef.current;
     const target = id === null ? newPane(lastCwd) : current.find(pane => pane.id === id);
-    if (!target || (id === null && current.length >= 8)) return '利用可能なペインを選択してください';
-    if (verified && !target.busy) return '実行中のターミナルにのみ着手を反映できます';
+    if (!target || (id === null && current.length >= 8)) return t('利用可能なペインを選択してください', "Select an available pane");
+    if (verified && !target.busy) return t('実行中のターミナルにのみ着手を反映できます', "You can only mark work as started in a running terminal");
     try {
       const values = addAssignment(id === null ? [...current, { ...target, labelId: task ? labelOf(task, items) || undefined : undefined }] : current, target.id, { ...assignment, sentAt: assignment.sentAt });
       if (id === null) { setDraft(values.at(-1)!); setExpanded(false); return null; }
@@ -505,22 +512,22 @@ export function AgentWorkspace({ children }: { children: ReactNode }) {
       snapshot.current = { ...snapshot.current, panes: values };
       setPanes(values); setActiveId(id); if (zoomId) setZoomId(id); setExpanded(false);
       return null;
-    } catch (failure) { return message(failure); }
+    } catch (failure) { return bridge.message(failure); }
   };
   const taskStarted = useEffectEvent((request: bridge.TaskStartRequest) => {
-    const failure = request.expiresAt < Date.now() ? '着手通知の有効期限が切れました' : assign(request.paneId, { ...request.assignment, sentAt: Date.now() }, true);
-    void bridge.replyTaskStart(request.requestId, failure).catch(failure => setError(message(failure)));
+    const failure = request.expiresAt < Date.now() ? t('着手通知の有効期限が切れました', "The start notification has expired") : assign(request.paneId, { ...request.assignment, sentAt: Date.now() }, true);
+    void bridge.replyTaskStart(request.requestId, failure).catch(failure => setError(bridge.message(failure)));
   });
   useEffect(() => bridge.onTaskStart(taskStarted), []);
   const createAgent = (next: Pane) => {
-    if (toolsBusy) return 'オーケストレーション・分解を停止してから起動してください';
+    if (toolsBusy) return t('オーケストレーション・ブレイクダウンを停止してから起動してください', "Stop orchestration or breakdown before starting an agent");
     const current = panesRef.current;
-    if (current.length >= 8) return 'エージェントは8件まで起動できます';
-    if (!next.cwd || !available.find(agent => agent.id === next.agent)?.path) return 'エージェントと作業フォルダを選択してください';
+    if (current.length >= 8) return t('エージェントは8件まで起動できます', "You can run up to 8 agents");
+    if (!next.cwd || !available.find(agent => agent.id === next.agent)?.path) return t('エージェントと作業フォルダを選択してください', "Choose an agent and a working folder");
     for (const assignment of next.assignments ?? []) {
       const task = items[assignment.taskId];
-      if (!isLive(task) || task.type !== 'task' || task.done || task.filed) return '未完了のタスクを選択してください';
-      if (current.some(pane => pane.assignments?.some(value => value.taskId === task.id))) return 'このタスクは別のペインに割り当て済みです';
+      if (!isLive(task) || task.type !== 'task' || task.done || task.filed) return t('未完了のタスクを選択してください', "Select an open task");
+      if (current.some(pane => pane.assignments?.some(value => value.taskId === task.id))) return t('このタスクは別のペインに割り当て済みです', "This task is already assigned to another pane");
     }
     panesRef.current = [...current, next];
     setPanes(panesRef.current); setActiveId(next.id); setZoomId(null); setDraft(null); setExpanded(false);
@@ -535,11 +542,11 @@ export function AgentWorkspace({ children }: { children: ReactNode }) {
   const checkAgents = async () => {
     setCheckingAgents(true);
     try { setAvailable(await bridge.agentDiagnostics()); setError(''); }
-    catch (failure) { setError(message(failure)); }
+    catch (failure) { setError(bridge.message(failure)); }
     finally { setCheckingAgents(false); }
   };
   useEffect(() => {
-    if (bridge.nativeDesktop) void bridge.agentDiagnostics().then(setAvailable).catch(failure => setError(message(failure)));
+    if (bridge.nativeDesktop) void bridge.agentDiagnostics().then(setAvailable).catch(failure => setError(bridge.message(failure)));
   }, []);
   useEffect(() => {
     const observer = new ResizeObserver(entries => {
@@ -557,7 +564,7 @@ export function AgentWorkspace({ children }: { children: ReactNode }) {
     mcpAvailable,
     agentName: draft?.agent === 'codex' ? 'Codex' : 'Claude Code',
     openTools: bridge.taskToolsSupported ? openTools : undefined,
-    panes: panes.map((pane, index) => ({ id: pane.id, name: `${index + 1}: ${pane.agent === 'claude' ? 'Claude Code' : 'Codex'}${(pane.assignments ?? []).map(value => ` · ${items[value.taskId]?.text || '（不明）'}`).join('')}`, busy: Boolean(pane.busy), taskIds: pane.assignments?.map(value => value.taskId) })), assign,
+    panes: panes.map((pane, index) => ({ id: pane.id, name: `${index + 1}: ${pane.agent === 'claude' ? 'Claude Code' : 'Codex'}${(pane.assignments ?? []).map(value => ` · ${items[value.taskId]?.text || t('（不明）', "(Unknown)")}`).join('')}`, busy: Boolean(pane.busy), taskIds: pane.assignments?.map(value => value.taskId) })), assign,
   } : null}><DesktopInspectorContext.Provider value={{ host: inspectorHost, open: inspectorOpen, setOpen: showInspector, registerTaskOpener, openTask: taskOpener ?? undefined }}><DesktopHeaderContext.Provider value={{ host: headerHost, showTasks }}>
   <div className="desktop-shell">
   <div className="desktop-header" ref={setHeaderHost} />
@@ -569,7 +576,7 @@ export function AgentWorkspace({ children }: { children: ReactNode }) {
       <div ref={taskScroller} id="desktop-task-scroll-content" className={`desktop-tasks${compactTasks ? ' is-compact' : ''}`}>{children}</div>
       {taskScroll ? <TaskScrollRail container={taskScroller} controls="desktop-task-scroll-content" /> : null}
     </div>
-    <div role="separator" aria-label={resizingSetup ? 'エージェント選択画面の幅' : 'タスク画面の幅'} aria-orientation="vertical" aria-valuemin={resizingSetup ? 280 : 30} aria-valuemax={resizingSetup ? maxSetupWidth : 65} aria-valuenow={resizingSetup ? visibleSetupWidth : width} tabIndex={0}
+    <div role="separator" aria-label={resizingSetup ? t('エージェント選択画面の幅', "Agent selector width") : t('タスク画面の幅', "Task view width")} aria-orientation="vertical" aria-valuemin={resizingSetup ? 280 : 30} aria-valuemax={resizingSetup ? maxSetupWidth : 65} aria-valuenow={resizingSetup ? visibleSetupWidth : width} tabIndex={0}
       className="desktop-divider desktop-task-divider" onKeyDown={e => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault();
@@ -589,7 +596,7 @@ export function AgentWorkspace({ children }: { children: ReactNode }) {
         setWidth(Math.max(30, Math.min(65, (e.clientX - rect.left) / availableWidth * 100)));
       }} onPointerUp={e => e.currentTarget.releasePointerCapture(e.pointerId)} />
     <div className="desktop-inspector" ref={setInspectorHost} hidden={!inspectorOpen} />
-    <div role="separator" aria-label="詳細パネルの幅" aria-orientation="vertical" aria-valuemin={280} aria-valuemax={maxInspectorWidth} aria-valuenow={visibleInspectorWidth} tabIndex={0}
+    <div role="separator" aria-label={t("詳細パネルの幅", "Details panel width")} aria-orientation="vertical" aria-valuemin={280} aria-valuemax={maxInspectorWidth} aria-valuenow={visibleInspectorWidth} tabIndex={0}
       hidden={!inspectorOpen} className="desktop-divider desktop-inspector-divider" onKeyDown={e => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
           e.preventDefault(); setInspectorWidth(Math.max(280, Math.min(maxInspectorWidth, visibleInspectorWidth + (e.key === 'ArrowLeft' ? -16 : 16))));
@@ -598,39 +605,39 @@ export function AgentWorkspace({ children }: { children: ReactNode }) {
         if (!e.currentTarget.hasPointerCapture(e.pointerId) || !inspectorHost) return;
         setInspectorWidth(Math.max(280, Math.min(maxInspectorWidth, e.clientX - inspectorHost.getBoundingClientRect().left)));
       }} onPointerUp={e => e.currentTarget.releasePointerCapture(e.pointerId)} />
-    <aside className="desktop-agents" aria-label="エージェント" onKeyDown={event => event.stopPropagation()}>
+    <aside className="desktop-agents" aria-label={t("エージェント", "Agent")} onKeyDown={event => event.stopPropagation()}>
       <header className="agent-toolbar"><span className="agent-toolbar-name"><Bot size={16} /><span>agents <small>{toolsBusy ? 1 : panes.length}/8</small></span></span>
         <div>
-          {bridge.taskToolsSupported ? <button type="button" className="icon-btn" title="オーケストレーション・タスクベース分解" aria-label="作業ツールを開く" aria-expanded={toolsOpen} onClick={() => { setToolsOpen(value => !value); setDraft(null); setExpanded(false); }}><ListTodo size={16} /></button> : null}
-          <button type="button" className="icon-btn" title="ターミナル設定" aria-label="ターミナル設定" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}><Settings2 size={16} /></button>
-          {panes.length || toolsOpen ? <button type="button" className="icon-btn" title={expanded ? 'タスク画面を表示' : 'エージェント画面を拡大'} aria-label="エージェント画面を拡大・縮小" aria-pressed={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button> : null}
-          <button type="button" className="icon-btn" title="エージェントを追加" aria-label="エージェントを追加" disabled={panes.length >= 8 || toolsBusy} onClick={() => { setToolsOpen(false); setDraft(newPane(lastCwd)); setExpanded(false); }}><Plus size={17} /></button>
+          {bridge.taskToolsSupported ? <button type="button" className="icon-btn" title={t("オーケストレーション・ブレイクダウン", "Orchestration and Breakdown")} aria-label={t("作業ツールを開く", "Open task tools")} aria-expanded={toolsOpen} onClick={() => { setToolsOpen(value => !value); setDraft(null); setExpanded(false); }}><ListTodo size={16} /></button> : null}
+          <button type="button" className="icon-btn" title={t("ターミナル設定", "Terminal settings")} aria-label={t("ターミナル設定", "Terminal settings")} aria-expanded={settingsOpen} onClick={() => setSettingsOpen(value => !value)}><Settings2 size={16} /></button>
+          {panes.length || toolsOpen ? <button type="button" className="icon-btn" title={expanded ? t('タスク画面を表示', "Show task view") : t('エージェント画面を拡大', "Expand agent view")} aria-label={t("エージェント画面を拡大・縮小", "Toggle agent view size")} aria-pressed={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button> : null}
+          <button type="button" className="icon-btn" title={t("エージェントを追加", "Add agent")} aria-label={t("エージェントを追加", "Add agent")} disabled={panes.length >= 8 || toolsBusy} onClick={() => { setToolsOpen(false); setDraft(newPane(lastCwd)); setExpanded(false); }}><Plus size={17} /></button>
         </div>
       </header>
       {storageKey ? <TaskTools key={storageKey} storageKey={`${storageKey}.task-tools.v1`} available={available} cwd={lastCwd} busy={panes.some(pane => pane.busy)} intent={toolsIntent} hidden={!toolsOpen} onClose={() => setToolsOpen(false)} onCwd={setLastCwd} onBusy={setToolsBusy} onOpenTask={taskOpener ?? undefined} fontSize={prefs.terminalFontSize} /> : null}
-      {settingsOpen ? <div className="agent-settings" role="region" aria-label="ターミナル設定" onKeyDown={event => {
+      {settingsOpen ? <div className="agent-settings" role="region" aria-label={t("ターミナル設定", "Terminal settings")} onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); setSettingsOpen(false); }
       }}>
-        <div className="agent-settings-font"><span>ターミナルの文字サイズ</span><button type="button" className="icon-btn" title="ターミナルの文字を小さく" aria-label="文字を小さく" disabled={prefs.terminalFontSize <= 10} onClick={() => changePrefs({ ...prefs, terminalFontSize: prefs.terminalFontSize - 1 })}><Minus size={14} /></button><output aria-label="ターミナル文字サイズ">{prefs.terminalFontSize} px</output><button type="button" className="icon-btn" title="ターミナルの文字を大きく" aria-label="文字を大きく" disabled={prefs.terminalFontSize >= 24} onClick={() => changePrefs({ ...prefs, terminalFontSize: prefs.terminalFontSize + 1 })}><Plus size={14} /></button></div>
-        <label><input type="checkbox" checked={prefs.completionNotifications} disabled={!account || !bridge.notificationsSupported} onChange={event => changePrefs({ ...prefs, completionNotifications: event.target.checked })} />担当タスクの完了を通知</label>
-        <details><summary>エージェント診断</summary><button type="button" className="icon-btn" title="診断を更新" aria-label="診断を更新" disabled={checkingAgents} onClick={() => void checkAgents()}><RotateCcw size={14} /></button>{available.map(agent => <AgentSetup key={agent.id} diagnostic={agent} />)}</details>
-        {prefsError ? <p className="agent-error" role="alert">設定を保存できませんでした。</p> : null}
+        <div className="agent-settings-font"><span>{t("ターミナルの文字サイズ", "Terminal font size")}</span><button type="button" className="icon-btn" title={t("ターミナルの文字を小さく", "Decrease terminal font size")} aria-label={t("文字を小さく", "Decrease font size")} disabled={prefs.terminalFontSize <= 10} onClick={() => changePrefs({ ...prefs, terminalFontSize: prefs.terminalFontSize - 1 })}><Minus size={14} /></button><output aria-label={t("ターミナル文字サイズ", "Terminal font size")}>{prefs.terminalFontSize} px</output><button type="button" className="icon-btn" title={t("ターミナルの文字を大きく", "Increase terminal font size")} aria-label={t("文字を大きく", "Increase font size")} disabled={prefs.terminalFontSize >= 24} onClick={() => changePrefs({ ...prefs, terminalFontSize: prefs.terminalFontSize + 1 })}><Plus size={14} /></button></div>
+        <label><input type="checkbox" checked={prefs.completionNotifications} disabled={!account || !bridge.notificationsSupported} onChange={event => changePrefs({ ...prefs, completionNotifications: event.target.checked })} />{t("担当タスクの完了を通知", "Notify me when assigned tasks are complete")}</label>
+        <details><summary>{t("エージェント診断", "Agent diagnostics")}</summary><button type="button" className="icon-btn" title={t("診断を更新", "Refresh diagnostics")} aria-label={t("診断を更新", "Refresh diagnostics")} disabled={checkingAgents} onClick={() => void checkAgents()}><RotateCcw size={14} /></button>{available.map(agent => <AgentSetup key={agent.id} diagnostic={agent} />)}</details>
+        {prefsError ? <p className="agent-error" role="alert">{t("設定を保存できませんでした。", "Couldn’t save settings.")}</p> : null}
       </div> : null}
       {draft ? <div className="agent-launcher-stage"><AgentLauncher key={draft.id} draft={draft} items={items} available={available} onLaunch={createAgent} onAgentChange={agent => setDraft(current => current ? { ...current, agent } : null)} onClose={() => setDraft(null)} /></div> : null}
       {panes.length ? <div className="agent-navigation">
-        <div role="group" aria-label="ペインの表示方法"><button type="button" className="icon-btn" title="並列表示" aria-label="並列表示" aria-pressed={layout === 'grid' && !zoomId} onClick={() => { setLayout('grid'); setZoomId(null); }}><Columns2 size={15} /></button><button type="button" className="icon-btn" title="タブ表示" aria-label="タブ表示" aria-pressed={layout === 'tabs' || Boolean(zoomId)} onClick={() => { setLayout('tabs'); setZoomId(null); }}><PanelsTopLeft size={15} /></button></div>
-        <div role="tablist" aria-label="エージェントペイン">{panes.map((pane, index) => <button key={pane.id} id={`pane-tab-${pane.id}`} type="button" role="tab" aria-selected={selectedId === pane.id} aria-controls={`pane-${pane.id}`} tabIndex={selectedId === pane.id ? 0 : -1} title={`${pane.agent === 'claude' ? 'Claude Code' : 'Codex'}${(pane.assignments ?? []).map(value => ` · ${items[value.taskId]?.text || '（無題）'}`).join('')}`} onClick={() => { setActiveId(pane.id); if (zoomId) setZoomId(pane.id); }} onKeyDown={event => {
+        <div role="group" aria-label={t("ペインの表示方法", "Pane layout")}><button type="button" className="icon-btn" title={t("並列表示", "Side by side")} aria-label={t("並列表示", "Side by side")} aria-pressed={layout === 'grid' && !zoomId} onClick={() => { setLayout('grid'); setZoomId(null); }}><Columns2 size={15} /></button><button type="button" className="icon-btn" title={t("タブ表示", "Tabs")} aria-label={t("タブ表示", "Tabs")} aria-pressed={layout === 'tabs' || Boolean(zoomId)} onClick={() => { setLayout('tabs'); setZoomId(null); }}><PanelsTopLeft size={15} /></button></div>
+        <div role="tablist" aria-label={t("エージェントペイン", "Agent panes")}>{panes.map((pane, index) => <button key={pane.id} id={`pane-tab-${pane.id}`} type="button" role="tab" aria-selected={selectedId === pane.id} aria-controls={`pane-${pane.id}`} tabIndex={selectedId === pane.id ? 0 : -1} title={`${pane.agent === 'claude' ? 'Claude Code' : 'Codex'}${(pane.assignments ?? []).map(value => ` · ${items[value.taskId]?.text || t('（無題）', "(Untitled)")}`).join('')}`} onClick={() => { setActiveId(pane.id); if (zoomId) setZoomId(pane.id); }} onKeyDown={event => {
           if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
           event.preventDefault();
           const target = event.key === 'Home' ? 0 : event.key === 'End' ? panes.length - 1 : (index + (event.key === 'ArrowLeft' ? -1 : 1) + panes.length) % panes.length;
           setActiveId(panes[target].id); if (zoomId) setZoomId(panes[target].id);
           document.getElementById(`pane-tab-${panes[target].id}`)?.focus();
         }}>{index + 1}<span className={pane.busy ? 'is-running' : ''} /></button>)}</div>
-        <div role="group" aria-label="ペインの順序"><button type="button" className="icon-btn" title="選択ペインを前へ" aria-label="選択ペインを前へ" disabled={selectedId === panes[0]?.id} onClick={() => moveSelected(-1)}><ArrowLeft size={14} /></button><button type="button" className="icon-btn" title="選択ペインを後ろへ" aria-label="選択ペインを後ろへ" disabled={selectedId === panes.at(-1)?.id} onClick={() => moveSelected(1)}><ArrowRight size={14} /></button></div>
+        <div role="group" aria-label={t("ペインの順序", "Pane order")}><button type="button" className="icon-btn" title={t("選択ペインを前へ", "Move selected pane earlier")} aria-label={t("選択ペインを前へ", "Move selected pane earlier")} disabled={selectedId === panes[0]?.id} onClick={() => moveSelected(-1)}><ArrowLeft size={14} /></button><button type="button" className="icon-btn" title={t("選択ペインを後ろへ", "Move selected pane later")} aria-label={t("選択ペインを後ろへ", "Move selected pane later")} disabled={selectedId === panes.at(-1)?.id} onClick={() => moveSelected(1)}><ArrowRight size={14} /></button></div>
       </div> : null}
-      {!bridge.nativeDesktop ? <p className="agent-error" role="status">エージェントの起動はデスクトップアプリで利用できます。</p> : null}
+      {!bridge.nativeDesktop ? <p className="agent-error" role="status">{t("エージェントの起動はデスクトップアプリで利用できます。", "Start agents in the desktop app.")}</p> : null}
       {error ? <p className="agent-error" role="alert">{error}</p> : null}
-      {storageError ? <p className="agent-error" role="alert">ペインの配置を保存できませんでした。</p> : null}
+      {storageError ? <p className="agent-error" role="alert">{t("ペインの配置を保存できませんでした。", "Couldn’t save the pane layout.")}</p> : null}
       <div className={`agent-grid${layout === 'tabs' || zoomId ? ' is-single' : ''}`} data-count={panes.length}>
         {panes.map(pane => <AgentPane key={pane.id} pane={pane} items={items} available={available} reportBusy={reportBusy} assign={assign} onStarted={setLastCwd} fontSize={prefs.terminalFontSize}
           hidden={(layout === 'tabs' || Boolean(zoomId)) && pane.id !== selectedId} zoomed={zoomId === pane.id}

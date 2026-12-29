@@ -60,7 +60,7 @@ const css = await readFile('src/index.css', 'utf8');
 const pickerCss = await readFile('mcp-app/style.css', 'utf8');
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'ja-JP' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => route.request().url().startsWith('https://bizencore.test/')

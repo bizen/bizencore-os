@@ -1,3 +1,4 @@
+import { t } from '../src/lib/i18n';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowUpRight, Check, ChevronRight, Filter, LoaderCircle, Minus, PanelRight, Plus, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import { Brand } from '../src/components/Brand';
@@ -59,22 +60,25 @@ function TaskLine({ row, hasChildren, continuations, firstTaskDepth, selected, t
     <div className="row-main">
       <TaskTreeGuides depth={depth} hasChildren={hasChildren && !label} continuations={continuations} firstTaskDepth={firstTaskDepth} />
       <div className="row-mark">
-        {label ? <span className="row-section-mark" /> : <span role="img" aria-label={item.done ? (item.completedBy === 'ai' ? 'AIが完了' : '完了') : '未完了'} className={`check${item.done ? ' is-checked' : ''}${item.done && item.completedBy === 'ai' ? ' is-ai-checked' : ''}`}>
+        {label ? <span className="row-section-mark" /> : <span role="img" aria-label={item.done ? (item.completedBy === 'ai' ? t('AIが完了', "Completed by AI") : t('完了', "Done")) : t('未完了', "Open")} className={`check${item.done ? ' is-checked' : ''}${item.done && item.completedBy === 'ai' ? ' is-ai-checked' : ''}`}>
           <span className="check-fill" />{item.done ? <Check className="picker-check" size={14} /> : null}
         </span>}
       </div>
       <div className="row-text">
-        {label ? <span className="row-title row-title--section">{item.text || '（無題）'}</span>
-          : <button className="row-title picker-title" onClick={() => onSelect(item.id)}>{item.text || '（無題）'}</button>}
+        {label ? <span className="row-title row-title--section">{item.text || t('（無題）', "(Untitled)")}</span>
+          : <button className="row-title picker-title" onClick={() => onSelect(item.id)}>{item.text || t('（無題）', "(Untitled)")}</button>}
         {item.note ? <p className="row-note">{item.note}</p> : null}
         {!label && (item.completionCriteria || item.dueDate || isToday) ? <div className="row-details">
-          {isToday ? <span title={carryDays > 0 ? `${carryDays}日持ち越し` : undefined}>Today{carryDays > 0 ? ` +${carryDays}` : ''}</span> : null}
+          {isToday ? <span title={carryDays > 0 ? t(`${carryDays}日持ち越し`, `Carried over for ${carryDays} ${carryDays === 1 ? 'day' : 'days'}`) : undefined}>Today{carryDays > 0 ? ` +${carryDays}` : ''}</span> : null}
           {item.dueDate ? <time className={item.dueDate < today && !item.done ? 'is-overdue' : ''}>{item.dueDate.slice(5).replace('-', '/')} {item.dueTime}</time> : null}
-          {item.completionCriteria ? <span className="row-criteria">完了条件: {item.completionCriteria}</span> : null}
+          {item.completionCriteria ? <span className="row-criteria">{t("完了条件:", "Completion criteria:")} {item.completionCriteria}</span> : null}
         </div> : null}
       </div>
-      <button className="app-settings-btn picker-row-action" title={label ? (focused.includes(item.id) ? 'フォーカスから外す' : 'フォーカスに追加') : '詳細を開く'}
-        aria-label={label ? `${item.text}を${focused.includes(item.id) ? 'フォーカスから外す' : 'フォーカスに追加'}` : `${item.text}の詳細を開く`}
+      <button className="app-settings-btn picker-row-action" title={label ? (focused.includes(item.id) ? t('フォーカスから外す', "Remove from focus") : t('フォーカスに追加', "Add to focus")) : t('詳細を開く', "Open details")}
+        aria-label={label ? focused.includes(item.id)
+          ? t(`${item.text}をフォーカスから外す`, `Remove ${item.text} from focus`)
+          : t(`${item.text}をフォーカスに追加`, `Add ${item.text} to focus`)
+          : t(`${item.text}の詳細を開く`, `Open details for ${item.text}`)}
         onClick={() => label ? onFocusLabel(item.id) : onSelect(item.id)}>
         {label ? (focused.includes(item.id) ? <Minus size={14} /> : <Plus size={14} />) : <PanelRight size={15} />}
       </button>
@@ -100,7 +104,7 @@ export function Picker({ client }: { client: PickerClient }) {
   const [busy, setBusy] = useState(true);
   const [sending, setSending] = useState(false);
   const [intent, setIntent] = useState<HandoffIntent>('consult');
-  const [status, setStatus] = useState('読み込み中…');
+  const [status, setStatus] = useState(t('読み込み中…', "Loading…"));
   const [error, setError] = useState('');
   const loadVersion = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -112,7 +116,7 @@ export function Picker({ client }: { client: PickerClient }) {
   useEffect(() => { applyTheme(theme); }, [theme]);
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
-    setBusy(true); setError(''); setStatus('読み込み中…');
+    setBusy(true); setError(''); setStatus(t('読み込み中…', "Loading…"));
     try {
       const result: ItemMap = {};
       let offset: number | undefined = 0, date = '';
@@ -121,18 +125,18 @@ export function Picker({ client }: { client: PickerClient }) {
         if (version !== loadVersion.current) return;
         for (const item of page.items) result[item.id] = item;
         date = page.today_date;
-        if (page.next_offset !== undefined && page.next_offset <= offset) throw new Error('一覧の続きが読み込めませんでした。');
+        if (page.next_offset !== undefined && page.next_offset <= offset) throw new Error(t('一覧の続きが読み込めませんでした。', "Couldn’t load more tasks."));
         offset = page.next_offset;
       }
       setItems(result); setToday(date); setStatus('');
     } catch (e) {
-      if (version === loadVersion.current) { setError(e instanceof Error ? e.message : '一覧を読み込めませんでした。'); setStatus(''); }
+      if (version === loadVersion.current) { setError(e instanceof Error ? e.message : t('一覧を読み込めませんでした。', "Couldn’t load tasks.")); setStatus(''); }
     } finally { if (version === loadVersion.current) setBusy(false); }
   }, [client]);
   useEffect(() => {
     let alive = true;
     client.connect().then(() => { if (alive) void load(); }).catch(() => {
-      if (alive) { setBusy(false); setStatus(''); setError('ホストに接続できませんでした。画面を開き直してください。'); }
+      if (alive) { setBusy(false); setStatus(''); setError(t('ホストに接続できませんでした。画面を開き直してください。', "Couldn’t connect to the host. Reopen this view.")); }
     });
     return () => { alive = false; };
   }, [client, load]);
@@ -140,7 +144,7 @@ export function Picker({ client }: { client: PickerClient }) {
     if (!selected) return;
     let alive = true;
     client.detail(selected).then((task) => { if (alive) setDetail(task); }).catch((e) => {
-      if (alive) setDetailError(e instanceof Error ? e.message : '詳細を読み込めませんでした。');
+      if (alive) setDetailError(e instanceof Error ? e.message : t('詳細を読み込めませんでした。', "Couldn’t load details."));
     });
     return () => { alive = false; };
   }, [client, selected, detailVersion]);
@@ -188,8 +192,8 @@ export function Picker({ client }: { client: PickerClient }) {
     setSending(true); setDetailError('');
     try {
       await client.send(handoffMessage(selected, intent));
-      setStatus('選んだタスクを会話に送りました。'); closeDetail();
-    } catch (e) { setDetailError(`${e instanceof Error ? e.message : '会話へ送信できませんでした。'} タスクID: ${selected}`); }
+      setStatus(t('選んだタスクを会話に送りました。', "Sent the selected task to the conversation.")); closeDetail();
+    } catch (e) { setDetailError(`${e instanceof Error ? e.message : t('会話へ送信できませんでした。', 'Couldn’t send to the conversation.')} ${t('タスクID', 'Task ID')}: ${selected}`); }
     finally { setSending(false); }
   };
   const taskList = (list: Row[]) => {
@@ -197,87 +201,88 @@ export function Picker({ client }: { client: PickerClient }) {
     const taskDepths = firstTaskDepths(list);
     return <ul className="row-list">{list.map((row, index) => <TaskLine key={row.item.id} row={row} continuations={continuations[index]} firstTaskDepth={taskDepths[index]} hasChildren={(list[index + 1]?.depth ?? 0) > row.depth} selected={selected} today={today} onSelect={select} onFocusLabel={toggleFocus} focused={focus} />)}</ul>;
   };
+  const taskCount = Object.values(items).filter(item => item.type === 'task' && !item.done).length;
   const todayCount = pickerRows(items, 'today', today).active.filter((row) => row.item.type === 'task' && !row.item.done).length;
   const openLink = (url: string) => { void client.open(url).catch(() => {
-    if (selected) setDetailError('リンクを開けませんでした。');
-    else setStatus('リンクを開けませんでした。');
+    if (selected) setDetailError(t('リンクを開けませんでした。', "Couldn’t open the link."));
+    else setStatus(t('リンクを開けませんでした。', "Couldn’t open the link."));
   }); };
 
   return <main className="picker-shell">
     <header className="app-header"><Brand /><div className="picker-header-actions">
-      <button className="app-settings-btn" title="一覧を更新" aria-label="一覧を更新" disabled={busy} onClick={() => void load()}><RefreshCw size={16} className={busy ? 'picker-spin' : ''} /></button>
-      <button className="app-settings-btn" title="設定" aria-label="設定" aria-expanded={settings} onClick={() => setSettings(true)}><Settings2 size={17} /></button>
+      <button className="app-settings-btn" title={t("一覧を更新", "Refresh tasks")} aria-label={t("一覧を更新", "Refresh tasks")} disabled={busy} onClick={() => void load()}><RefreshCw size={16} className={busy ? 'picker-spin' : ''} /></button>
+      <button className="app-settings-btn" title={t("設定", "Settings")} aria-label={t("設定", "Settings")} aria-expanded={settings} onClick={() => setSettings(true)}><Settings2 size={17} /></button>
     </div></header>
     <div className="picker-scroll" ref={scrollRef}><div className="picker-page">
-      <div className="tasks-toolbar"><div className="view-switch" role="tablist" aria-label="表示">
+      <div className="tasks-toolbar"><div className="view-switch" role="tablist" aria-label={t("表示", "View")}>
         {(['all', 'board', 'today'] as const).map((tab) => <button key={tab} className={`view-switch-btn${view === tab ? ' active' : ''}`} role="tab" aria-selected={view === tab} onClick={() => changeView(tab)}>
           {tab}{tab === 'today' && todayCount > 0 ? <span className="view-switch-count">{todayCount}</span> : null}
         </button>)}
         {focus.map((id) => items[id] ? <button key={id} role="tab" aria-selected={view === `label:${id}`} className={`view-switch-btn view-switch-btn--focus${view === `label:${id}` ? ' active' : ''}`} onClick={() => changeView(`label:${id}`)}>
           <span className="view-switch-dot" style={{ background: items[id].color ? LABEL_COLORS[items[id].color] : undefined }} /><span className="view-switch-label">{items[id].text}</span>
         </button> : null)}
-      </div><button className="ghost-btn tasks-search-btn" title="検索" aria-label="検索" onClick={() => setSearch(true)}><Search size={17} /></button>
-      <button className="app-settings-btn" title="締切で絞り込む" aria-label="締切で絞り込む" aria-pressed={dueFilter !== 'all'} onClick={() => setFilters(true)}><Filter size={16} /></button></div>
+      </div><button className="ghost-btn tasks-search-btn" title={t("検索", "Search")} aria-label={t("検索", "Search")} onClick={() => setSearch(true)}><Search size={17} /></button>
+      <button className="app-settings-btn" title={t("締切で絞り込む", "Filter by due date")} aria-label={t("締切で絞り込む", "Filter by due date")} aria-pressed={dueFilter !== 'all'} onClick={() => setFilters(true)}><Filter size={16} /></button></div>
       {status ? <p className="picker-status" role="status">{status}</p> : null}
-      {error ? <div className="picker-error" role="alert"><p>{error}</p><button className="ghost-btn" onClick={() => void load()}>再読み込み</button></div> : null}
+      {error ? <div className="picker-error" role="alert"><p>{error}</p><button className="ghost-btn" onClick={() => void load()}>{t("再読み込み", "Reload")}</button></div> : null}
       {!busy && !error ? <div className={`tasks-layout${view === 'all' && labels.length ? ' has-index' : ''}`}>
-        {view === 'all' && labels.length ? <nav className="label-index" aria-label="ラベル目次"><ul className="label-index-list">{visibleLabels.map((label) => <li key={label.id}>
+        {view === 'all' && labels.length ? <nav className="label-index" aria-label={t("ラベル目次", "Label index")}><ul className="label-index-list">{visibleLabels.map((label) => <li key={label.id}>
           <button className="label-index-link" onClick={() => document.getElementById(`item-${label.id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
-            <span className="label-index-mark" style={{ background: label.color ? LABEL_COLORS[label.color] : undefined }} /><span className="label-index-name">{label.text || '（無題）'}</span>
+            <span className="label-index-mark" style={{ background: label.color ? LABEL_COLORS[label.color] : undefined }} /><span className="label-index-name">{label.text || t('（無題）', "(Untitled)")}</span>
           </button>
         </li>)}</ul></nav> : null}
         <div className="picker-lists">
           {view === 'board' ? <div className="board">{boardGroups(rows.active).map(({ label, rows: group }) => {
             return <section key={label?.id ?? 'unlabelled'} className="board-col" style={{ '--board-color': label?.color ? LABEL_COLORS[label.color] : undefined } as CSSProperties}>
-              <div className="board-col-head"><h2 className="board-col-title">{label?.text ?? 'ラベルなし'}</h2><span className="board-col-count">{group.filter((row) => row.item.type === 'task' && !row.item.done).length}</span></div>
+              <div className="board-col-head"><h2 className="board-col-title">{label?.text ?? t('ラベルなし', "No label")}</h2><span className="board-col-count">{group.filter((row) => row.item.type === 'task' && !row.item.done).length}</span></div>
               {label?.note ? <p className="row-note">{label.note}</p> : null}{taskList(group)}
             </section>;
           })}</div> : taskList(rows.active)}
-          {!rows.active.some((row) => row.item.type === 'task') ? <p className="picker-empty">{dueFilter !== 'all' ? 'この締切条件に合うタスクはありません。' : view === 'today' ? 'Today のタスクはありません。' : 'タスクはありません。'}</p> : null}
-          {rows.done.length ? <details className="picker-completed"><summary>完了済み <span>{rows.done.filter((row) => row.item.type === 'task').length}</span></summary>{taskList(rows.done)}</details> : null}
+          {!rows.active.some((row) => row.item.type === 'task') ? <p className="picker-empty">{dueFilter !== 'all' ? t('この締切条件に合うタスクはありません。', "No tasks match this due date filter.") : view === 'today' ? t('Today のタスクはありません。', "No tasks for today.") : t('タスクはありません。', "No tasks.")}</p> : null}
+          {rows.done.length ? <details className="picker-completed"><summary>{t("完了済み", "Completed")} <span>{rows.done.filter((row) => row.item.type === 'task').length}</span></summary>{taskList(rows.done)}</details> : null}
         </div>
       </div> : null}
     </div></div>
-    <footer className="picker-footer"><span>{Object.values(items).filter((item) => item.type === 'task' && !item.done).length} tasks</span><a href="https://terminal.bizencore.com" onClick={(e) => { e.preventDefault(); openLink('https://terminal.bizencore.com'); }}>bizencore terminal <ArrowUpRight size={12} /></a></footer>
-    {filters ? <Dialog name="締切で絞り込む" className="picker-settings" onClose={closeFilters}>
-      <div className="inspector-head"><h2>締切</h2><button className="app-settings-btn" aria-label="絞り込みを閉じる" onClick={closeFilters}><X size={18} /></button></div>
-      {([{ id: 'all', name: 'すべて' }, { id: 'overdue', name: '期限切れ' }, { id: 'week', name: '7日以内' }, { id: 'dated', name: '期限あり' }] as const).map((option) => <label key={option.id} className="picker-filter-option">
+    <footer className="picker-footer"><span>{t(`${taskCount}件`, `${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`)}</span><a href="https://terminal.bizencore.com" onClick={(e) => { e.preventDefault(); openLink('https://terminal.bizencore.com'); }}>bizencore terminal <ArrowUpRight size={12} /></a></footer>
+    {filters ? <Dialog name={t("締切で絞り込む", "Filter by due date")} className="picker-settings" onClose={closeFilters}>
+      <div className="inspector-head"><h2>{t("締切", "Due date")}</h2><button className="app-settings-btn" aria-label={t("絞り込みを閉じる", "Close filters")} onClick={closeFilters}><X size={18} /></button></div>
+      {([{ id: 'all', name: t('すべて', "All") }, { id: 'overdue', name: t('期限切れ', "Overdue") }, { id: 'week', name: t('7日以内', "Within 7 days") }, { id: 'dated', name: t('期限あり', "Has a due date") }] as const).map((option) => <label key={option.id} className="picker-filter-option">
         <input type="radio" name="due-filter" value={option.id} checked={dueFilter === option.id} onChange={() => { setDueFilter(option.id); closeFilters(); }} />{option.name}
       </label>)}
     </Dialog> : null}
-    {settings ? <Dialog name="設定" className="picker-settings" onClose={closeSettings}>
-      <div className="inspector-head"><h2>設定</h2><button className="app-settings-btn" aria-label="設定を閉じる" onClick={closeSettings}><X size={18} /></button></div><h3 className="inspector-label">外観</h3>
-      <div className="theme-switch" role="group" aria-label="外観">{([{ id: 'black', name: 'ミッドナイトブラック' }, { id: 'original', name: 'ディープネイビー' }, { id: 'white', name: 'フロストホワイト' }] as const).map((option) =>
+    {settings ? <Dialog name={t("設定", "Settings")} className="picker-settings" onClose={closeSettings}>
+      <div className="inspector-head"><h2>{t("設定", "Settings")}</h2><button className="app-settings-btn" aria-label={t("設定を閉じる", "Close settings")} onClick={closeSettings}><X size={18} /></button></div><h3 className="inspector-label">{t("外観", "Appearance")}</h3>
+      <div className="theme-switch" role="group" aria-label={t("外観", "Appearance")}>{([{ id: 'black', name: t('ミッドナイトブラック', "Midnight Black") }, { id: 'original', name: t('ディープネイビー', "Deep Navy") }, { id: 'white', name: t('フロストホワイト', "Frost White") }] as const).map((option) =>
         <button key={option.id} className={`theme-option${theme === option.id ? ' is-selected' : ''}`} aria-pressed={theme === option.id} onClick={() => { setTheme(option.id); saveTheme(option.id); }}><span className={`theme-swatch theme-swatch--${option.id}`} /><span className="theme-option-name">{option.name}</span></button>)}</div>
     </Dialog> : null}
-    {search ? <Dialog name="タスクを検索" className="task-search-panel" onClose={closeSearch}>
-      <div className="task-search-field"><Search size={19} /><input data-autofocus aria-label="タスク名やメモを検索" placeholder="タスク名やメモを検索" value={query} onChange={(e) => setQuery(e.target.value)}
+    {search ? <Dialog name={t("タスクを検索", "Search tasks")} className="task-search-panel" onClose={closeSearch}>
+      <div className="task-search-field"><Search size={19} /><input data-autofocus aria-label={t("タスク名やメモを検索", "Search titles and notes")} placeholder={t("タスク名やメモを検索", "Search titles and notes")} value={query} onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && results[0]) { e.preventDefault(); select(results[0].id); } }} />
-        <button className="task-search-close" aria-label="検索を閉じる" onClick={closeSearch}><X size={17} /></button></div>
-      <div className="task-search-matches"><p className="task-search-count">{results.length}件</p><ul className="task-search-results">{results.map((item) => <li key={item.id}>
+        <button className="task-search-close" aria-label={t("検索を閉じる", "Close search")} onClick={closeSearch}><X size={17} /></button></div>
+      <div className="task-search-matches"><p className="task-search-count">{t(`${results.length}件`, `${results.length} ${results.length === 1 ? 'result' : 'results'}`)}</p><ul className="task-search-results">{results.map((item) => <li key={item.id}>
         <button className="task-search-result" onClick={() => select(item.id)}><span className="task-search-result-title">{item.text}</span><span className="task-search-result-meta">{taskPath(items, item.id)}</span></button>
-      </li>)}</ul>{!results.length ? <p className="task-search-empty">該当するタスクはありません。</p> : null}</div>
+      </li>)}</ul>{!results.length ? <p className="task-search-empty">{t("該当するタスクはありません。", "No matching tasks.")}</p> : null}</div>
     </Dialog> : null}
-    {selected && (selectedItem || detail) ? <Dialog name="タスク詳細" className="inspector picker-inspector" onClose={closeDetail}>
-      <div className="inspector-head"><span className="inspector-kicker">タスク詳細</span><button className="app-settings-btn" aria-label="詳細を閉じる" onClick={closeDetail}><X size={18} /></button></div>
+    {selected && (selectedItem || detail) ? <Dialog name={t("タスク詳細", "Task details")} className="inspector picker-inspector" onClose={closeDetail}>
+      <div className="inspector-head"><span className="inspector-kicker">{t("タスク詳細", "Task details")}</span><button className="app-settings-btn" aria-label={t("詳細を閉じる", "Close details")} onClick={closeDetail}><X size={18} /></button></div>
       <p className="picker-path">{taskPath(items, selected)}</p><h2 className="inspector-title">{detail?.text ?? selectedItem?.text}</h2>
-      {note ? <section className="inspector-section"><h3 className="inspector-label">メモ</h3><p className="picker-detail-text">{note}</p></section> : null}
+      {note ? <section className="inspector-section"><h3 className="inspector-label">{t("メモ", "Notes")}</h3><p className="picker-detail-text">{note}</p></section> : null}
       <div className="inspector-section inspector-props">
-        <div className="inspector-prop"><span className="inspector-label">締切</span><span>{dueDate ? `${dueDate} ${dueTime ?? ''}` : 'なし'}</span></div>
-        {estimate !== undefined ? <div className="inspector-prop"><span className="inspector-label">作業時間</span><span>{estimate} min</span></div> : null}
-        <div className="inspector-prop"><span className="inspector-label">状態</span><span>{(detail?.done ?? selectedItem?.done) ? '完了' : '未完了'}</span></div>
+        <div className="inspector-prop"><span className="inspector-label">{t("締切", "Due date")}</span><span>{dueDate ? `${dueDate} ${dueTime ?? ''}` : t('なし', "None")}</span></div>
+        {estimate !== undefined ? <div className="inspector-prop"><span className="inspector-label">{t("作業時間", "Estimated time")}</span><span>{estimate} min</span></div> : null}
+        <div className="inspector-prop"><span className="inspector-label">{t("状態", "Status")}</span><span>{(detail?.done ?? selectedItem?.done) ? t('完了', "Done") : t('未完了', "Open")}</span></div>
       </div>
-      {criteria ? <section className="inspector-section"><h3 className="inspector-label">完了条件</h3><p className="picker-detail-text">{criteria}</p></section> : null}
-      {detail?.attachments?.length ? <section className="inspector-section"><h3 className="inspector-label">コンテキスト</h3>{detail.attachments.map((attachment) => <div className="picker-context" key={attachment.id}>
+      {criteria ? <section className="inspector-section"><h3 className="inspector-label">{t("完了条件", "Completion criteria")}</h3><p className="picker-detail-text">{criteria}</p></section> : null}
+      {detail?.attachments?.length ? <section className="inspector-section"><h3 className="inspector-label">{t("コンテキスト", "Context")}</h3>{detail.attachments.map((attachment) => <div className="picker-context" key={attachment.id}>
         {attachment.kind === 'text' && attachment.text ? <ContextDocument document={{ id: attachment.id, title: attachment.title, text: attachment.text }} /> : <span>{attachment.title}</span>}
-        {attachment.url && /^https?:\/\//i.test(attachment.url) ? <a href={attachment.url} onClick={(e) => { e.preventDefault(); openLink(attachment.url!); }}>{attachment.kind === 'file' ? 'ファイルを開く' : 'リンクを開く'} <ArrowUpRight size={12} /></a> : null}
+        {attachment.url && /^https?:\/\//i.test(attachment.url) ? <a href={attachment.url} onClick={(e) => { e.preventDefault(); openLink(attachment.url!); }}>{attachment.kind === 'file' ? t('ファイルを開く', "Open file") : t('リンクを開く', "Open link")} <ArrowUpRight size={12} /></a> : null}
       </div>)}</section> : null}
-      {detailChildren.length ? <section className="inspector-section"><h3 className="inspector-label">サブタスク</h3>{detailChildren.map((item) => <button key={item.id} className="picker-subtask" onClick={() => select(item.id)}><span>{item.text}</span><ChevronRight size={14} /></button>)}</section> : null}
-      {detailError ? <div className="picker-error" role="alert"><p>{detailError}</p>{!detail ? <button className="ghost-btn" onClick={() => { setDetailError(''); setDetailVersion((version) => version + 1); }}>再読み込み</button> : null}</div> : null}
+      {detailChildren.length ? <section className="inspector-section"><h3 className="inspector-label">{t("サブタスク", "Subtasks")}</h3>{detailChildren.map((item) => <button key={item.id} className="picker-subtask" onClick={() => select(item.id)}><span>{item.text}</span><ChevronRight size={14} /></button>)}</section> : null}
+      {detailError ? <div className="picker-error" role="alert"><p>{detailError}</p>{!detail ? <button className="ghost-btn" onClick={() => { setDetailError(''); setDetailVersion((version) => version + 1); }}>{t("再読み込み", "Reload")}</button> : null}</div> : null}
       <section className="inspector-section picker-handoff-section">
-        <h3 className="inspector-label">エージェントハンドオフ</h3>
+        <h3 className="inspector-label">{t("エージェントハンドオフ", "Agent handoff")}</h3>
         <HandoffIntentControl intent={intent} onChange={setIntent} disabled={sending} />
-        <button className="primary-btn picker-handoff" disabled={!detail || detail.done || sending} onClick={() => void send()}>{sending || (!detail && !detailError) ? <LoaderCircle size={16} className="picker-spin" /> : <ArrowUpRight size={16} />}{intent === 'consult' ? '検討を始める' : '実行を始める'}</button>
+        <button className="primary-btn picker-handoff" disabled={!detail || detail.done || sending} onClick={() => void send()}>{sending || (!detail && !detailError) ? <LoaderCircle size={16} className="picker-spin" /> : <ArrowUpRight size={16} />}{intent === 'consult' ? t('検討を始める', "Start discussion") : t('実行を始める', "Start work")}</button>
       </section>
     </Dialog> : null}
   </main>;

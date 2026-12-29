@@ -1,3 +1,4 @@
+import { t } from './lib/i18n';
 import { useContext, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Settings2 } from 'lucide-react';
@@ -86,8 +87,8 @@ export default function App({ desktop = false }: { desktop?: boolean }) {
             type="button"
             className="app-settings-btn"
             onClick={() => setSettingsOpen((open) => !open)}
-            aria-label="設定"
-            title="設定"
+            aria-label={t("設定", 'Settings')}
+            title={t("設定", 'Settings')}
             aria-expanded={settingsOpen}
             aria-controls="app-settings-panel"
           >

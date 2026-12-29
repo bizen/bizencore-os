@@ -4,7 +4,7 @@ import { html } from './terminalFixture.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 320, height: 620 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 320, height: 620 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(3500);

@@ -34,7 +34,7 @@ for (const path of ['/manifest.webmanifest', '/apple-touch-icon.png', '/favicon.
 }
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 390, height: 844 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   // Test only synthetic tasks; fonts and all other external requests are blocked.

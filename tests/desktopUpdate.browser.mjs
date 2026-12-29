@@ -23,7 +23,7 @@ const { outputFiles } = await build({ stdin: { resolveDir: process.cwd(), loader
 const css = await readFile('src/index.css', 'utf8');
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 try {
-  const page = await browser.newPage({ viewport: { width: 1100, height: 720 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1100, height: 720 } });
   await page.route('https://update.test/**', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><style>${css}</style><div id="root"></div><script>${outputFiles[0].text}</script>` }));
   await page.goto('https://update.test/');
   const button = page.getByRole('button', { name: '新版 0.1.8 の配布ページを開く' });

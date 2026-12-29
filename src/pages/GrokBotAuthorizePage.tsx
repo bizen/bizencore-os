@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { SignInButton, useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { useState } from 'react';
@@ -11,9 +12,9 @@ type Connection = NonNullable<ReturnType<typeof grokBotOAuthRequest>>;
 export function GrokBotAuthorizePage() {
   const connection = grokBotOAuthRequest(useLocation().search);
   return <section className="task-action-page">
-    <h1>Grok Botの接続を許可</h1>
+    <h1>{t('Grok Botの接続を許可', 'Authorize Grok Bot')}</h1>
     {isCloudConfigured && connection ? <Authorize connection={connection} /> :
-      <p>接続を開けませんでした。Grok Botからやり直してください。</p>}
+      <p>{t('接続を開けませんでした。Grok Botからやり直してください。', 'Could not open this connection. Try again from Grok Bot.')}</p>}
   </section>;
 }
 
@@ -39,23 +40,23 @@ function Authorize({ connection }: { connection: Connection }) {
       callback.searchParams.set('state', connection.state);
       window.location.assign(callback.href);
     } catch {
-      setError('許可を保存できませんでした。もう一度お試しください。');
+      setError(t('許可を保存できませんでした。もう一度お試しください。', 'Could not save authorization. Try again.'));
       setBusy(false);
     }
   }
 
-  if (!isLoaded || (userId && isLoading)) return <p role="status">読み込み中…</p>;
+  if (!isLoaded || (userId && isLoading)) return <p role="status">{t('読み込み中…', 'Loading…')}</p>;
   if (!userId) return <>
-    <p>担当ラベルのあるアカウントでTerminalにサインインしてください。</p>
-    <SignInButton mode="modal" forceRedirectUrl={location.href}><button type="button" className="primary-btn">サインイン</button></SignInButton>
+    <p>{t('担当ラベルのあるアカウントでTerminalにサインインしてください。', 'Sign in to Terminal with the account that owns the label.')}</p>
+    <SignInButton mode="modal" forceRedirectUrl={location.href}><button type="button" className="primary-btn">{t('サインイン', 'Sign in')}</button></SignInButton>
   </>;
-  if (!isAuthenticated || label === null) return <p>この接続を開けません。Terminalのアカウントを確認してください。</p>;
-  if (label === undefined) return <p role="status">担当ラベルを確認中…</p>;
+  if (!isAuthenticated || label === null) return <p>{t('この接続を開けません。Terminalのアカウントを確認してください。', 'Cannot open this connection. Check your Terminal account.')}</p>;
+  if (label === undefined) return <p role="status">{t('担当ラベルを確認中…', 'Checking assigned label…')}</p>;
   return <>
     <p>{'vp' in label && label.vp
-      ? 'Grok BotをVPとして、全ラベルと未仕分けのタスクの閲覧と、提案の送信を許可します。タスクを直接変更することはできません。'
-      : `Grok Botに「${label.name}」のタスクの確認・起票と、判断依頼・結果の記録を許可します。`}</p>
-    <button type="button" className="primary-btn" disabled={busy} onClick={() => void allow()}>{busy ? '接続中…' : '接続を許可'}</button>
+      ? t('Grok BotをVPとして、全ラベルと未仕分けのタスクの閲覧と、提案の送信を許可します。タスクを直接変更することはできません。', 'Allow Grok Bot to act as VP, view tasks in all labels and unassigned tasks, and submit suggestions. It cannot change tasks directly.')
+      : t(`Grok Botに「${label.name}」のタスクの確認・起票と、判断依頼・結果の記録を許可します。`, `Allow Grok Bot to view and create tasks in “${label.name}”, request decisions and record results.`)}</p>
+    <button type="button" className="primary-btn" disabled={busy} onClick={() => void allow()}>{busy ? t('接続中…', 'Connecting…') : t('接続を許可', 'Allow connection')}</button>
     {error && <p role="alert" className="settings-error">{error}</p>}
   </>;
 }

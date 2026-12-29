@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { DesktopInspectorContext } from '../lib/desktopInspector';
 import { ChevronRight, Search, X } from 'lucide-react';
@@ -160,7 +161,7 @@ function parentPath(item: Item, items: ItemMap): string | undefined {
   const names: string[] = [];
   let parent = item.parentId ? items[item.parentId] : undefined;
   while (parent && parent.type === 'task') {
-    names.unshift(parent.text.trim() || '（無題）');
+    names.unshift(parent.text.trim() || t('（無題）', '(Untitled)'));
     parent = parent.parentId ? items[parent.parentId] : undefined;
   }
   return names.length > 0 ? names.join(' › ') : undefined;
@@ -441,7 +442,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
     if (listMode && needle) for (const run of replies) {
       if (run.state !== 'result' && run.state !== 'question') continue;
       const title = [run.headline, ...(run.resourceTitles ?? [])].find(s => s?.toLowerCase().includes(needle));
-      if (title) matches.set(run.taskId, (run.state === 'result' ? '成果 · ' : '質問 · ') + title);
+      if (title) matches.set(run.taskId, (run.state === 'result' ? t('成果 · ', 'Result · ') : t('質問 · ', 'Question · ')) + title);
     }
     return matches;
   }, [query, listMode, replies]);
@@ -1108,7 +1109,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       {editing && <TaskScrollRail controls="task-scroll-content" />}
       {!listMode && <>
       <div className="tasks-toolbar">
-        <div ref={viewSwitchRef} className="view-switch" role="tablist" aria-label="表示">
+        <div ref={viewSwitchRef} className="view-switch" role="tablist" aria-label={t('表示', 'View')}>
           <button
             type="button"
             role="tab"
@@ -1117,7 +1118,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
             onClick={() => setViewMode('all')}
             title="⌥1"
           >
-            all
+            {t('all', 'All')}
           </button>
           <button
             type="button"
@@ -1127,7 +1128,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
             onClick={() => setViewMode('board')}
             title="⌥2"
           >
-            board
+            {t('board', 'Board')}
           </button>
           <button
             type="button"
@@ -1137,7 +1138,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
             onClick={() => setViewMode('today')}
             title="⌥3"
           >
-            today
+            {t('today', 'Today')}
             <span className="view-switch-count">{todayNumbers.size}</span>
           </button>
           {focusedLabels.map((label, index) => (
@@ -1146,15 +1147,15 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
               type="button"
               role="tab"
               aria-selected={view === labelView(label.id)}
-              aria-label={label.text.trim() || '無題のラベル'}
+              aria-label={label.text.trim() || t('無題のラベル', 'Untitled label')}
               aria-keyshortcuts={focusShortcut(index) ? `Alt+${index + 4}` : undefined}
               className={`view-switch-btn view-switch-btn--focus${view === labelView(label.id) ? ' active' : ''}`}
               onClick={() => setViewMode(labelView(label.id))}
-              title={`${label.text.trim() || '無題のラベル'}${focusShortcut(index) ? ` (${focusShortcut(index)})` : ''}`}
+              title={`${label.text.trim() || t('無題のラベル', 'Untitled label')}${focusShortcut(index) ? ` (${focusShortcut(index)})` : ''}`}
               style={label.color ? { '--focus-label-color': LABEL_COLORS[label.color] } as CSSProperties : undefined}
             >
               <span className="view-switch-dot" aria-hidden />
-              <span className="view-switch-label">{label.text.trim() || '無題のラベル'}</span>
+              <span className="view-switch-label">{label.text.trim() || t('無題のラベル', 'Untitled label')}</span>
             </button>
           ))}
         </div>
@@ -1164,8 +1165,8 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
           type="button"
           className="ghost-btn tasks-search-btn"
           onClick={() => { setPartnerSide('self'); openSearch(); }}
-          title="検索（⌘F）"
-          aria-label="検索"
+          title={t('検索（⌘F）', 'Search (⌘F)')}
+          aria-label={t('検索', 'Search')}
           aria-haspopup="dialog"
         >
           <Search size={16} aria-hidden />
@@ -1176,7 +1177,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
           className="ghost-btn tasks-help-btn"
           onClick={() => setHelpOpen(true)}
           title="⌘/"
-          aria-label="ヘルプ"
+          aria-label={t('ヘルプ', 'Help')}
         >
           ?
         </button>
@@ -1186,7 +1187,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       <PartnerWorkspace enabled={view === 'all'} side={partnerSide} onSideChange={setPartnerSide}>
       <div className={`tasks-layout${indexLabels.length > 0 ? ' has-index' : ''}`}>
         {indexLabels.length > 0 ? (
-          <nav className="label-index" aria-label="ラベルの目次">
+          <nav className="label-index" aria-label={t('ラベルの目次', 'Label index')}>
             <ul className="label-index-list">
               {indexLabels.map(({ item }) => (
                 <li key={item.id}>
@@ -1194,7 +1195,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                     type="button"
                     className={`label-index-link${currentLabelId === item.id ? ' is-current' : ''}`}
                     aria-current={currentLabelId === item.id ? 'location' : undefined}
-                    title={item.text.trim() || '無題のラベル'}
+                    title={item.text.trim() || t('無題のラベル', 'Untitled label')}
                     onClick={() => {
                       setCurrentLabelId(item.id);
                       document.getElementById(`label-${item.id}`)?.scrollIntoView({
@@ -1208,7 +1209,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                       style={{ backgroundColor: item.color ? LABEL_COLORS[item.color] : undefined }}
                       aria-hidden
                     />
-                    <span className="label-index-name">{item.text.trim() || '無題のラベル'}</span>
+                    <span className="label-index-name">{item.text.trim() || t('無題のラベル', 'Untitled label')}</span>
                   </button>
                 </li>
               ))}
@@ -1217,7 +1218,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
         ) : null}
         <div className="tasks-content">
       {view === 'board' ? (
-        <div className="board" role="list" aria-label="ラベルごとの列">
+        <div className="board" role="list" aria-label={t('ラベルごとの列', 'Columns by label')}>
           {boardColumns.map((column) => (
             <section
               key={column.key}
@@ -1231,9 +1232,9 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                 {column.label ? (
                   <ul className="row-list">{renderRow(column.label)}</ul>
                 ) : (
-                  <p className="board-col-title">ラベルなし</p>
+                  <p className="board-col-title">{t('ラベルなし', 'No label')}</p>
                 )}
-                <span className="board-col-count" title="残っているタスク">
+                <span className="board-col-count" title={t('残っているタスク', 'Remaining tasks')}>
                   {column.remaining}
                 </span>
               </div>
@@ -1243,7 +1244,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                 className="board-add"
                 onClick={() => addTaskToColumn(column.label?.item.id ?? null)}
               >
-                + タスク
+                {t('+ タスク', '+ Task')}
               </button>
             </section>
           ))}
@@ -1255,30 +1256,30 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       {editing && !activeRows.length && !query && view !== 'board' ? (
         <button className="ghost-btn" type="button" onClick={() => requestFocus(taskStore.insertAfter(focusedLabelId, {
           asChild: !!focusedLabelId, assignedDate: view === 'today' ? todayDate : undefined,
-        }))}>＋ 新しいタスク</button>
+        }))}>{t('＋ 新しいタスク', '+ New task')}</button>
       ) : activeRows.length === 0 ? (
         <p className="muted row-list-empty">
           {query
-            ? '一致するタスクはありません。'
+            ? t('一致するタスクはありません。', 'No matching tasks.')
             : view === 'today'
-              ? '⌥T で today に入れると、ここに並びます。'
-              : 'Enter で新しい行を作れます。'}
+              ? t('⌥T で today に入れると、ここに並びます。', 'Press ⌥T to add a task to Today.')
+              : t('Enter で新しい行を作れます。', 'Press Enter to add a row.')}
         </p>
       ) : null}
 
       {view === 'today' && todayCleared ? (
-        <p className="today-cleared">today は全部完了</p>
+        <p className="today-cleared">{t('today は全部完了', 'All done for today')}</p>
       ) : null}
 
       <div className="tasks-footer">
         {view === 'today' ? <TodayRecommendations items={items} todayDate={todayDate} todayTime={todayTime} /> : null}
         <div className="tasks-footer-top">
           <span className="muted tasks-count">
-            <b>{stats.remaining}</b> 残り
+            <b>{stats.remaining}</b> {t('残り', 'left')}
             {stats.remainingMinutes > 0 ? (
               <>
                 {' · '}
-                <b title={view === 'today' ? 'today に残っているタスクの作業想定時間の合計' : '残っているタスクの作業想定時間の合計'}>
+                <b title={view === 'today' ? t('today に残っているタスクの作業想定時間の合計', 'Estimated time left today') : t('残っているタスクの作業想定時間の合計', 'Estimated time left')}>
                   {formatEstimate(stats.remainingMinutes)}
                 </b>
               </>
@@ -1291,7 +1292,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                 className="ghost-btn"
                 onClick={() => addLabel(activeRows[activeRows.length - 1]?.item.id ?? null)}
               >
-                + ラベル（⌥S）
+                {t('+ ラベル（⌥S）', '+ Label (⌥S)')}
               </button>
             ) : null}
             {/* 位置が変わらないよう常に出しておく。整理は何度押しても害がないので、いつでも押せる */}
@@ -1299,23 +1300,23 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
               type="button"
               className="ghost-btn"
               onClick={fileCompleted}
-              title="完了したタスクを完了済みへ移す（⌥C）"
+              title={t('完了したタスクを完了済みへ移す（⌥C）', 'Move finished tasks to Completed (⌥C)')}
             >
-              完了を整理（⌥C）
+              {t('完了を整理（⌥C）', 'File completed (⌥C)')}
             </button>
             <button
               type="button"
               className="ghost-btn is-danger-on-hover"
               onClick={clearCompleted}
               disabled={!canClearCompleted}
-              title="完了したタスクを削除（⌥⇧C）"
+              title={t('完了したタスクを削除（⌥⇧C）', 'Delete completed tasks (⌥⇧C)')}
             >
-              完了を削除（⌥⇧C）
+              {t('完了を削除（⌥⇧C）', 'Delete completed (⌥⇧C)')}
             </button>
           </div>
         </div>
 
-        <ul className="tasks-legend" aria-label="キーボードの手引き">
+        <ul className="tasks-legend" aria-label={t('キーボードの手引き', 'Keyboard shortcuts')}>
           {FOOTER_SHORTCUTS.map((shortcut) => (
             <li key={`${shortcut.keys}-${shortcut.label}`} className="tasks-legend-item">
               <kbd>{shortcut.keys}</kbd>
@@ -1335,7 +1336,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
               aria-expanded={shelfOpen}
             >
               <ChevronRight size={14} className="done-shelf-caret" aria-hidden />
-              <span>完了済み</span>
+              <span>{t('完了済み', 'Completed')}</span>
               <span className="done-shelf-count">{doneCount}</span>
             </button>
           </div>
@@ -1352,7 +1353,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       {helpOpen ? <KeyboardHelp onClose={() => setHelpOpen(false)} /> : null}
 
       {searchOpen ? (
-        <div className="task-search-backdrop" role="dialog" aria-modal="true" aria-label="検索" onClick={closeSearch}>
+        <div className="task-search-backdrop" role="dialog" aria-modal="true" aria-label={t('検索', 'Search')} onClick={closeSearch}>
           <div
             ref={searchPanelRef}
             className="task-search-panel"
@@ -1378,7 +1379,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                 ref={searchRef}
                 autoFocus
                 value={query}
-                placeholder={listMode ? 'タスク・成果・資料を検索' : '検索'}
+                placeholder={listMode ? t('タスク・成果・資料を検索', 'Search tasks, results and files') : t('検索', 'Search')}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing || event.keyCode === 229) return;
@@ -1390,9 +1391,9 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                     searchPanelRef.current?.querySelector<HTMLButtonElement>('.task-search-result')?.focus();
                   }
                 }}
-                aria-label="タスクを検索"
+                aria-label={t('タスクを検索', 'Search tasks')}
               />
-              <button type="button" className="task-search-close" onClick={closeSearch} aria-label="検索を閉じる" title="閉じる">
+              <button type="button" className="task-search-close" onClick={closeSearch} aria-label={t('検索を閉じる', 'Close search')} title={t('閉じる', 'Close')}>
                 <X size={17} aria-hidden />
               </button>
             </div>
@@ -1400,7 +1401,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
               <div className="task-search-matches">
                 {searchResults.length > 0 ? (
                   <>
-                    <p className="task-search-count">{searchResults.length} 件</p>
+                    <p className="task-search-count">{t(`${searchResults.length} 件`, `${searchResults.length} ${searchResults.length === 1 ? 'result' : 'results'}`)}</p>
                     <ul className="task-search-results">
                       {searchResults.map((row) => (
                         <li key={row.item.id}>
@@ -1417,16 +1418,16 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
                               (next ?? (event.key === 'ArrowUp' ? searchRef.current : event.currentTarget))?.focus();
                             }}
                           >
-                            <span className="task-search-result-title">{row.item.text.trim() || '無題'}</span>
+                            <span className="task-search-result-title">{row.item.text.trim() || t('無題', 'Untitled')}</span>
                             <span className="task-search-result-meta">
-                              {replyMatches.get(row.item.id) ?? (row.item.type === 'section' ? 'ラベル' : row.item.filed ? '完了済み' : parentPath(row.item, items) || 'タスク')}
+                              {replyMatches.get(row.item.id) ?? (row.item.type === 'section' ? t('ラベル', 'Label') : row.item.filed ? t('完了済み', 'Completed') : parentPath(row.item, items) || t('タスク', 'Task'))}
                             </span>
                           </button>
                         </li>
                       ))}
                     </ul>
                   </>
-                ) : <p className="task-search-empty">一致するタスクはありません。</p>}
+                ) : <p className="task-search-empty">{t('一致するタスクはありません。', 'No matching tasks.')}</p>}
               </div>
             ) : null}
           </div>

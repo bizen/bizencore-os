@@ -56,7 +56,7 @@ const css = await readFile('src/index.css', 'utf8') + await readFile('desktop/wo
 const html = `<style>${css}body{overflow:auto}.task-tools{max-width:520px;margin:auto}</style><div id="root"></div><script>${outputFiles[0].text}</script>`;
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1000, height: 900 } });
   await page.addInitScript(() => {
     if (localStorage.getItem('chrct.tasks.v2')) return;
     localStorage.setItem('chrct.tasks.v2', JSON.stringify([
@@ -108,15 +108,15 @@ try {
   await page.waitForFunction(() => window.__tools.calls.length === 4 && !document.querySelector('.task-tools-running'));
   assert.match(await results.nth(0).textContent(), /Codex · 完了/);
   await page.screenshot({ path: '/private/tmp/bizencore-task-tools-execution.png' });
-  await panel.getByRole('button', { name: 'タスクベース分解', exact: true }).click();
-  await panel.getByRole('button', { name: '分担案を作成', exact: true }).click();
-  await panel.getByRole('textbox', { name: '分担案1のタイトル' }).waitFor();
+  await panel.getByRole('button', { name: 'ブレイクダウン', exact: true }).click();
+  await panel.getByRole('button', { name: 'ブレイクダウンを作成', exact: true }).click();
+  await panel.getByRole('textbox', { name: 'ブレイクダウン1のタイトル' }).waitFor();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('chrct.tasks.v2')).filter(item => item.parentId === 'c').length), 0, 'proposals do not mutate tasks');
-  await panel.getByRole('textbox', { name: '分担案1のタイトル' }).fill('AI draft revised');
+  await panel.getByRole('textbox', { name: 'ブレイクダウン1のタイトル' }).fill('AI draft revised');
   await panel.getByRole('button', { name: '確認して反映', exact: true }).click();
   await panel.getByRole('button', { name: '反映済み', exact: true }).waitFor();
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('chrct.tasks.v2')).filter(item => item.parentId === 'c').length), 2);
-  await panel.getByRole('button', { name: '分担案を作成', exact: true }).click();
+  await panel.getByRole('button', { name: 'ブレイクダウンを作成', exact: true }).click();
   await panel.getByText('既存サブタスクを利用', { exact: true }).first().waitFor();
   await panel.getByRole('button', { name: '確認して反映', exact: true }).click();
   await panel.getByRole('button', { name: '反映済み', exact: true }).waitFor();
@@ -170,6 +170,20 @@ try {
     await page.setViewportSize({ width, height: 900 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'controls and long text fit');
   }
+  await page.evaluate(() => localStorage.setItem('terminal.language.v1', 'en'));
+  await page.reload();
+  const english = page.getByRole('region', { name: 'Task tools' });
+  await english.getByRole('button', { name: 'Breakdown', exact: true }).click();
+  await english.getByRole('checkbox', { name: /^Gamma task/ }).check();
+  await english.getByRole('button', { name: 'Create breakdown', exact: true }).click();
+  await english.getByRole('textbox', { name: 'Breakdown step 1 title' }).waitFor();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.ok(await english.evaluate(panel => panel.scrollWidth <= panel.clientWidth), 'English breakdown fits at 420px');
+  await english.getByRole('button', { name: 'Review and apply', exact: true }).click();
+  await english.getByRole('button', { name: 'Applied', exact: true }).waitFor();
+  const documents = await page.evaluate(() => JSON.parse(localStorage.getItem('chrct.tasks.v2')).find(item => item.id === 'c').attachments);
+  assert.equal(documents.length, 1, 'changing language reuses the same breakdown document');
+  assert.match(documents[0].text, /Assignee: Human/);
   assert.deepEqual(errors, []);
   console.log('Passed: interactive mixed-provider queue, visible CLI output, live font size, manual/MCP automatic progression, human-input hold, optional decomposition/document reuse, pause/stop/recovery and responsive layout (mock native IPC).');
 } finally { await browser.close(); }

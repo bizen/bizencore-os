@@ -21,7 +21,7 @@ const css = await readFile('src/index.css', 'utf8');
 const html = `<style>${css}</style><div id="root"></div><script>${outputFiles[0].text}</script>`;
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'ja-JP' });
   await page.addInitScript(() => {
     const now = Date.now();
     const short = location.search.includes('short');

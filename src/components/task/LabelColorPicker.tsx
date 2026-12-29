@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { LABEL_COLORS, LABEL_COLOR_KEYS, LABEL_COLOR_NAMES, type LabelColor } from '../../lib/taskModel';
@@ -43,8 +44,8 @@ export function LabelColorPicker({
         tabIndex={-1}
         aria-haspopup="true"
         aria-expanded={isOpen}
-        aria-label="ラベルの色を選ぶ"
-        title="ラベルの色（⌥M でも切り替えられます）"
+        aria-label={t('ラベルの色を選ぶ', 'Choose label color')}
+        title={t('ラベルの色（⌥M でも切り替えられます）', 'Label color (⌥M to cycle)')}
       />
       {isOpen ? (
         <ColorPopover
@@ -134,7 +135,7 @@ function ColorPopover({
       ref={popoverRef}
       className="color-popover"
       role="group"
-      aria-label="ラベルの色"
+      aria-label={t('ラベルの色', 'Label color')}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -160,8 +161,8 @@ function ColorPopover({
             style={{ '--swatch': LABEL_COLORS[key] } as React.CSSProperties}
             onClick={() => onSelect(key)}
             aria-pressed={color === key}
-            aria-label={LABEL_COLOR_NAMES[key]}
-            title={LABEL_COLOR_NAMES[key]}
+            aria-label={t(LABEL_COLOR_NAMES[key], key[0].toUpperCase() + key.slice(1))}
+            title={t(LABEL_COLOR_NAMES[key], key[0].toUpperCase() + key.slice(1))}
           ><span className="swatch" aria-hidden="true" /></button>
         ))}
       </div>
@@ -170,8 +171,8 @@ function ColorPopover({
         className={`color-option color-reset${color ? '' : ' is-on'}`}
         onClick={() => onSelect(undefined)}
         aria-pressed={!color}
-        title="色なし"
-      ><span className="swatch swatch--none" aria-hidden="true" />色なし</button>
+        title={t('色なし', 'No color')}
+      ><span className="swatch swatch--none" aria-hidden="true" />{t('色なし', 'No color')}</button>
     </div>,
     document.body
   );

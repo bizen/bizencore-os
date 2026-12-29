@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { build } from 'esbuild';
 
-const source = await readFile(new URL('../desktop/bridge.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
+const { outputFiles } = await build({ entryPoints: ['desktop/bridge.ts'], bundle: true, format: 'esm', write: false });
+const compiled = outputFiles[0].contents;
 const calls = [];
 const listeners = new Set();
 globalThis.window = { bizencoreDesktop: {

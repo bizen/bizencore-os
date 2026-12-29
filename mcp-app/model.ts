@@ -1,3 +1,4 @@
+import { t } from '../src/lib/i18n';
 import { flattenAll, flattenToday, rowsForLabel, type Item, type ItemMap, type Row } from '../src/lib/taskModel';
 import { handoffRequest, workOnTaskInstructions, type HandoffIntent } from '../src/lib/taskWorkPrompt';
 
@@ -74,5 +75,8 @@ export function boardGroups(rows: Row[]): { label?: Item; rows: Row[] }[] {
 }
 
 export function handoffMessage(id: string, intent?: HandoffIntent): string {
-  return `bizencore のタスク${handoffRequest(intent)}最新情報を読み取ってください。タスクID: ${id}\n\n${workOnTaskInstructions(id, false, intent)}`;
+  const request = handoffRequest(intent);
+  const intro = t(`bizencore のタスク${request}最新情報を読み取ってください。タスクID: ${id}`,
+    `${request} Read the latest bizencore task details. Task ID: ${id}`);
+  return `${intro}\n\n${workOnTaskInstructions(id, false, intent)}`;
 }

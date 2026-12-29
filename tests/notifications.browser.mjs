@@ -15,7 +15,7 @@ createRoot(document.getElementById('root')).render(<>{window.desktopMode?<TaskNo
 plugins:[{name:'mock-auth-and-server',setup(build){build.onResolve({filter:/^(@clerk\/clerk-react|convex\/react)$/},()=>({path:'mock',namespace:'notification-mock'}));build.onLoad({filter:/.*/,namespace:'notification-mock'},()=>({contents:mock,loader:'js',resolveDir:process.cwd()}));}}] });
 const browser = await chromium.launch();
 try {
- const page = await browser.newPage({viewport:{width:390,height:844}});
+ const page = await browser.newPage({ locale: 'ja-JP', viewport:{width:390,height:844}});
  await page.route('https://notification.test/**', route => route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
  await page.goto('https://notification.test/');
  await page.addStyleTag({content:await readFile('src/index.css','utf8')});
@@ -48,7 +48,7 @@ try {
  await page.getByRole('status').filter({hasText:'通知が許可されていません'}).waitFor();
  assert.equal(await page.evaluate(()=>window.calls.length),2,'denial never registers a device');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
- const desktopPage = await browser.newPage();
+ const desktopPage = await browser.newPage({ locale: 'ja-JP' });
  await desktopPage.clock.install();
  await desktopPage.route('https://desktop-notification.test/**',route=>route.fulfill({contentType:'text/html',body:'<div id="root"></div>'}));
  await desktopPage.goto('https://desktop-notification.test/');

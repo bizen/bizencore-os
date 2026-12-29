@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { attachmentLabel, liveAttachments } from './attachments';
 import { childrenOf, isLive, type Item, type ItemMap } from './taskModel';
 import { buildMcpHandoffPrompt, handoffRequest, taskStartInstructions, type HandoffIntent } from './taskWorkPrompt';
@@ -7,7 +8,7 @@ import { buildMcpHandoffPrompt, handoffRequest, taskStartInstructions, type Hand
  * ひとまとめにする。MCP を使わないときのテキスト版。
  */
 export function buildTaskPrompt(item: Item, items: ItemMap, intent?: HandoffIntent): string {
-  const lines = [`次のタスク${handoffRequest(intent)}`, '', `タスク: ${item.text.trim() || '（無題）'}`];
+  const lines = [t('次のタスク', '') + handoffRequest(intent), '', `${t('タスク', 'Task')}: ${item.text.trim() || t('（無題）', '(Untitled)')}`];
 
   const parents: string[] = [];
   let label: string | undefined;
@@ -17,30 +18,30 @@ export function buildTaskPrompt(item: Item, items: ItemMap, intent?: HandoffInte
       label = parent.text.trim() || undefined;
       break;
     }
-    parents.unshift(parent.text.trim() || '（無題）');
+    parents.unshift(parent.text.trim() || t('（無題）', '(Untitled)'));
     parent = parent.parentId ? items[parent.parentId] : undefined;
   }
-  if (label) lines.push(`ラベル: ${label}`);
-  if (parents.length > 0) lines.push(`親タスク: ${parents.join(' › ')}`);
+  if (label) lines.push(`${t('ラベル', 'Label')}: ${label}`);
+  if (parents.length > 0) lines.push(`${t('親タスク', 'Parent tasks')}: ${parents.join(' › ')}`);
 
-  if (item.note?.trim()) lines.push('', 'メモ:', item.note.trim());
-  if (item.dueDate) lines.push(`期限: ${item.dueDate}${item.dueTime ? ` ${item.dueTime}` : ''}`);
-  if (item.completionCriteria?.trim()) lines.push('', '完了条件:', item.completionCriteria.trim());
+  if (item.note?.trim()) lines.push('', t('メモ:', 'Notes:'), item.note.trim());
+  if (item.dueDate) lines.push(`${t('期限', 'Due')}: ${item.dueDate}${item.dueTime ? ` ${item.dueTime}` : ''}`);
+  if (item.completionCriteria?.trim()) lines.push('', t('完了条件:', 'Completion criteria:'), item.completionCriteria.trim());
 
   const subtasks = childrenOf(items, item.id).filter((child) => child.type === 'task');
   if (subtasks.length > 0) {
-    lines.push('', 'サブタスク:');
-    for (const sub of subtasks) lines.push(`- [${sub.done ? 'x' : ' '}] ${sub.text.trim() || '（無題）'}`);
+    lines.push('', t('サブタスク:', 'Subtasks:'));
+    for (const sub of subtasks) lines.push(`- [${sub.done ? 'x' : ' '}] ${sub.text.trim() || t('（無題）', '(Untitled)')}`);
   }
 
   const attachments = liveAttachments(item.attachments);
   if (attachments.length > 0) {
-    lines.push('', 'コンテキスト:');
+    lines.push('', t('コンテキスト:', 'Context:'));
     for (const att of attachments) {
       if (att.kind === 'link') {
         lines.push(`- ${attachmentLabel(att)}: ${att.url}`);
       } else if (att.kind === 'file') {
-        lines.push(`- ファイル: ${attachmentLabel(att)}（この方法ではファイルの実体を渡せません）`);
+        lines.push(`- ${t('ファイル', 'File')}: ${attachmentLabel(att)}${t('（この方法ではファイルの実体を渡せません）', ' (file content unavailable in text mode)')}`);
       } else if (att.title) {
         lines.push(`- ${att.title}`, ...(att.text ?? '').split('\n').map((line) => `  > ${line}`));
       } else {
@@ -51,7 +52,7 @@ export function buildTaskPrompt(item: Item, items: ItemMap, intent?: HandoffInte
     }
   }
 
-  lines.push('', taskStartInstructions(intent), '', '完了できたことと残作業を分けて報告してください。これは現在の内容のコピーであり、bizencore への進捗の自動反映はできません。');
+  lines.push('', taskStartInstructions(intent), '', t('完了できたことと残作業を分けて報告してください。これは現在の内容のコピーであり、bizencore への進捗の自動反映はできません。', 'Report completed work and remaining work separately. This is a snapshot. Progress cannot sync to bizencore automatically.'));
   return lines.join('\n');
 }
 

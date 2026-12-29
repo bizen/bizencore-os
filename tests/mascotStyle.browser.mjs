@@ -16,7 +16,7 @@ const html = `<style>${css}</style><div id="root"></div><script>${outputFiles[0]
 const browser = await chromium.launch();
 try {
   for (const desktop of [false, true]) {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const context = await browser.newContext({ locale: 'ja-JP', viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     const page = await context.newPage();
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: html }));

@@ -2,6 +2,7 @@ import { dateInTimeZone, isDateString, isTimeString, timeInTimeZone } from './ta
 import { flattenToday, type ItemMap } from './taskModel';
 
 export type NotificationPreferences = {
+  language?: 'ja' | 'en';
   deadline: boolean; morning: boolean; completion: boolean; morningTime: string;
   botAction?: boolean; botResult?: boolean;
 };
@@ -28,6 +29,7 @@ export function taskNotices(items: ItemMap, prefs: NotificationPreferences, time
 
 export function planTaskNotices(items: ItemMap, prefs: NotificationPreferences, timeZone: string, now: number, enabledAt: number) {
   const notices: TaskNotice[] = [];
+  const en = prefs.language === 'en';
   let nextCheckAt: number | undefined;
   const checkAt = (time: number) => { nextCheckAt = Math.min(nextCheckAt ?? Infinity, time); };
   for (const item of Object.values(items)) {
@@ -37,15 +39,15 @@ export function planTaskNotices(items: ItemMap, prefs: NotificationPreferences, 
       const due = deadlineInstant(item.dueDate, item.dueTime, timeZone);
       if (due !== null && due - now > 30 * 60_000) checkAt(due - 30 * 60_000);
       if (due !== null && due > now && due - now <= 30 * 60_000) notices.push({
-        key: `deadline:${item.id}:${due}`, kind: 'deadline', title: 'まもなく期限',
-        body: `${title}（あと${Math.ceil((due - now) / 60_000)}分）`, taskId: item.id, expiresAt: due,
+        key: `deadline:${item.id}:${due}`, kind: 'deadline', title: en ? 'Due soon' : 'まもなく期限',
+        body: en ? `${title} (in ${Math.ceil((due - now) / 60_000)} min)` : `${title}（あと${Math.ceil((due - now) / 60_000)}分）`, taskId: item.id, expiresAt: due,
       });
     }
     const completedAt = item.stamps?.done;
     if (prefs.completion && item.done && item.completedBy === 'ai' && completedAt !== undefined && completedAt >= enabledAt) {
       if (completedAt > now) checkAt(completedAt);
       else if (now - completedAt < 86_400_000) notices.push({
-        key: `completion:${item.id}:${completedAt}`, kind: 'completion', title: 'エージェントがタスクを完了しました', body: title,
+        key: `completion:${item.id}:${completedAt}`, kind: 'completion', title: en ? 'An agent completed a task' : 'エージェントがタスクを完了しました', body: title,
         taskId: item.id, expiresAt: completedAt + 86_400_000,
       });
     }
@@ -65,8 +67,11 @@ export function planTaskNotices(items: ItemMap, prefs: NotificationPreferences, 
     if (start !== null && now >= start && now - start < 30 * 60_000) {
       const tasks = flattenToday(items, today, timeZone).map(row => row.item).filter(item => !item.done && item.text.trim());
       const carried = tasks.filter(item => item.assignedDate && item.assignedDate < today).length;
-      notices.push({ key: `morning:${today}`, kind: 'morning', title: '今日のToday',
-        body: tasks.length ? `${tasks.length}件、持ち越し${carried}件。最初は「${tasks[0].text.replace(/\p{Cc}/gu, ' ').slice(0, 160)}」` : 'Todayのタスクはありません。',
+      const first = tasks[0]?.text.replace(/\p{Cc}/gu, ' ').slice(0, 160);
+      notices.push({ key: `morning:${today}`, kind: 'morning', title: en ? 'Today' : '今日のToday',
+        body: en
+          ? tasks.length ? `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}, ${carried} carried over. First up: ${first}` : 'No tasks for today.'
+          : tasks.length ? `${tasks.length}件、持ち越し${carried}件。最初は「${first}」` : 'Todayのタスクはありません。',
         expiresAt: start + 30 * 60_000,
       });
     }

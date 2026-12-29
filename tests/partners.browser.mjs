@@ -92,7 +92,7 @@ const css = await readFile('src/index.css', 'utf8');
 const script = outputFiles[0].text.replaceAll('</script', '<\\/script');
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1440, height: 1000 } });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => route.request().url().startsWith('https://partners.test/')
     ? route.fulfill({ contentType: 'text/html', body: `<style>${css}</style><div id="root"></div><script>${script}</script>` }) : route.abort());

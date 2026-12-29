@@ -1,5 +1,6 @@
 import { v } from 'convex/values';
 export const notificationPreferences = v.object({
+  language: v.optional(v.union(v.literal('ja'), v.literal('en'))),
   deadline: v.boolean(), morning: v.boolean(), completion: v.boolean(), morningTime: v.string(),
   botAction: v.optional(v.boolean()), botResult: v.optional(v.boolean()),
 });

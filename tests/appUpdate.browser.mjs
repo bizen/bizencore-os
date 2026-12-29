@@ -25,7 +25,7 @@ const script = outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
 let published = 'current', served = 'current', broken = false, checks = 0, navigations = 0;
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 390, height: 844 } });
   await page.clock.install();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

@@ -1,3 +1,4 @@
+import { t } from '../src/lib/i18n';
 import { useEffect, useState, type ReactNode } from 'react';
 import { SignIn, useAuth, useClerk } from '@clerk/clerk-react';
 import { LoaderCircle, LogOut, RotateCcw } from 'lucide-react';
@@ -18,12 +19,12 @@ function PendingAuth() {
     return () => window.clearTimeout(timer);
   }, []);
   return <AuthScreen>{timedOut ? <>
-    <p role="alert">ログインを確認できませんでした。</p><ReloadButton />
-  </> : <p className="desktop-auth-status" role="status"><LoaderCircle size={18} aria-hidden />ログインを確認しています…</p>}</AuthScreen>;
+    <p role="alert">{t("ログインを確認できませんでした。", "Couldn’t verify sign-in.")}</p><ReloadButton />
+  </> : <p className="desktop-auth-status" role="status"><LoaderCircle size={18} aria-hidden />{t("ログインを確認しています…", "Checking sign-in…")}</p>}</AuthScreen>;
 }
 
 function ReloadButton() {
-  return <button type="button" className="ghost-btn" onClick={() => window.location.reload()}><RotateCcw size={15} aria-hidden />再読み込み</button>;
+  return <button type="button" className="ghost-btn" onClick={() => window.location.reload()}><RotateCcw size={15} aria-hidden />{t("再読み込み", "Reload")}</button>;
 }
 
 function VerifiedSession({ children }: { children: ReactNode }) {
@@ -45,7 +46,7 @@ function VerifiedSession({ children }: { children: ReactNode }) {
       if (!active || failed) return;
       failed = true;
       setVerified(false);
-      setError('ログインを確認できませんでした。再度サインインしてください。');
+      setError(t('ログインを確認できませんでした。再度サインインしてください。', "Couldn’t verify sign-in. Please sign in again."));
       if (timer) clearTimeout(timer);
       void bridge.lock().catch(() => {});
     };
@@ -96,8 +97,8 @@ function VerifiedSession({ children }: { children: ReactNode }) {
     <p role="alert">{error}</p>
     <div className="desktop-auth-actions"><ReloadButton /><button type="button" className="ghost-btn" onClick={() => {
       void signOut({ redirectUrl: '/' }).catch(() => setSignOutError(true));
-    }}><LogOut size={15} aria-hidden />サインアウト</button></div>
-    {signOutError ? <p role="alert">サインアウトできませんでした。</p> : null}
+    }}><LogOut size={15} aria-hidden />{t("サインアウト", "Sign out")}</button></div>
+    {signOutError ? <p role="alert">{t("サインアウトできませんでした。", "Couldn’t sign out.")}</p> : null}
   </AuthScreen>;
   return verified ? <DesktopWorkspaceAccount.Provider value={userId ?? null}>{children}</DesktopWorkspaceAccount.Provider> : <PendingAuth />;
 }
@@ -122,6 +123,6 @@ function AuthenticationGate({ children }: { children: ReactNode }) {
 
 export function DesktopAuthentication({ children }: { children: ReactNode }) {
   useEffect(() => { void window.bizencoreDesktop?.updateReady?.().catch(() => {}); }, []);
-  if (!isCloudConfigured) return <AuthScreen><p role="alert">ログイン設定を読み込めませんでした。</p><ReloadButton /></AuthScreen>;
+  if (!isCloudConfigured) return <AuthScreen><p role="alert">{t("ログイン設定を読み込めませんでした。", "Couldn’t load sign-in settings.")}</p><ReloadButton /></AuthScreen>;
   return <ConvexClientProvider><AuthenticationGate>{children}</AuthenticationGate></ConvexClientProvider>;
 }

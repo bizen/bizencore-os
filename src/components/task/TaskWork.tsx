@@ -1,3 +1,4 @@
+import { locale, t, translateError } from '../../lib/i18n';
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
@@ -17,11 +18,11 @@ type Schedule = NonNullable<FunctionReturnType<typeof api.grokBot.schedule>>;
 type Norm = FunctionReturnType<typeof api.grokBot.norms>[number];
 type Employee = NonNullable<FunctionReturnType<typeof api.grokBot.team>>['employees'][number];
 type Role = 'review' | 'challenge' | 'checked' | 'execute';
-const roleNames: Record<Role, string> = { review: '確認・監査', challenge: 'まず反論・検証モックまで', checked: '実行を任せ、完了は必ず確認', execute: '実行も任せる' };
+const roleNames: Record<Role, string> = { review: t('確認・監査', 'Review and audit'), challenge: t('まず反論・検証モックまで', 'Critique and prototype first'), checked: t('実行を任せ、完了は必ず確認', 'Delegate execution and review every result'), execute: t('実行も任せる', 'Delegate execution too') };
 const roleOptions = Object.entries(roleNames).map(([value, name]) => <option key={value} value={value}>{name}</option>);
 const errorText = (error: unknown, fallback: string) => {
   const data = (error as { data?: unknown })?.data;
-  return typeof data === 'string' ? data : fallback;
+  return typeof data === 'string' ? translateError(data) : fallback;
 };
 const reviewStatuses: Work['status'][] = ['review', 'approved', 'returned', 'revised', 'merging', 'merged', 'superseded'];
 const isReview = (row: Pick<Work, 'status'>) => reviewStatuses.includes(row.status);
@@ -38,9 +39,9 @@ function AuthenticatedInboxLink({ onClick }: { onClick?: () => void }) {
   const waiting = inbox?.pending.length ?? 0;
   // Quiet when nothing needs the human; a small count when something does. Never a colour alarm.
   return inbox ? (
-    <NavLink to="/inbox" onClick={onClick} aria-label={waiting ? `受信箱（対応待ち${waiting}件）` : undefined}
+    <NavLink to="/inbox" onClick={onClick} aria-label={waiting ? t(`受信箱（対応待ち${waiting}件）`, `Inbox (${waiting} pending)`) : undefined}
       className={({ isActive }) => `nav-link nav-link--inbox${waiting ? ' has-waiting' : ''}${isActive ? ' active' : ''}`}>
-      受信箱{waiting ? <span className="nav-count" aria-hidden>{waiting}</span> : null}
+      {t('受信箱', 'Inbox')}{waiting ? <span className="nav-count" aria-hidden>{waiting}</span> : null}
     </NavLink>
   ) : null;
 }
@@ -50,7 +51,7 @@ export function TaskWorkInboxLink({ onClick }: { onClick?: () => void }) {
 }
 
 export function TaskWorkInbox() {
-  return isCloudConfigured ? <AuthenticatedInbox /> : <section className="task-action-page"><h1>受信箱</h1><p>アカウント接続が必要です。</p></section>;
+  return isCloudConfigured ? <AuthenticatedInbox /> : <section className="task-action-page"><h1>{t('受信箱', 'Inbox')}</h1><p>{t('アカウント接続が必要です。', 'Connect your account to continue.')}</p></section>;
 }
 
 function AuthenticatedInbox() {
@@ -61,17 +62,17 @@ function AuthenticatedInbox() {
   // Patrol schedules live with the Bot connection settings, not here.
   return <section className="task-work-inbox">
     <header className="inbox-header">
-      <h1>受信箱</h1>
-      {userId && inbox ? <p role="status" className="task-work-summary">{inbox.pending.length ? `対応待ち ${inbox.pending.length}件` : '対応待ちはありません'}</p> : null}
-      {userId ? <nav className="inbox-view-switch" aria-label="受信箱の表示">
-        <Link to="/inbox" aria-current={team ? undefined : 'page'}>対応待ち</Link>
-        <Link to="/inbox?view=team" aria-current={team ? 'page' : undefined}>Bot社員</Link>
+      <h1>{t('受信箱', 'Inbox')}</h1>
+      {userId && inbox ? <p role="status" className="task-work-summary">{inbox.pending.length ? t(`対応待ち ${inbox.pending.length}件`, `${inbox.pending.length} pending`) : t('対応待ちはありません', 'All caught up')}</p> : null}
+      {userId ? <nav className="inbox-view-switch" aria-label={t('受信箱の表示', 'Inbox view')}>
+        <Link to="/inbox" aria-current={team ? undefined : 'page'}>{t('対応待ち', 'Pending')}</Link>
+        <Link to="/inbox?view=team" aria-current={team ? 'page' : undefined}>{t('Bot社員', 'Bot team')}</Link>
       </nav> : null}
     </header>
-    {!userId ? <p className="task-work-hint">受信箱を見るにはサインインしてください。</p> :
+    {!userId ? <p className="task-work-hint">{t('受信箱を見るにはサインインしてください。', 'Sign in to view your inbox.')}</p> :
       team ? <BotTeamConsole userId={userId} /> :
-      inbox === undefined ? <p role="status" className="task-work-hint">読み込み中…</p> :
-      inbox === null ? <p className="task-work-hint">Grok Botの担当ラベルが設定されていません。</p> :
+      inbox === undefined ? <p role="status" className="task-work-hint">{t('読み込み中…', 'Loading…')}</p> :
+      inbox === null ? <p className="task-work-hint">{t('Grok Botの担当ラベルが設定されていません。', 'No labels assigned to Grok Bot.')}</p> :
       <InboxConsole inbox={inbox} userId={userId} />}
   </section>;
 }
@@ -82,8 +83,8 @@ type Completion = Inbox['recentCompletions'][number];
 type Placed = Omit<Work, 'canReply'> & { taskId: string; title: string; label: string; stalled?: boolean; openTasks?: number };
 
 const kindName = (row: Pick<Work, 'status' | 'prUrl' | 'kind'>) =>
-  isReview(row) ? row.prUrl ? 'プルリクエストの確認' : '完了の確認' : row.kind === 'challenge' ? '反論・検証' : '判断依頼';
-const artifactNames: Record<NonNullable<Work['artifactKind']>, string> = { mock: 'モック', analysis: '分析', counterargument: '反論', pr: 'PR' };
+  isReview(row) ? row.prUrl ? t('プルリクエストの確認', 'Review pull request') : t('完了の確認', 'Confirm completion') : row.kind === 'challenge' ? t('反論・検証', 'Critique and verify') : t('判断依頼', 'Decision needed');
+const artifactNames: Record<NonNullable<Work['artifactKind']>, string> = { mock: t('モック', 'Prototype'), analysis: t('分析', 'Analysis'), counterargument: t('反論', 'Critique'), pr: 'PR' };
 const ArtifactBadge = ({ kind }: { kind?: Work['artifactKind'] }) => kind ? <span className="task-work-badge">{artifactNames[kind]}</span> : null;
 const headlineOf = (row: Pick<Work, 'headline' | 'text'>) => row.headline ?? row.text.split('\n')[0];
 /** A second press sooner than this is a stray double press, never a confirmation. */
@@ -99,9 +100,9 @@ function inboxKey(event: KeyboardEvent, root: HTMLElement | null) {
 }
 
 function patrolTime(at: number, now: number) {
-  const time = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit' }).format(at);
+  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at);
   return new Date(at).toDateString() === new Date(now).toDateString() ? time
-    : `${new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric' }).format(at)} ${time}`;
+    : `${new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }).format(at)} ${time}`;
 }
 
 /**
@@ -162,7 +163,7 @@ function InboxConsole({ inbox, userId }: { inbox: Inbox; userId: string }) {
     const fallback = next ? undefined : pending.find(row => row.id !== id && section.every(other => other.id !== row.id));
     const title = next?.title ?? (fallback && headlineOf(fallback));
     focusTarget.current = next?.id ?? fallback?.id ?? '';
-    setAnnouncement(`${prefix}${title ? `次の対応: ${title}` : '対応待ちはありません'}`);
+    setAnnouncement(t(`${prefix}${title ? `次の対応: ${title}` : '対応待ちはありません'}`, `${prefix}${title ? `Next up: ${title}` : 'All caught up'}`));
     select(next?.id ?? null);
   }
 
@@ -171,15 +172,15 @@ function InboxConsole({ inbox, userId }: { inbox: Inbox; userId: string }) {
     setResolved(previous => new Map(previous).set(row.taskId, Math.max(previous.get(row.taskId) ?? 0, row.openTasks ?? 1)));
     advance(row.id, waitingSection());
   };
-  const resolveProposal = (id: string, prefix = '') => advance(id, inbox.proposals.map(row => ({ id: row.id, title: proposalSubject(row) ?? '提案' })), prefix);
+  const resolveProposal = (id: string, prefix = '') => advance(id, inbox.proposals.map(row => ({ id: row.id, title: proposalSubject(row) ?? t('提案', 'Suggestion') })), prefix);
   // A rejection with a reason is an outcome of its own, never counted as unblocked.
   const rejectPending = (row: Placed) => {
     setRejectedCount(count => count + 1);
-    advance(row.id, waitingSection(), '納得してボツにしました。');
+    advance(row.id, waitingSection(), t('納得してボツにしました。', 'Dismissed. '));
   };
   const rejectProposal = (id: string) => {
     setRejectedCount(count => count + 1);
-    resolveProposal(id, '納得してボツにしました。');
+    resolveProposal(id, t('納得してボツにしました。', 'Dismissed.'));
   };
   const activeNorms = inbox.norms?.filter(norm => norm.active).length ?? 0;
   const completions = inbox.recentCompletions ?? [];
@@ -201,7 +202,7 @@ function InboxConsole({ inbox, userId }: { inbox: Inbox; userId: string }) {
       else if (key === 'k' || key === 'ArrowUp') move(-1);
       else if (key === 's' && current && pending.length > 1) {
         setSkipped(previous => [...previous.filter(id => id !== current.id), current.id]);
-        advance(current.id, waitingSection(), '後回しにしました。');
+        advance(current.id, waitingSection(), t('後回しにしました。', 'Deferred. '));
       } else if (key === '?') setLegend(open => !open);
       else if (key === 'Escape' && legend) setLegend(false);
       else return;
@@ -217,34 +218,34 @@ function InboxConsole({ inbox, userId }: { inbox: Inbox; userId: string }) {
   };
 
   return <div ref={rootRef} className={`inbox-console${explicit ? ' is-detail' : ''}${pending.length ? '' : ' is-empty'}`}>
-    <section className="inbox-queue" aria-label="対応の一覧">
+    <section className="inbox-queue" aria-label={t('対応の一覧', 'Pending items')}>
       {pending.length ? <section aria-labelledby="inbox-waiting">
-        <h2 className="inbox-queue-heading" id="inbox-waiting">対応待ち <span className="task-work-count">{pending.length}</span></h2>
+        <h2 className="inbox-queue-heading" id="inbox-waiting">{t('対応待ち', 'Pending')} <span className="task-work-count">{pending.length}</span></h2>
         <ul className="inbox-queue-list">{pending.map(row => <li key={row.id}>
           <button type="button" className="inbox-row" aria-current={row.id === currentId ? 'true' : undefined} onClick={() => select(row.id, true)}>
-            <span className="inbox-row-meta">{row.label} · {kindName(row)}{row.artifactKind ? ` · ${artifactNames[row.artifactKind]}` : ''}{row.openTasks ? ` · ${row.openTasks}件停止` : ''}
-              {row.irreversible ? <span className="inbox-row-mark">不可逆</span> : null}</span>
+            <span className="inbox-row-meta">{row.label} · {kindName(row)}{row.artifactKind ? ` · ${artifactNames[row.artifactKind]}` : ''}{row.openTasks ? t(` · ${row.openTasks}件停止`, ` · ${row.openTasks} paused`) : ''}
+              {row.irreversible ? <span className="inbox-row-mark">{t('不可逆', 'Irreversible')}</span> : null}</span>
             <span className="inbox-row-title">{headlineOf(row)}</span>
           </button>
         </li>)}</ul>
       </section> : null}
       {inbox.proposals.length ? <section aria-labelledby="inbox-proposals" className="inbox-queue-proposals">
-        <h2 className="inbox-queue-heading" id="inbox-proposals">提案 <span className="task-work-hint">手が空いたときに</span></h2>
+        <h2 className="inbox-queue-heading" id="inbox-proposals">{t('提案', 'Suggestion')} <span className="task-work-hint">{t('手が空いたときに', 'When you have time')}</span></h2>
         <ul className="inbox-queue-list">{inbox.proposals.map(row => <li key={row.id}>
           <button type="button" className="inbox-row" aria-current={row.id === currentId ? 'true' : undefined} onClick={() => select(row.id, true)}>
-            <span className="inbox-row-meta">{row.vp ? 'VP' : row.proposer} · {proposalKinds[row.kind]}の提案</span>
-            <span className="inbox-row-title">{proposalSubject(row) ?? '見つからないタスク'}</span>
+            <span className="inbox-row-meta">{row.vp ? 'VP' : row.proposer} · {t(proposalKinds[row.kind] + 'の提案', `Suggestion · ${proposalKinds[row.kind]}`)}</span>
+            <span className="inbox-row-title">{proposalSubject(row) ?? t('見つからないタスク', 'Missing task')}</span>
           </button>
         </li>)}</ul>
       </section> : null}
       <div className="inbox-status">
         <p>{inbox.answered.length
           ? <button type="button" className="inbox-status-toggle" aria-expanded={showAwaiting} onClick={() => setShowAwaiting(open => !open)}>
-            Botの反映待ち {inbox.answered.length}</button>
-          : <span>Botの反映待ち 0</span>}
-          <span aria-hidden> · </span><span>次の巡回 {inbox.nextPatrolAt ? <><PatrolTime at={inbox.nextPatrolAt} />{inbox.nextPatrol ? `（${inbox.nextPatrol.label}）` : null}</> : '未設定'}</span></p>
+            {t('Botの反映待ち', 'Awaiting bot update')} {inbox.answered.length}</button>
+          : <span>{t('Botの反映待ち 0', 'Awaiting bot update · 0')}</span>}
+          <span aria-hidden> · </span><span>{t('次の巡回', 'Next check')} {inbox.nextPatrolAt ? <><PatrolTime at={inbox.nextPatrolAt} />{inbox.nextPatrol ? `（${inbox.nextPatrol.label}）` : null}</> : t('未設定', 'Not set')}</span></p>
         {completions.length ? <p><button type="button" className="inbox-status-toggle" aria-expanded={panel === 'completions'}
-          onClick={() => togglePanel('completions')}>最近の成果 {completions.length}</button></p> : null}
+          onClick={() => togglePanel('completions')}>{t('最近の成果', 'Recent results')} {completions.length}</button></p> : null}
         {panel === 'completions' && completions.length ? <CompletionList rows={completions} /> : null}
         {showAwaiting && inbox.answered.length ? <ul className="inbox-queue-list">{inbox.answered.map(row => <li key={row.id}>
           <button type="button" className="inbox-row is-quiet" aria-current={row.id === currentId ? 'true' : undefined} onClick={() => select(row.id, true)}>
@@ -254,39 +255,39 @@ function InboxConsole({ inbox, userId }: { inbox: Inbox; userId: string }) {
         </li>)}</ul> : null}
         {inbox.rejections?.length || inbox.norms ? <p>
           {inbox.rejections?.length ? <button type="button" className="inbox-status-toggle" aria-expanded={panel === 'rejections'}
-            onClick={() => togglePanel('rejections')}>ボツと学び {inbox.rejections.length}</button> : null}
+            onClick={() => togglePanel('rejections')}>{t('ボツと学び', 'Dismissals and lessons')} {inbox.rejections.length}</button> : null}
           {inbox.rejections?.length && inbox.norms ? <span aria-hidden> · </span> : null}
           {inbox.norms ? <button type="button" className="inbox-status-toggle" aria-expanded={panel === 'norms'}
-            onClick={() => togglePanel('norms')}>規範 {activeNorms}</button> : null}
+            onClick={() => togglePanel('norms')}>{t('規範', 'Guidelines')} {activeNorms}</button> : null}
         </p> : null}
         {panel === 'rejections' && inbox.rejections?.length ? <ul className="inbox-rejections">{inbox.rejections.map(row => <li key={row.id}>
-          <span className="inbox-row-meta">{row.labelName ?? '未仕分け'} · <PatrolTime at={row.rejectedAt} /></span>
+          <span className="inbox-row-meta">{row.labelName ?? t('未仕分け', 'Unsorted')} · <PatrolTime at={row.rejectedAt} /></span>
           <span className="inbox-rejection-title">{row.taskTitle}</span>
           <p className="inbox-rejection-reason">{row.reason}</p>
-          {row.spawnedTaskId && row.spawnedTitle ? <Link to={`/?task=${encodeURIComponent(row.spawnedTaskId)}`}>次の一手: {row.spawnedTitle}</Link> : null}
+          {row.spawnedTaskId && row.spawnedTitle ? <Link to={`/?task=${encodeURIComponent(row.spawnedTaskId)}`}>{t('次の一手:', 'Next step:')} {row.spawnedTitle}</Link> : null}
         </li>)}</ul> : null}
         {panel === 'norms' && inbox.norms ? <div className="inbox-norms"><NormsManager norms={inbox.norms} userId={userId} /></div> : null}
       </div>
       {pending.length ? <WorkMetrics metrics={inbox.metrics} /> : null}
-      <p className="inbox-keys-hint"><kbd>J</kbd><kbd>K</kbd> 移動 · <kbd>S</kbd> 後回し · <kbd>X</kbd> ボツ · <kbd>?</kbd> キー一覧</p>
+      <p className="inbox-keys-hint"><kbd>J</kbd><kbd>K</kbd> {t('移動 ·', 'Navigate ·')} <kbd>S</kbd> {t('後回し ·', 'Defer ·')} <kbd>X</kbd> {t('ボツ ·', 'Dismiss ·')} <kbd>?</kbd> {t('キー一覧', 'Shortcuts')}</p>
     </section>
     <div className="inbox-pane" ref={paneRef}>
-      <button type="button" className="inbox-back" onClick={back}><ChevronLeft size={16} aria-hidden />一覧に戻る</button>
+      <button type="button" className="inbox-back" onClick={back}><ChevronLeft size={16} aria-hidden />{t('一覧に戻る', 'Back to list')}</button>
       {notice ? <p role="status" className="task-work-hint inbox-notice">{notice}</p> : null}
       {current ? <WorkCard key={current.id} row={current} botMode={current.botMode} userId={userId} canReply keyRoot={rootRef} onResolved={() => resolvePending(current)}
         onRejected={() => rejectPending(current)} />
-        : proposal ? <article key={proposal.id} className="work-card is-proposal" tabIndex={-1} data-pane-focus data-item={proposal.id} aria-label={`${proposalKinds[proposal.kind]}の提案`}>
+        : proposal ? <article key={proposal.id} className="work-card is-proposal" tabIndex={-1} data-pane-focus data-item={proposal.id} aria-label={t(`${proposalKinds[proposal.kind]}の提案`, `Suggestion · ${proposalKinds[proposal.kind]}`)}>
           <ProposalItem row={proposal} userId={userId} keyRoot={rootRef} onChanged={setNotice} onResolved={() => resolveProposal(proposal.id)}
             onRejected={() => rejectProposal(proposal.id)} />
         </article>
         : answered ? <WorkCard key={answered.id} row={answered} userId={userId} canReply />
         : <div className="inbox-empty">
-          <h2 tabIndex={-1} data-pane-focus data-item="">対応待ちはありません</h2>
-          {unblocked || rejectedCount ? <p>この間に{unblocked ? `${unblocked}件が動き出${rejectedCount ? 'し、' : 'しました。'}` : ''}
-            {rejectedCount ? `${rejectedCount}件を納得して手放しました。` : ''}</p>
-            : <p className="task-work-hint">Botが判断や確認を求めると、ここに届きます。</p>}
+          <h2 tabIndex={-1} data-pane-focus data-item="">{t('対応待ちはありません', 'All caught up')}</h2>
+          {unblocked || rejectedCount ? <p>{t('この間に', 'Meanwhile, ')}{unblocked ? t(`${unblocked}件が動き出${rejectedCount ? 'し、' : 'しました。'}`, `${unblocked} ${unblocked === 1 ? 'item' : 'items'} moved forward${rejectedCount ? ' and ' : '.'}`) : ''}
+            {rejectedCount ? t(`${rejectedCount}件を納得して手放しました。`, `you dismissed ${rejectedCount} ${rejectedCount === 1 ? 'item' : 'items'}.`) : ''}</p>
+            : <p className="task-work-hint">{t('Botが判断や確認を求めると、ここに届きます。', 'Requests for decisions and reviews appear here.')}</p>}
           {completions.length ? <section className="inbox-completions" aria-labelledby="inbox-completions-title">
-            <h3 id="inbox-completions-title">最近の成果</h3>
+            <h3 id="inbox-completions-title">{t('最近の成果', 'Recent results')}</h3>
             <CompletionList rows={completions} />
           </section> : null}
           <WorkMetrics metrics={inbox.metrics} />
@@ -300,7 +301,7 @@ function InboxConsole({ inbox, userId }: { inbox: Inbox; userId: string }) {
 /** What the Bots finished over the last 72 hours: the morning briefing. */
 function CompletionList({ rows }: { rows: Completion[] }) {
   return <ul className="inbox-completions-list">{rows.map(row => <li key={row.id}>
-    <span className="inbox-row-meta">{row.label ?? '未仕分け'} · <PatrolTime at={row.completedAt} /></span>
+    <span className="inbox-row-meta">{row.label ?? t('未仕分け', 'Unsorted')} · <PatrolTime at={row.completedAt} /></span>
     <Link className="inbox-completion-title" to={`/?task=${encodeURIComponent(row.taskId)}`}>{row.title}</Link>
     {row.headline || row.summary ? <p className="inbox-completion-summary">{row.headline ?? row.summary}</p> : null}
     {row.prUrl ? <PullRequest url={row.prUrl} sha={row.prHeadSha ?? undefined} /> : null}
@@ -314,12 +315,12 @@ function PatrolTime({ at }: { at: number }) {
 }
 
 function KeyLegend({ onClose }: { onClose: () => void }) {
-  const keys: [string, string][] = [['1–4', '選択肢を選ぶ'], ['Enter', '確定（取り消せない選択は2回）'], ['J / ↓', '次へ'], ['K / ↑', '前へ'],
-    ['S', 'このセッションの最後に回す'], ['A', '確認依頼を承認'], ['R', '差し戻しの理由を書く'], ['X', '納得してボツにする'], ['?', 'この一覧']];
+  const keys: [string, string][] = [['1–4', t('選択肢を選ぶ', 'Choose an option')], ['Enter', t('確定（取り消せない選択は2回）', 'Confirm (twice for irreversible choices)')], ['J / ↓', t('次へ', 'Next')], ['K / ↑', t('前へ', 'Previous')],
+    ['S', t('このセッションの最後に回す', 'Move to the end of this session')], ['A', t('確認依頼を承認', 'Approve review')], ['R', t('差し戻しの理由を書く', 'Explain why you’re sending this back')], ['X', t('納得してボツにする', 'Dismiss')], ['?', t('この一覧', 'Show shortcuts')]];
   return <section className="inbox-legend" aria-labelledby="inbox-legend-title">
-    <h2 id="inbox-legend-title">キー操作</h2>
+    <h2 id="inbox-legend-title">{t('キー操作', 'Keyboard shortcuts')}</h2>
     <dl>{keys.map(([key, action]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{action}</dd></div>)}</dl>
-    <button type="button" className="ghost-btn" onClick={onClose}>閉じる</button>
+    <button type="button" className="ghost-btn" onClick={onClose}>{t('閉じる', 'Close')}</button>
   </section>;
 }
 
@@ -327,29 +328,29 @@ function KeyLegend({ onClose }: { onClose: () => void }) {
 function WorkMetrics({ metrics }: { metrics: Metrics }) {
   const none = '—';
   return <section className="task-work-metrics" aria-labelledby="task-work-metrics">
-    <h2 className="task-work-heading" id="task-work-metrics">直近7日</h2>
+    <h2 className="task-work-heading" id="task-work-metrics">{t('直近7日', 'Last 7 days')}</h2>
     <dl>
-      <div><dt>前に進んだ件数</dt><dd>{metrics.forwardWeek ? <>{metrics.forwardWeek}件
-        <span className="task-work-count"> 今日 {metrics.forwardToday}件</span></> : none}</dd></div>
-      <div><dt>納得して手放した件数</dt><dd>{metrics.rejectedWeek ? <>{metrics.rejectedWeek}件
-        <span className="task-work-count"> 今日 {metrics.rejectedToday}件{metrics.spawnedWeek ? ` · 次の一手 ${metrics.spawnedWeek}件` : ''}</span></> : none}</dd></div>
-      <div><dt>差し戻し率</dt><dd>{metrics.returnRate === null ? none : <>{Math.round(metrics.returnRate * 100)}%
-        <span className="task-work-count"> {metrics.returned}/{metrics.reviewed}件</span></>}</dd></div>
-      <div><dt>回答までの時間（中央値）</dt><dd>{metrics.medianAnswerMs === null ? none : formatDuration(metrics.medianAnswerMs)}</dd></div>
+      <div><dt>{t('前に進んだ件数', 'Moved forward')}</dt><dd>{metrics.forwardWeek ? <>{metrics.forwardWeek}{t('件', '')}
+        <span className="task-work-count"> {t('今日', 'Today')} {metrics.forwardToday}{t('件', '')}</span></> : none}</dd></div>
+      <div><dt>{t('納得して手放した件数', 'Dismissed')}</dt><dd>{metrics.rejectedWeek ? <>{metrics.rejectedWeek}{t('件', '')}
+        <span className="task-work-count"> {t('今日', 'Today')} {metrics.rejectedToday}{t('件', '')}{metrics.spawnedWeek ? t(` · 次の一手 ${metrics.spawnedWeek}件`, ` · ${metrics.spawnedWeek} next steps`) : ''}</span></> : none}</dd></div>
+      <div><dt>{t('差し戻し率', 'Return rate')}</dt><dd>{metrics.returnRate === null ? none : <>{Math.round(metrics.returnRate * 100)}%
+        <span className="task-work-count"> {metrics.returned}/{metrics.reviewed}{t('件', '')}</span></>}</dd></div>
+      <div><dt>{t('回答までの時間（中央値）', 'Median response time')}</dt><dd>{metrics.medianAnswerMs === null ? none : formatDuration(metrics.medianAnswerMs)}</dd></div>
     </dl>
   </section>;
 }
 
-const proposalKinds: Record<Proposal['kind'], string> = { delete: '削除', defer: '延期', move: '仕分け', new_task: '新しいタスク' };
+const proposalKinds: Record<Proposal['kind'], string> = { delete: t('削除', 'Delete'), defer: t('延期', 'Defer'), move: t('仕分け', 'Move'), new_task: t('新しいタスク', 'New task') };
 const formatDay = (day: string) => day.replaceAll('-', '/');
 const proposalSubject = (row: Proposal) => row.kind === 'new_task' ? row.title : row.taskTitle;
 
 function proposalEffect(row: Proposal) {
   switch (row.kind) {
-    case 'delete': return row.count && row.count > 1 ? `サブタスクを含む${row.count}件を削除` : '削除';
-    case 'defer': return `${formatDay(row.until ?? '')}まで延期（それまでBotの一覧に出ません）`;
-    case 'move': return `「${row.labelName ?? '見つからないラベル'}」へ移動`;
-    case 'new_task': return row.labelId ? `「${row.labelName ?? '見つからないラベル'}」に追加` : '未仕分けに追加';
+    case 'delete': return row.count && row.count > 1 ? t(`サブタスクを含む${row.count}件を削除`, `Delete ${row.count} items including subtasks`) : t('削除', 'Delete');
+    case 'defer': return t(`${formatDay(row.until ?? '')}まで延期（それまでBotの一覧に出ません）`, `Defer until ${formatDay(row.until ?? '')} (hidden from the bot until then)`);
+    case 'move': return t(`「${row.labelName ?? '見つからないラベル'}」へ移動`, `Move to “${row.labelName ?? 'Missing label'}”`);
+    case 'new_task': return row.labelId ? t(`「${row.labelName ?? '見つからないラベル'}」に追加`, `Add to “${row.labelName ?? 'Missing label'}”`) : t('未仕分けに追加', 'Add to Unsorted');
   }
 }
 
@@ -382,27 +383,27 @@ function ProposalItem({ row, userId, keyRoot, onChanged, onResolved, onRejected 
       const result = await action();
       onResolved();
       if (result && typeof result === 'object' && 'status' in result && result.status === 'changed') {
-        onChanged(`「${subject ?? 'タスク'}」は提案のあとに変わったため、${proposalKinds[row.kind]}しませんでした。`);
+        onChanged(t(`「${subject ?? 'タスク'}」は提案のあとに変わったため、${proposalKinds[row.kind]}しませんでした。`, `“${subject ?? 'Task'}” changed after the suggestion. Action skipped (${proposalKinds[row.kind]}).`));
       }
     } catch (error) {
       const data = (error as { data?: unknown })?.data;
-      setError(typeof data === 'string' ? data : '送信できませんでした。もう一度お試しください。');
+      setError(typeof data === 'string' ? translateError(data) : t('送信できませんでした。もう一度お試しください。', 'Couldn’t send. Try again.'));
     } finally {
       setBusy(false);
     }
   }
   const args = { id: row.id, expectedUserId: userId };
   return <>
-    <p className="work-card-meta">{row.vp ? 'VP' : `${row.proposer}のBot`} · {proposalKinds[row.kind]}の提案 · 採用するまで何も変わりません</p>
+    <p className="work-card-meta">{row.vp ? 'VP' : t(`${row.proposer}のBot`, `${row.proposer}’s bot`)} · {proposalKinds[row.kind]}{t('の提案 · 採用するまで何も変わりません', ' · No changes until you accept')}</p>
     <h3 className="work-card-headline">{row.kind === 'new_task' ? row.title : row.taskId && subject !== undefined
-      ? <Link to={`/?task=${encodeURIComponent(row.taskId)}`}>{subject}</Link> : '見つからないタスク'}</h3>
+      ? <Link to={`/?task=${encodeURIComponent(row.taskId)}`}>{subject}</Link> : t('見つからないタスク', 'Missing task')}</h3>
     <p className="task-work-effect">{proposalEffect(row)}</p>
     {row.note ? <p className="task-work-text task-work-note">{row.note}</p> : null}
     <p className="work-card-context">{row.reason}</p>
     <div className="work-card-actions">
       <button type="button" className={`ghost-btn${row.kind === 'delete' ? ' is-danger' : ''}`} disabled={busy} onClick={() => { void run(() => adopt(args)); }}>
-        {row.kind === 'delete' ? '採用して削除' : '採用'}</button>
-      <button type="button" className="ghost-btn" disabled={busy} onClick={() => { void run(() => dismiss(args)); }}>見送り</button>
+        {row.kind === 'delete' ? t('採用して削除', 'Accept and delete') : t('採用', 'Accept')}</button>
+      <button type="button" className="ghost-btn" disabled={busy} onClick={() => { void run(() => dismiss(args)); }}>{t('見送り', 'Skip')}</button>
     </div>
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
     {rejectable ? rejecting
@@ -413,7 +414,7 @@ function ProposalItem({ row, userId, keyRoot, onChanged, onResolved, onRejected 
 
 function RejectToggle({ keys, disabled, onClick }: { keys: boolean; disabled: boolean; onClick: () => void }) {
   return <div className="work-card-actions work-card-reject-toggle">
-    <button type="button" className="ghost-btn" disabled={disabled} onClick={onClick}>{keys ? <kbd aria-hidden>X</kbd> : null}納得してボツにする</button>
+    <button type="button" className="ghost-btn" disabled={disabled} onClick={onClick}>{keys ? <kbd aria-hidden>X</kbd> : null}{t('納得してボツにする', 'Dismiss')}</button>
   </div>;
 }
 
@@ -442,25 +443,25 @@ function RejectForm({ target, userId, onRejected, onCancel }: {
       onRejected?.();
     } catch (error) {
       const data = (error as { data?: unknown })?.data;
-      setError(typeof data === 'string' ? data : 'ボツにできませんでした。もう一度お試しください。');
+      setError(typeof data === 'string' ? translateError(data) : t('ボツにできませんでした。もう一度お試しください。', 'Couldn’t dismiss. Try again.'));
       setBusy(false);
     }
   }
 
   return <form className="work-card-reject" onSubmit={event => { void submit(event); }}
     onKeyDown={event => { if (event.key === 'Escape' && !busy) { event.stopPropagation(); onCancel(); } }}>
-    <p className="task-work-hint">ボツにするとタスクは削除され、理由は「ボツと学び」に残ります。</p>
-    <label htmlFor={`${id}-reason`}>なぜやらないと決めたか・分かったこと</label>
+    <p className="task-work-hint">{t('ボツにするとタスクは削除され、理由は「ボツと学び」に残ります。', 'Dismissing deletes this task and saves your reason in Dismissals and lessons.')}</p>
+    <label htmlFor={`${id}-reason`}>{t('なぜやらないと決めたか・分かったこと', 'Why you decided against it and what you learned')}</label>
     <textarea id={`${id}-reason`} rows={3} className="inspector-note" value={reason} maxLength={2000} autoFocus required
       onChange={event => setReason(event.target.value)} />
-    <label htmlFor={`${id}-spawn`}>この対話から生まれた次の一手（任意）</label>
+    <label htmlFor={`${id}-spawn`}>{t('この対話から生まれた次の一手（任意）', 'Next step from this conversation (optional)')}</label>
     <input id={`${id}-spawn`} className="inspector-input" value={spawnTitle} maxLength={500} onChange={event => setSpawnTitle(event.target.value)} />
     <label className="work-card-reject-norm">
-      <input type="checkbox" checked={alsoCreateNorm} onChange={event => setAlsoCreateNorm(event.target.checked)} /> この判断基準を規範にも残す
+      <input type="checkbox" checked={alsoCreateNorm} onChange={event => setAlsoCreateNorm(event.target.checked)} /> {t('この判断基準を規範にも残す', 'Save this decision as a guideline')}
     </label>
     <div className="work-card-actions">
-      <button type="submit" className="ghost-btn is-primary" disabled={busy || !reason.trim()}>ボツにして学びを残す</button>
-      <button type="button" className="ghost-btn" disabled={busy} onClick={onCancel}>やめる</button>
+      <button type="submit" className="ghost-btn is-primary" disabled={busy || !reason.trim()}>{t('ボツにして学びを残す', 'Dismiss and save lesson')}</button>
+      <button type="button" className="ghost-btn" disabled={busy} onClick={onCancel}>{t('やめる', 'Cancel')}</button>
     </div>
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
   </form>;
@@ -478,7 +479,7 @@ function AuthenticatedMainBotPatrol() {
   const userId = useAccount();
   const schedule = useQuery(api.grokBot.schedule, userId ? { expectedUserId: userId } : 'skip');
   return userId && schedule ? <section className="settings-section" aria-labelledby="settings-main-patrol-title">
-    <h3 id="settings-main-patrol-title">メインBotの巡回</h3>
+    <h3 id="settings-main-patrol-title">{t('メインBotの巡回', 'Main bot checks')}</h3>
     <div className="settings-group settings-block">
       <PatrolSettings key={`${userId}:${scheduleKey(schedule)}`} schedule={schedule} userId={userId} heading={false} />
     </div>
@@ -516,7 +517,7 @@ function PatrolSettings({ schedule, userId, target, connected, heading = true }:
       if (done) setNotice(done);
     } catch (error) {
       const data = (error as { data?: unknown })?.data;
-      setError(typeof data === 'string' ? data : fallback);
+      setError(typeof data === 'string' ? translateError(data) : fallback);
     } finally {
       setBusy(false);
     }
@@ -527,33 +528,33 @@ function PatrolSettings({ schedule, userId, target, connected, heading = true }:
     if (!changed) return;
     // A single time saves exactly as the original daily patrol did.
     const many = times.length > 1 ? { times } : {};
-    void attempt(() => save({ expectedUserId: userId, enabled: draft.enabled, time: [...times].sort()[0], ...target, ...many }), '巡回時刻を保存できませんでした。');
+    void attempt(() => save({ expectedUserId: userId, enabled: draft.enabled, time: [...times].sort()[0], ...target, ...many }), t('巡回時刻を保存できませんでした。', 'Couldn’t save check times.'));
   }
 
-  const lastStatus = schedule.lastStatus === 'accepted' ? 'Grok Botが受付' : schedule.lastStatus === 'failed' ? '呼び出しに失敗' : '呼び出し中';
+  const lastStatus = schedule.lastStatus === 'accepted' ? t('Grok Botが受付', 'Grok Bot accepted') : schedule.lastStatus === 'failed' ? t('呼び出しに失敗', 'Check failed') : t('呼び出し中', 'Requesting check');
   const timeZone = schedule.timeZone ?? undefined;
   return <section className={`task-work-patrol${heading ? '' : ' is-embedded'}`}>
-    {heading ? <h2>Grok Botの巡回</h2> : null}
+    {heading ? <h2>{t('Grok Botの巡回', 'Grok Bot checks')}</h2> : null}
     <form onSubmit={submit}>
-      <label><input type="checkbox" checked={draft.enabled} onChange={event => setDraft(previous => ({ ...previous, enabled: event.target.checked }))} /> 毎日巡回する</label>
+      <label><input type="checkbox" checked={draft.enabled} onChange={event => setDraft(previous => ({ ...previous, enabled: event.target.checked }))} /> {t('毎日巡回する', 'Check daily')}</label>
       <span className="patrol-times">
         {times.map((time, index) => <span className="patrol-time" key={index}>
-          {index === 0 ? <label> 巡回時刻 <input type="time" className="inspector-input" value={time} required
+          {index === 0 ? <label> {t('巡回時刻', 'Check times')} <input type="time" className="inspector-input" value={time} required
             onChange={event => setTimes(times.map((other, at) => at === index ? event.target.value : other))} /></label>
             : <>
-              <input type="time" className="inspector-input" aria-label={`出勤時刻 ${index + 1}`} value={time} required
+              <input type="time" className="inspector-input" aria-label={t(`出勤時刻 ${index + 1}`, `Check time ${index + 1}`)} value={time} required
                 onChange={event => setTimes(times.map((other, at) => at === index ? event.target.value : other))} />
-              <button type="button" className="ghost-btn" aria-label={`出勤時刻 ${index + 1} を削除`} onClick={() => setTimes(times.filter((_, at) => at !== index))}>×</button>
+              <button type="button" className="ghost-btn" aria-label={t(`出勤時刻 ${index + 1} を削除`, `Remove check time ${index + 1}`)} onClick={() => setTimes(times.filter((_, at) => at !== index))}>×</button>
             </>}
         </span>)}
-        {times.length < maxClockIns ? <button type="button" className="ghost-btn" onClick={() => setTimes([...times, times.at(-1) ?? '06:00'])}>+ 出勤時刻を追加</button> : null}
+        {times.length < maxClockIns ? <button type="button" className="ghost-btn" onClick={() => setTimes([...times, times.at(-1) ?? '06:00'])}>{t('+ 出勤時刻を追加', '+ Add check time')}</button> : null}
       </span>
-      <button type="submit" className="ghost-btn" disabled={busy || !changed}>{busy ? '保存中…' : '保存'}</button>
+      <button type="submit" className="ghost-btn" disabled={busy || !changed}>{busy ? t('保存中…', 'Saving…') : t('保存', 'Save')}</button>
       {target && connected ? <button type="button" className="ghost-btn" disabled={busy}
-        onClick={() => { void attempt(() => patrolNow({ expectedUserId: userId, ...target }), '呼び出せませんでした。', '巡回を依頼しました。'); }}>今すぐ巡回させる</button> : null}
+        onClick={() => { void attempt(() => patrolNow({ expectedUserId: userId, ...target }), t('呼び出せませんでした。', 'Couldn’t request a check.'), t('巡回を依頼しました。', 'Check requested.')); }}>{t('今すぐ巡回させる', 'Check now')}</button> : null}
     </form>
-    <p className="task-work-hint">{schedule.timeZone ? `タイムゾーン ${schedule.timeZone}` : '先に 設定 › 一般 でタイムゾーンを保存してください。'}</p>
-    {schedule.lastRunAt ? <p role="status" className="task-work-hint">前回 {formatTime(schedule.lastRunAt, timeZone)} · {lastStatus}</p> : null}
+    <p className="task-work-hint">{schedule.timeZone ? t(`タイムゾーン ${schedule.timeZone}`, `Time zone · ${schedule.timeZone}`) : t('先に 設定 › 一般 でタイムゾーンを保存してください。', 'Save a time zone in Settings › General first.')}</p>
+    {schedule.lastRunAt ? <p role="status" className="task-work-hint">{t('前回', 'Last check')} {formatTime(schedule.lastRunAt, timeZone)} · {lastStatus}</p> : null}
     {notice ? <p role="status" className="task-work-hint">{notice}</p> : null}
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
   </section>;
@@ -567,11 +568,11 @@ export function NormsSettings() {
 function AuthenticatedNorms() {
   const userId = useAccount();
   const norms = useQuery(api.grokBot.norms, userId ? { expectedUserId: userId } : 'skip');
-  if (!userId || norms === undefined) return <p className="settings-muted">読み込み中…</p>;
+  if (!userId || norms === undefined) return <p className="settings-muted">{t('読み込み中…', 'Loading…')}</p>;
   return <NormsManager norms={norms ?? []} userId={userId} />;
 }
 
-const normKinds: Record<Norm['kind'], string> = { rule: '判断基準', kill_criterion: 'ボツ基準', autonomy: '自律範囲' };
+const normKinds: Record<Norm['kind'], string> = { rule: t('判断基準', 'Decision criteria'), kill_criterion: t('ボツ基準', 'Dismissal criteria'), autonomy: t('自律範囲', 'Autonomy') };
 
 function NormsManager({ norms, userId }: { norms: Norm[]; userId: string }) {
   const add = useMutation(api.grokBot.addNorm);
@@ -592,39 +593,39 @@ function NormsManager({ norms, userId }: { norms: Norm[]; userId: string }) {
       done?.();
     } catch (error) {
       const data = (error as { data?: unknown })?.data;
-      setError(typeof data === 'string' ? data : '規範を保存できませんでした。');
+      setError(typeof data === 'string' ? translateError(data) : t('規範を保存できませんでした。', 'Couldn’t save guidelines.'));
     } finally {
       setBusy(false);
     }
   }
 
   return <div className="norms-manager">
-    <p className="settings-muted">Botが提案や実行の前に必ず読む、あなたの判断基準です。</p>
+    <p className="settings-muted">{t('Botが提案や実行の前に必ず読む、あなたの判断基準です。', 'Your bot reads these guidelines before suggesting or doing any work.')}</p>
     <form className="norms-add" onSubmit={event => {
       event.preventDefault();
       if (text.trim()) void run(() => add({ expectedUserId: userId, text, kind }), () => setText(''));
     }}>
-      <label htmlFor={`${id}-text`}>新しい規範</label>
-      <input id={`${id}-text`} className="inspector-input" value={text} maxLength={300} placeholder="例: 売上に直結しない改修は今月やらない"
+      <label htmlFor={`${id}-text`}>{t('新しい規範', 'New guideline')}</label>
+      <input id={`${id}-text`} className="inspector-input" value={text} maxLength={300} placeholder={t('例: 売上に直結しない改修は今月やらない', 'Example: Skip changes that don’t directly drive revenue this month')}
         onChange={event => setText(event.target.value)} />
-      <select className="inspector-input" aria-label="規範の種類" value={kind} onChange={event => setKind(event.target.value as Norm['kind'])}>
+      <select className="inspector-input" aria-label={t('規範の種類', 'Guideline type')} value={kind} onChange={event => setKind(event.target.value as Norm['kind'])}>
         {Object.entries(normKinds).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select>
-      <button type="submit" className="ghost-btn" disabled={busy || !text.trim()}>追加</button>
+      <button type="submit" className="ghost-btn" disabled={busy || !text.trim()}>{t('追加', 'Add')}</button>
     </form>
     {norms.length ? <ul className="norms-list">{norms.map(norm => <li key={norm.id} className={norm.active ? undefined : 'is-inactive'}>
       <span className="norms-meta">
         <span className="task-work-badge">{normKinds[norm.kind]}</span>
-        <span className="task-work-badge">{norm.labelId ? norm.labelName ?? 'ラベル' : '全社共通'}</span>
+        <span className="task-work-badge">{norm.labelId ? norm.labelName ?? t('ラベル', 'Label') : t('全社共通', 'Company-wide')}</span>
       </span>
       <p className="norms-text">{norm.text}</p>
       <span className="norms-actions">
-        <label><input type="checkbox" checked={norm.active} disabled={busy} aria-label={`有効: ${norm.text}`}
-          onChange={event => { void run(() => toggle({ expectedUserId: userId, id: norm.id, active: event.target.checked })); }} /> 有効</label>
-        <button type="button" className="ghost-btn" disabled={busy} aria-label={`削除: ${norm.text}`}
-          onClick={() => { void run(() => remove({ expectedUserId: userId, id: norm.id })); }}>削除</button>
+        <label><input type="checkbox" checked={norm.active} disabled={busy} aria-label={t(`有効: ${norm.text}`, `Enabled: ${norm.text}`)}
+          onChange={event => { void run(() => toggle({ expectedUserId: userId, id: norm.id, active: event.target.checked })); }} /> {t('有効', 'Enabled')}</label>
+        <button type="button" className="ghost-btn" disabled={busy} aria-label={t(`削除: ${norm.text}`, `Delete: ${norm.text}`)}
+          onClick={() => { void run(() => remove({ expectedUserId: userId, id: norm.id })); }}>{t('削除', 'Delete')}</button>
       </span>
-    </li>)}</ul> : <p className="settings-muted">まだ規範はありません。ボツにした理由から残すこともできます。</p>}
+    </li>)}</ul> : <p className="settings-muted">{t('まだ規範はありません。ボツにした理由から残すこともできます。', 'No guidelines yet. You can also save a reason for dismissing a task.')}</p>}
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
   </div>;
 }
@@ -644,15 +645,15 @@ function AuthenticatedTaskWork({ taskId }: { taskId: string }) {
     {deferredUntil ? <TaskDeferral taskId={taskId} userId={userId} until={deferredUntil} /> : null}
     {canReply ? <TaskDelegation key={userId} taskId={taskId} userId={userId} role={botMode ?? (mayExecute ? reviewRequired ? 'checked' : 'execute' : 'review')} /> : null}
     {decisions.length ? <section className="inspector-section">
-      <h3 className="inspector-label">Botとのやりとり</h3>
+      <h3 className="inspector-label">{t('Botとのやりとり', 'Bot conversation')}</h3>
       <ul className="task-work-list">{decisions.map(row => <li key={row.id}>
         <WorkCard key={userId} row={row} botMode={botMode} userId={userId} canReply={canReply && row.canReply} />
       </li>)}</ul>
     </section> : null}
     {results.length ? <section className="inspector-section">
-      <h3 className="inspector-label">Botの作業報告</h3>
+      <h3 className="inspector-label">{t('Botの作業報告', 'Bot updates')}</h3>
       <ul className="task-work-list">{results.map(row => <li className="task-work-card" key={row.id}>
-        <span className="task-work-status">{row.status === 'complete' ? '完了報告' : '途中経過'} · {formatTime(row.createdAt)}</span>
+        <span className="task-work-status">{row.status === 'complete' ? t('完了報告', 'Completion report') : t('途中経過', 'Progress')} · {formatTime(row.createdAt)}</span>
         <p className="task-work-text">{row.text}</p>
         <WorkLinks links={row.links} />
       </li>)}</ul>
@@ -665,15 +666,15 @@ function TaskDeferral({ taskId, userId, until }: { taskId: string; userId: strin
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return <div className="inspector-prop task-work-deferral">
-    <p><span className="task-work-badge">延期</span> {formatDay(until)}まで。それまでGrok Botの一覧に出ません。</p>
+    <p><span className="task-work-badge">{t('延期', 'Deferred')}</span> {t(`${formatDay(until)}まで。それまでGrok Botの一覧に出ません。`, `until ${formatDay(until)}. Hidden from Grok Bot until then.`)}</p>
     <button type="button" className="ghost-btn" disabled={busy} onClick={() => {
       setBusy(true);
       setError('');
       cancel({ expectedUserId: userId, taskId }).catch(() => {
-        setError('延期を取り消せませんでした。もう一度お試しください。');
+        setError(t('延期を取り消せませんでした。もう一度お試しください。', 'Couldn’t undo deferral. Try again.'));
         setBusy(false);
       });
-    }}>延期を取り消す</button>
+    }}>{t('延期を取り消す', 'Undo deferral')}</button>
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
   </div>;
 }
@@ -693,17 +694,17 @@ function TaskDelegation({ taskId, userId, role, name, inherited }: { taskId: str
         ...(next === 'checked' ? { reviewCompletion: true } : {}) });
     } catch (error) {
       const data = (error as { data?: unknown })?.data;
-      setError(typeof data === 'string' ? data : 'Grok Botの関わり方を変更できませんでした。');
+      setError(typeof data === 'string' ? translateError(data) : t('Grok Botの関わり方を変更できませんでした。', 'Couldn’t change Grok Bot’s role.'));
     } finally {
       setBusy(false);
     }
   }
 
   return <div className={name ? 'bot-task-mode' : 'inspector-prop task-work-delegation'}>
-    {name ? null : <label className="inspector-label" htmlFor={inputId}>Grok Botの関わり方</label>}
-    <select id={inputId} className="inspector-input task-work-role" value={role} disabled={busy} aria-label={name ? `関わり方: ${name}` : undefined}
+    {name ? null : <label className="inspector-label" htmlFor={inputId}>{t('Grok Botの関わり方', 'Grok Bot’s role')}</label>}
+    <select id={inputId} className="inspector-input task-work-role" value={role} disabled={busy} aria-label={name ? t(`関わり方: ${name}`, `Role: ${name}`) : undefined}
       onChange={event => { void change(event.target.value as Role); }}>{roleOptions}</select>
-    {inherited ? <span className="task-work-hint">既定</span> : null}
+    {inherited ? <span className="task-work-hint">{t('既定', 'Default')}</span> : null}
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
   </div>;
 }
@@ -720,7 +721,7 @@ export function BotDefaultModeSelect({ labelId, userId, mode, label }: { labelId
       setBusy(true);
       setError('');
       save({ expectedUserId: userId, labelId, defaultMode: event.target.value as Role })
-        .catch(error => setError(errorText(error, '既定の関わり方を変更できませんでした。'))).finally(() => setBusy(false));
+        .catch(error => setError(errorText(error, t('既定の関わり方を変更できませんでした。', 'Couldn’t change the default role.')))).finally(() => setBusy(false));
     }}>{roleOptions}</select>
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
   </div>;
@@ -730,8 +731,8 @@ export function BotDefaultModeSelect({ labelId, userId, mode, label }: { labelId
 
 function BotTeamConsole({ userId }: { userId: string }) {
   const team = useQuery(api.grokBot.team, { expectedUserId: userId });
-  if (team === undefined) return <p role="status" className="task-work-hint">読み込み中…</p>;
-  if (!team?.employees.length) return <p className="task-work-hint">Grok Botの担当ラベルが設定されていません。ラベルのBotマークから接続できます。</p>;
+  if (team === undefined) return <p role="status" className="task-work-hint">{t('読み込み中…', 'Loading…')}</p>;
+  if (!team?.employees.length) return <p className="task-work-hint">{t('Grok Botの担当ラベルが設定されていません。ラベルのBotマークから接続できます。', 'No labels assigned to Grok Bot. Tap the bot icon on a label to connect.')}</p>;
   return <ul className="bot-team-list">{team.employees.map(employee => <li key={employee.id}>
     <BotEmployeeCard employee={employee} userId={userId} />
   </li>)}</ul>;
@@ -746,14 +747,14 @@ function BotEmployeeCard({ employee, userId }: { employee: Employee; userId: str
   const [failedSkin, setFailedSkin] = useState<string>();
   const { schedule, counts } = employee;
   const skin = employee.skin && employee.skin !== failedSkin ? employee.skin : undefined;
-  const figures = [`未完了 ${counts.openTasks}件`, counts.waiting ? `回答待ち ${counts.waiting}` : '', counts.review ? `確認待ち ${counts.review}` : '',
-    counts.completedRecent ? `72時間の成果 ${counts.completedRecent}件` : ''].filter(Boolean).join(' · ');
+  const figures = [t(`未完了 ${counts.openTasks}件`, `${counts.openTasks} open`), counts.waiting ? t(`回答待ち ${counts.waiting}`, `${counts.waiting} awaiting answers`) : '', counts.review ? t(`確認待ち ${counts.review}`, `${counts.review} awaiting review`) : '',
+    counts.completedRecent ? t(`72時間の成果 ${counts.completedRecent}件`, `${counts.completedRecent} completed in 72h`) : ''].filter(Boolean).join(' · ');
   function callNow() {
     setBusy(true);
     setError('');
     setNotice('');
     patrolNow({ expectedUserId: userId, ...(employee.vp ? { vp: true as const } : { labelId: employee.labelId }) })
-      .then(() => setNotice('巡回を依頼しました。'), error => setError(errorText(error, '呼び出せませんでした。'))).finally(() => setBusy(false));
+      .then(() => setNotice(t('巡回を依頼しました。', 'Check requested.')), error => setError(errorText(error, t('呼び出せませんでした。', 'Couldn’t request a check.')))).finally(() => setBusy(false));
   }
   return <article className="bot-employee-card" aria-labelledby={`${id}-name`}>
     <header className="bot-employee-head">
@@ -762,28 +763,28 @@ function BotEmployeeCard({ employee, userId }: { employee: Employee; userId: str
         <h2 id={`${id}-name`}>{employee.name}</h2>
         <p>{employee.labelName}</p>
       </div>
-      <span className={`task-work-badge${employee.connected ? ' is-connected' : ''}`}>{employee.connected ? '接続済み' : '設定途中'}</span>
-      {employee.connected ? <button type="button" className="ghost-btn" disabled={busy} onClick={callNow}>今すぐ巡回</button> : null}
+      <span className={`task-work-badge${employee.connected ? ' is-connected' : ''}`}>{employee.connected ? t('接続済み', 'Connected') : t('設定途中', 'Setup in progress')}</span>
+      {employee.connected ? <button type="button" className="ghost-btn" disabled={busy} onClick={callNow}>{t('今すぐ巡回', 'Check now')}</button> : null}
     </header>
     <p className="bot-employee-meta">
-      {schedule.enabled ? <>出勤 {schedule.times.join('・')}{schedule.nextCheckAt ? <> · 次回 <PatrolTime at={schedule.nextCheckAt} /></> : null}</> : '巡回は未設定'}
+      {schedule.enabled ? <>{t('出勤', 'Checks')} {schedule.times.join(t('・', ', '))}{schedule.nextCheckAt ? <> {t('· 次回', '· Next')} <PatrolTime at={schedule.nextCheckAt} /></> : null}</> : t('巡回は未設定', 'No checks scheduled')}
       {figures ? ` · ${figures}` : ''}
     </p>
     {notice ? <p role="status" className="task-work-hint">{notice}</p> : null}
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
-    {employee.vp ? <p className="task-work-hint">VPは全ラベルを見て、提案だけを行います。</p> : <>
-      <BotDefaultModeSelect labelId={employee.labelId} userId={userId} mode={employee.defaultMode} label="既定の任せ方" />
+    {employee.vp ? <p className="task-work-hint">{t('VPは全ラベルを見て、提案だけを行います。', 'The VP reviews every label and only makes suggestions.')}</p> : <>
+      <BotDefaultModeSelect labelId={employee.labelId} userId={userId} mode={employee.defaultMode} label={t('既定の任せ方', 'Default role')} />
       <BotGoalForm employee={employee} userId={userId} />
-      {employee.tasks.length ? <ul className="bot-task-list" aria-label={`${employee.name}の未完了タスク`}>{employee.tasks.map(task => <li key={task.id}>
+      {employee.tasks.length ? <ul className="bot-task-list" aria-label={t(`${employee.name}の未完了タスク`, `${employee.name}’s open tasks`)}>{employee.tasks.map(task => <li key={task.id}>
         <span className="bot-task-main">
           <Link to={`/?task=${encodeURIComponent(task.id)}`} className="bot-task-title">{task.title}</Link>
-          {task.waiting ? <span className="task-work-badge">回答待ち</span> : null}
-          {task.review ? <span className="task-work-badge">確認待ち</span> : null}
-          {task.merging ? <span className="task-work-badge">マージ待ち</span> : null}
+          {task.waiting ? <span className="task-work-badge">{t('回答待ち', 'Awaiting answer')}</span> : null}
+          {task.review ? <span className="task-work-badge">{t('確認待ち', 'Awaiting review')}</span> : null}
+          {task.merging ? <span className="task-work-badge">{t('マージ待ち', 'Awaiting merge')}</span> : null}
         </span>
         <TaskDelegation taskId={task.id} userId={userId} role={task.botMode} name={task.title} inherited={task.inherited} />
-      </li>)}</ul> : <p className="task-work-hint">未完了のタスクはありません。</p>}
-      {counts.openTasks > employee.tasks.length ? <p className="task-work-hint">ほか{counts.openTasks - employee.tasks.length}件</p> : null}
+      </li>)}</ul> : <p className="task-work-hint">{t('未完了のタスクはありません。', 'No open tasks.')}</p>}
+      {counts.openTasks > employee.tasks.length ? <p className="task-work-hint">{t(`ほか${counts.openTasks - employee.tasks.length}件`, `${counts.openTasks - employee.tasks.length} more`)}</p> : null}
     </>}
   </article>;
 }
@@ -809,27 +810,27 @@ function BotGoalForm({ employee, userId }: { employee: Employee; userId: string 
       await assign({ expectedUserId: userId, labelId: employee.labelId, title: goal, mode: mode ?? employee.defaultMode, ...(runNow ? { runNow: true } : {}) });
       setTitle('');
       setMode(null);
-      setNotice(`「${goal}」を追加しました。${runNow ? '巡回を依頼しました。' : ''}`);
+      setNotice(t(`「${goal}」を追加しました。${runNow ? '巡回を依頼しました。' : ''}`, `Added “${goal}”.${runNow ? ' Check requested.' : ''}`));
     } catch (error) {
-      setError(errorText(error, '追加できませんでした。'));
+      setError(errorText(error, t('追加できませんでした。', 'Couldn’t add goal.')));
     } finally {
       setBusy(false);
     }
   }
   return <form className="bot-goal-form" onSubmit={event => { void submit(event); }}>
-    <label htmlFor={`${id}-goal`} className="task-work-live">{employee.name}に任せる目標</label>
-    <input id={`${id}-goal`} className="inspector-input" value={title} maxLength={500} placeholder="成し遂げたいことを書く…"
+    <label htmlFor={`${id}-goal`} className="task-work-live">{t(employee.name + 'に任せる目標', `Goal for ${employee.name}`)}</label>
+    <input id={`${id}-goal`} className="inspector-input" value={title} maxLength={500} placeholder={t('成し遂げたいことを書く…', 'What do you want to achieve?')}
       onChange={event => setTitle(event.target.value)} />
-    <select className="inspector-input" aria-label="この目標の任せ方" value={mode ?? employee.defaultMode} disabled={busy}
+    <select className="inspector-input" aria-label={t('この目標の任せ方', 'Role for this goal')} value={mode ?? employee.defaultMode} disabled={busy}
       onChange={event => setMode(event.target.value as Role)}>{roleOptions}</select>
-    <button type="submit" className="ghost-btn" disabled={busy || !title.trim()}>追加</button>
-    {employee.connected ? <button type="submit" data-run="now" className="ghost-btn is-primary" disabled={busy || !title.trim()}>追加してすぐ巡回</button> : null}
+    <button type="submit" className="ghost-btn" disabled={busy || !title.trim()}>{t('追加', 'Add')}</button>
+    {employee.connected ? <button type="submit" data-run="now" className="ghost-btn is-primary" disabled={busy || !title.trim()}>{t('追加してすぐ巡回', 'Add and check now')}</button> : null}
     {notice ? <p role="status" className="task-work-hint">{notice}</p> : null}
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
   </form>;
 }
 
-const formatTime = (time: number, timeZone?: string) => new Intl.DateTimeFormat('ja-JP', { dateStyle: 'short', timeStyle: 'short', timeZone }).format(time);
+const formatTime = (time: number, timeZone?: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short', timeZone }).format(time);
 
 function WorkLinks({ links }: { links?: string[] }) {
   return links?.length ? <ul className="task-work-links">{links.map(link =>
@@ -839,35 +840,35 @@ function WorkLinks({ links }: { links?: string[] }) {
 
 function PullRequest({ url, sha }: { url: string; sha?: string }) {
   return <p className="task-work-pr">
-    <span className="task-work-status">プルリクエスト</span>
+    <span className="task-work-status">{t('プルリクエスト', 'Pull request')}</span>
     <a href={url} target="_blank" rel="noopener noreferrer">{pullRequest(url)?.label ?? url}</a>
     {sha ? <code title={sha}>{sha.slice(0, 7)}</code> : null}
   </p>;
 }
 
 function statusText(row: Omit<Work, 'canReply'>, canReply: boolean) {
-  const wake = row.wakeStatus === 'failed' ? '再開通知に失敗' : row.wakeStatus === 'accepted' ? '反映待ち' : '通知中';
+  const wake = row.wakeStatus === 'failed' ? t('再開通知に失敗', 'Failed to notify bot to resume') : row.wakeStatus === 'accepted' ? t('反映待ち', 'Pending update') : t('通知中', 'Notifying');
   switch (row.status) {
-    case 'applied': return '反映済み';
-    case 'approved': return '承認済み';
-    case 'merged': return '承認済み・マージ済み';
-    case 'superseded': return '承認後に新しいコミットで再提出';
-    case 'merging': return canReply ? `承認済み・Botのマージ待ち${row.wakeStatus === 'failed' ? '・再開通知に失敗' : ''}` : '受付終了';
-    case 'revised': return '差し戻し・反映済み';
-    case 'waiting': return canReply ? '回答待ち' : '受付終了';
-    case 'review': return canReply ? row.prHeadSha ? 'マージ前の確認待ち' : '確認待ち' : '受付終了';
-    case 'answered': return canReply ? `回答済み・${wake}` : '受付終了';
-    case 'returned': return canReply ? `差し戻し・${wake}` : '受付終了';
+    case 'applied': return t('反映済み', 'Updated');
+    case 'approved': return t('承認済み', 'Approved');
+    case 'merged': return t('承認済み・マージ済み', 'Approved · Merged');
+    case 'superseded': return t('承認後に新しいコミットで再提出', 'Resubmitted with new commits after approval');
+    case 'merging': return canReply ? t(`承認済み・Botのマージ待ち${row.wakeStatus === 'failed' ? '・再開通知に失敗' : ''}`, `Approved · Awaiting bot merge${row.wakeStatus === 'failed' ? ' · Failed to notify bot to resume' : ''}`) : t('受付終了', 'Closed');
+    case 'revised': return t('差し戻し・反映済み', 'Returned · Updated');
+    case 'waiting': return canReply ? t('回答待ち', 'Awaiting answer') : t('受付終了', 'Closed');
+    case 'review': return canReply ? row.prHeadSha ? t('マージ前の確認待ち', 'Awaiting pre-merge review') : t('確認待ち', 'Awaiting review') : t('受付終了', 'Closed');
+    case 'answered': return canReply ? t(`回答済み・${wake}`, `Answered · ${wake}`) : t('受付終了', 'Closed');
+    case 'returned': return canReply ? t(`差し戻し・${wake}`, `Returned · ${wake}`) : t('受付終了', 'Closed');
     default: return '';
   }
 }
 
-const confidenceNames = { high: '高', medium: '中', low: '低' } as const;
+const confidenceNames = { high: t('高', 'High'), medium: t('中', 'Medium'), low: t('低', 'Low') } as const;
 
 /** The answers a card offers. Older rows flag the whole question, so each of their answers is treated as irreversible. */
 function choicesOf(row: Omit<Work, 'canReply'>) {
   const legacyIrreversible = !row.headline && !!row.irreversible;
-  const options = row.kind === 'approval' && !row.options ? [{ label: '承認' }, { label: '却下' }]
+  const options = row.kind === 'approval' && !row.options ? [{ label: t('承認', 'Approve') }, { label: t('却下', 'Reject') }]
     : row.kind === 'approval' || row.kind === 'choice' || row.kind === 'challenge' ? row.options ?? [] : [];
   return options.map(option => ({ label: option.label, consequence: 'consequence' in option ? option.consequence : undefined,
     irreversible: ('irreversible' in option && !!option.irreversible) || legacyIrreversible }));
@@ -929,7 +930,7 @@ export function WorkCard({ row, botMode, userId, canReply, keyRoot, onResolved, 
       done?.();
     } catch (error) {
       const data = (error as { data?: unknown })?.data;
-      setError(typeof data === 'string' ? data : '送信できませんでした。もう一度お試しください。');
+      setError(typeof data === 'string' ? translateError(data) : t('送信できませんでした。もう一度お試しください。', 'Couldn’t send. Try again.'));
     } finally {
       setBusy(false);
     }
@@ -1007,18 +1008,18 @@ export function WorkCard({ row, botMode, userId, canReply, keyRoot, onResolved, 
   return <article ref={cardRef} className={`work-card${open ? ' is-open' : ''}`} tabIndex={-1} data-pane-focus data-item={row.id} aria-labelledby={`${id}-headline`}>
     <p className="work-card-meta">
       {row.taskId ? <>{row.label} / <Link to={`/?task=${encodeURIComponent(row.taskId)}`}>{row.title}</Link> · </> : null}
-      {kindName(row)}<ArtifactBadge kind={row.artifactKind} />{open && blocked ? <> · <strong>この{review ? '確認' : '判断'}で{blocked}件が止まっています</strong></> : null}
-      {open && row.stalled ? ' · Botの手が止まっています' : null}
-      {legacy && row.irreversible ? <span className="task-work-badge">不可逆</span> : null}
+      {kindName(row)}<ArtifactBadge kind={row.artifactKind} />{open && blocked ? <> · <strong>{t(`この${review ? '確認' : '判断'}で${blocked}件が止まっています`, `${blocked} blocked pending this ${review ? 'review' : 'decision'}`)}</strong></> : null}
+      {open && row.stalled ? t(' · Botの手が止まっています', ' · Bot paused') : null}
+      {legacy && row.irreversible ? <span className="task-work-badge">{t('不可逆', 'Irreversible')}</span> : null}
     </p>
     {legacy ? <p className="task-work-text work-card-legacy" id={`${id}-headline`}>{row.text}</p> : <>
       <h3 className="work-card-headline" id={`${id}-headline`}>{row.headline}</h3>
       <p className="work-card-context">{row.text}</p>
     </>}
     {row.assumptions ? <section className="work-card-section">
-      <h4>Botが補った前提・判断</h4><p className="work-card-prose">{row.assumptions}</p>
+      <h4>{t('Botが補った前提・判断', 'Bot assumptions and decisions')}</h4><p className="work-card-prose">{row.assumptions}</p>
     </section> : null}
-    {open && choices.length ? <ol className="work-card-options" ref={optionsRef} aria-label="選択肢">{choices.map((choice, index) => {
+    {open && choices.length ? <ol className="work-card-options" ref={optionsRef} aria-label={t('選択肢', 'Options')}>{choices.map((choice, index) => {
       const isArmed = armed?.target === choice.label;
       return <li key={choice.label}>
         <button type="button" disabled={busy} onKeyDown={noRepeat} onClick={() => choose(index)}
@@ -1026,67 +1027,67 @@ export function WorkCard({ row, botMode, userId, canReply, keyRoot, onResolved, 
           <span className="work-card-option-head">
             {keys ? <kbd aria-hidden>{index + 1}</kbd> : null}
             <span className="work-card-option-label">{choice.label}</span>
-            {choice.label === recommended ? <span className="task-work-badge">推奨</span> : null}
-            {choice.irreversible ? <span className="task-work-badge is-irreversible">不可逆</span> : null}
+            {choice.label === recommended ? <span className="task-work-badge">{t('推奨', 'Recommended')}</span> : null}
+            {choice.irreversible ? <span className="task-work-badge is-irreversible">{t('不可逆', 'Irreversible')}</span> : null}
           </span>
           {choice.consequence ? <span className="work-card-consequence">{choice.consequence}</span> : null}
-          {isArmed ? <span className="work-card-armed">取り消せません。もう一度押して確定</span> : null}
+          {isArmed ? <span className="work-card-armed">{t('取り消せません。もう一度押して確定', 'This can’t be undone. Tap again to confirm.')}</span> : null}
         </button>
       </li>;
     })}</ol> : null}
     {row.recommendationReason ? <section className="work-card-section">
-      <h4>推奨の理由{row.confidence ? <span className="work-card-confidence">確度 {confidenceNames[row.confidence]}</span> : null}</h4>
+      <h4>{t('推奨の理由', 'Why this is recommended')}{row.confidence ? <span className="work-card-confidence">{t('確度', 'Confidence')} {confidenceNames[row.confidence]}</span> : null}</h4>
       <p className="work-card-prose">{row.recommendationReason}</p>
-    </section> : recommended && !recommendedChoice ? <p className="task-work-text task-work-note"><strong>推奨</strong>{'\n'}{recommended}</p> : null}
+    </section> : recommended && !recommendedChoice ? <p className="task-work-text task-work-note"><strong>{t('推奨', 'Recommended')}</strong>{'\n'}{recommended}</p> : null}
     {row.checks?.length ? <section className="work-card-section">
-      <h4>あなたが確かめる点</h4>
+      <h4>{t('あなたが確かめる点', 'What to check')}</h4>
       <ul className="work-card-checks">{row.checks.map(check => <li key={check}>{check}</li>)}</ul>
     </section> : null}
     {row.prUrl ? <PullRequest url={row.prUrl} sha={row.prHeadSha} /> : null}
     {evidence?.length ? <details className="work-card-evidence">
-      <summary>根拠 {evidence.length}件</summary>
+      <summary>{t('根拠', 'Evidence')} {evidence.length}{t('件', '')}</summary>
       <ul className="task-work-links">{evidence.map(link => <li key={link.url}>
         <a href={link.url} target="_blank" rel="noopener noreferrer">{link.title ?? link.url}</a>
       </li>)}</ul>
     </details> : null}
-    {row.answer ? <p className="task-work-text task-work-answer"><strong>{review ? '差し戻しの理由' : 'あなたの回答'}</strong>{'\n'}{row.answer}</p> : null}
+    {row.answer ? <p className="task-work-text task-work-answer"><strong>{review ? t('差し戻しの理由', 'Reason for returning') : t('あなたの回答', 'Your answer')}</strong>{'\n'}{row.answer}</p> : null}
     {open && review ? <div className="work-card-actions">
       <button type="button" className="ghost-btn is-primary" disabled={busy} onKeyDown={noRepeat} aria-describedby={row.prHeadSha ? `${id}-merge` : undefined}
-        onClick={approveNow}>{keys ? <kbd aria-hidden>A</kbd> : null}{armed?.target === 'approve' ? '取り消せません。もう一度押して確定'
-          : row.prHeadSha ? '承認してマージを任せる' : '承認して完了'}</button>
-      {!writing ? <button type="button" className="ghost-btn" disabled={busy} onClick={openWriting}>{keys ? <kbd aria-hidden>R</kbd> : null}差し戻す</button> : null}
-      {row.prHeadSha ? <p className="task-work-hint" id={`${id}-merge`}>承認すると、Botがこのコミットをマージします。マージすると本番に公開されます。</p> : null}
+        onClick={approveNow}>{keys ? <kbd aria-hidden>A</kbd> : null}{armed?.target === 'approve' ? t('取り消せません。もう一度押して確定', 'This can’t be undone. Tap again to confirm.')
+          : row.prHeadSha ? t('承認してマージを任せる', 'Approve and let the bot merge') : t('承認して完了', 'Approve and complete')}</button>
+      {!writing ? <button type="button" className="ghost-btn" disabled={busy} onClick={openWriting}>{keys ? <kbd aria-hidden>R</kbd> : null}{t('差し戻す', 'Send back')}</button> : null}
+      {row.prHeadSha ? <p className="task-work-hint" id={`${id}-merge`}>{t('承認すると、Botがこのコミットをマージします。マージすると本番に公開されます。', 'Once approved, the bot will merge this commit and deploy it to production.')}</p> : null}
     </div> : null}
     {open && review && !writing && !rejecting ? <details className="work-card-autonomy">
-      <summary>承認と同時に自律ルールを追加（任意）</summary>
-      <label htmlFor={`${id}-autonomy`}>この種は今後聞かずに進めてよい</label>
+      <summary>{t('承認と同時に自律ルールを追加（任意）', 'Add a rule when approving (optional)')}</summary>
+      <label htmlFor={`${id}-autonomy`}>{t('この種は今後聞かずに進めてよい', 'Proceed without asking next time')}</label>
       <input id={`${id}-autonomy`} className="inspector-input" value={autonomyRule} maxLength={300} disabled={busy}
-        placeholder="例: 文言の微修正は確認なしで完了してよい" onChange={event => setAutonomyRule(event.target.value)} />
-      <p className="task-work-hint">入力すると、承認と同時にこのラベルの自律範囲として保存されます。</p>
+        placeholder={t('例: 文言の微修正は確認なしで完了してよい', 'Example: Finish minor copy edits without review')} onChange={event => setAutonomyRule(event.target.value)} />
+      <p className="task-work-hint">{t('入力すると、承認と同時にこのラベルの自律範囲として保存されます。', 'On approval, this will be saved as an autonomy rule for this label.')}</p>
     </details> : null}
     {canPromote && !rejecting ? <label className="work-card-promote">
-      <input type="checkbox" checked={promote} disabled={busy} onChange={event => setPromote(event.target.checked)} /> この回答で実行へ進める（完了は確認）
+      <input type="checkbox" checked={promote} disabled={busy} onChange={event => setPromote(event.target.checked)} /> {t('この回答で実行へ進める（完了は確認）', 'Proceed with this answer and request a final review')}
     </label> : null}
     {open && !review && !freeText && !writing ? <div className="work-card-actions">
-      <button type="button" className="ghost-btn" disabled={busy} onClick={openWriting}>別の答えを書く</button>
+      <button type="button" className="ghost-btn" disabled={busy} onClick={openWriting}>{t('別の答えを書く', 'Write another answer')}</button>
     </div> : null}
     {showForm ? <form className="task-work-reply" onSubmit={submit}>
-      <label htmlFor={`${id}-text`}>{review ? '差し戻しの理由' : '回答'}</label>
+      <label htmlFor={`${id}-text`}>{review ? t('差し戻しの理由', 'Reason for returning') : t('回答', 'Answer')}</label>
       <textarea id={`${id}-text`} ref={textRef} rows={3} className="inspector-note" value={draft} maxLength={8000}
         onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && !freeText) { setWriting(false); cardRef.current?.focus(); } }} required />
       {review ? <label className="work-card-promote">
-        <input type="checkbox" checked={keepAsNorm} disabled={busy} onChange={event => setKeepAsNorm(event.target.checked)} /> この指摘を規範にも残す
+        <input type="checkbox" checked={keepAsNorm} disabled={busy} onChange={event => setKeepAsNorm(event.target.checked)} /> {t('この指摘を規範にも残す', 'Save this feedback as a guideline')}
       </label> : null}
       <div className="work-card-actions">
-        <button type="submit" className="ghost-btn is-primary" disabled={busy || !draft.trim()}>{review ? '差し戻す' : '返信する'}</button>
-        {!freeText ? <button type="button" className="ghost-btn" disabled={busy} onClick={() => { setWriting(false); setDraft(''); }}>やめる</button> : null}
+        <button type="submit" className="ghost-btn is-primary" disabled={busy || !draft.trim()}>{review ? t('差し戻す', 'Send back') : t('返信する', 'Reply')}</button>
+        {!freeText ? <button type="button" className="ghost-btn" disabled={busy} onClick={() => { setWriting(false); setDraft(''); }}>{t('やめる', 'Cancel')}</button> : null}
       </div>
     </form> : null}
     {open ? rejecting
       ? <RejectForm target={{ workId: row.id }} userId={userId} onRejected={onRejected} onCancel={closeRejecting} />
       : <RejectToggle keys={keys} disabled={busy} onClick={openRejecting} /> : null}
     {canReply && awaitsBot && (row.wakeStatus === 'failed' || retryReady) ?
-      <button type="button" className="ghost-btn" disabled={busy} onClick={() => { void run(() => retry(args)); }}>担当Botに再通知</button> : null}
+      <button type="button" className="ghost-btn" disabled={busy} onClick={() => { void run(() => retry(args)); }}>{t('担当Botに再通知', 'Notify assigned bot again')}</button> : null}
     {error ? <p role="alert" className="settings-error">{error}</p> : null}
     <p className="work-card-footer" role="status">{statusText(row, canReply)} · Grok Bot · {formatTime(row.createdAt)}</p>
   </article>;

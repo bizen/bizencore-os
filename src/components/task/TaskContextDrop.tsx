@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useAuth } from '@clerk/clerk-react';
 import { Check, LoaderCircle, Paperclip, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -65,31 +66,31 @@ function DropProvider({ children, auth }: { children: ReactNode; auth?: DropAuth
     const item = latest.current.items[id];
     if (!isLive(item) || item.type !== 'task') return;
     const { files, urls } = readContextDrop(data);
-    const name = item.text.trim() || '無題';
+    const name = item.text.trim() || t('無題', 'Untitled');
     if (batchRef.current) return;
     if (!files.length && !urls.length) {
-      setStatus({ taskId: id, name, busy: false, message: '', errors: ['ファイルまたは http / https のリンクを添付してください。フォルダは添付できません。'] });
+      setStatus({ taskId: id, name, busy: false, message: '', errors: [t('ファイルまたは http / https のリンクを添付してください。フォルダは添付できません。', 'Attach a file or an HTTP or HTTPS link. Folders aren’t supported.')] });
       return;
     }
     if (files.length) {
       const account = latest.current.auth;
       if (!account?.signedIn || !convexUrl) {
-        setStatus({ taskId: id, name, busy: false, message: '', errors: ['ファイル添付にはサインインが必要です。'] });
+        setStatus({ taskId: id, name, busy: false, message: '', errors: [t('ファイル添付にはサインインが必要です。', 'Sign in to attach files.')] });
         return;
       }
       const batch = Symbol(); batchRef.current = batch;
       const isCurrent = () => batchRef.current === batch && latest.current.auth?.signedIn === true &&
         latest.current.auth.userId === account.userId && isLive(latest.current.items[id]);
-      const base = { taskId: id, name, busy: true, message: 'アップロード中', errors: [] as string[] };
+      const base = { taskId: id, name, busy: true, message: t('アップロード中', 'Uploading'), errors: [] as string[] };
       setStatus(base);
       try {
         const result = await uploadTaskFiles({ taskId: id, files, convexUrl, getToken: account.getToken, isCurrent,
           attachmentIds: () => liveAttachments(latest.current.items[id]?.attachments).map(attachment => attachment.id),
           onUploaded: input => taskStore.addAttachment(id, input),
-          onProgress: (current, total) => setStatus(previous => ({ ...base, errors: previous?.errors ?? [], message: `アップロード中（${current}/${total}）` })),
+          onProgress: (current, total) => setStatus(previous => ({ ...base, errors: previous?.errors ?? [], message: t(`アップロード中（${current}/${total}）`, `Uploading (${current}/${total})`) })),
           onErrors: errors => setStatus(previous => ({ ...base, message: previous?.message ?? base.message, errors })),
         });
-        if (isCurrent()) setStatus({ ...base, busy: false, message: `${result.uploaded}件添付しました`, errors: result.errors });
+        if (isCurrent()) setStatus({ ...base, busy: false, message: t(`${result.uploaded}件添付しました`, `Attached ${result.uploaded}`), errors: result.errors });
         else if (batchRef.current === batch) setStatus(null);
       } finally {
         if (batchRef.current === batch) batchRef.current = null;
@@ -104,13 +105,13 @@ function DropProvider({ children, auth }: { children: ReactNode; auth?: DropAuth
         if (attachment.kind !== 'link' || !attachment.url) return false;
         try { return new URL(attachment.url).href === url; } catch { return false; }
       })) continue;
-      if (existing.length >= MAX_ATTACHMENTS) { errors.push(`コンテキストは合計${MAX_ATTACHMENTS}件までです。`); break; }
+      if (existing.length >= MAX_ATTACHMENTS) { errors.push(t(`コンテキストは合計${MAX_ATTACHMENTS}件までです。`, `You can add up to ${MAX_ATTACHMENTS} attachments per task.`)); break; }
       if (taskStore.addAttachment(id, { url })) added++;
-      else { errors.push('リンクを保存できませんでした。保存領域と添付上限を確認してください。'); break; }
+      else { errors.push(t('リンクを保存できませんでした。保存領域と添付上限を確認してください。', 'Couldn’t save the link. Check available storage and attachment limits.')); break; }
       // A link drop is synchronous; the React subscription may not have rendered yet.
       latest.current.items = taskStore.getState().items;
     }
-    setStatus({ taskId: id, name, busy: false, message: added ? `${added}件添付しました` : errors.length ? '' : '添付済みのリンクです', errors });
+    setStatus({ taskId: id, name, busy: false, message: added ? t(`${added}件添付しました`, `Attached ${added}`) : errors.length ? '' : t('添付済みのリンクです', 'Link already attached'), errors });
   };
 
   const handlers = (id: string): TaskDropHandlers => {
@@ -142,7 +143,7 @@ function DropProvider({ children, auth }: { children: ReactNode; auth?: DropAuth
         <span role="status">{status.message}</span>
         {status.errors.length ? <ul className="context-upload-errors context-error" role="alert">{status.errors.map((error, index) => <li key={index}>{error}</li>)}</ul> : null}
       </div>
-      <button type="button" className="icon-btn" onClick={() => setStatus(null)} aria-label="添付の通知を閉じる" title="閉じる"><X size={15} /></button>
+      <button type="button" className="icon-btn" onClick={() => setStatus(null)} aria-label={t('添付の通知を閉じる', 'Dismiss attachment notification')} title={t('閉じる', 'Close')}><X size={15} /></button>
     </div> : null}
   </TaskContextDropContext.Provider>;
 }

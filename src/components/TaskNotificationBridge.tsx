@@ -2,6 +2,7 @@ import { SignedIn, useAuth } from '@clerk/clerk-react';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
+import { language } from '../lib/i18n';
 import { isCloudConfigured } from '../lib/cloudConfig';
 import { notificationDesktop, notificationDeviceId, unsubscribeNotifications } from '../lib/notificationClient';
 
@@ -11,6 +12,12 @@ function Session({ userId }: { userId: string }) {
   const state = useQuery(api.notifications.state, deviceId ? { deviceId } : 'skip');
   const pending = useQuery(api.notifications.pending, deviceId && desktop?.notifyTask ? { deviceId } : 'skip');
   const acknowledge = useMutation(api.notifications.acknowledge);
+  const setLanguage = useMutation(api.notifications.setLanguage);
+  useEffect(() => {
+    if (deviceId && state?.registered && (state.preferences.language ?? 'ja') !== language) {
+      void setLanguage({ deviceId, language }).catch(() => {});
+    }
+  }, [deviceId, state?.registered, state?.preferences.language, setLanguage]);
   const displayed = useRef(new Set<string>());
   const inFlight = useRef(new Set<string>());
   useEffect(() => {

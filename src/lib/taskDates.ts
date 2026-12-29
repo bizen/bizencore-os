@@ -42,3 +42,16 @@ export function isTimeZone(value: string): boolean {
     return false;
   }
 }
+
+// Deadlines are wall-clock values. Keep them in the selected day, even outside the task time zone.
+export function taskDeadlineLabel(date: string, time: string | undefined, language: 'ja' | 'en', today?: string, relative = true): string {
+  const [year, month, day] = date.split('-');
+  const sameYear = year === today?.slice(0, 4);
+  const label = relative && date === today ? (language === 'en' ? 'Today' : '今日')
+    : language === 'en' ? `${Number(month)}/${Number(day)}${sameYear ? '' : '/' + year}`
+    : (sameYear ? date.slice(5) : date).replaceAll('-', '/');
+  if (!time) return label;
+  if (language === 'ja' || !isTimeString(time)) return `${label} ${time}`;
+  const hour = Number(time.slice(0, 2));
+  return `${label} ${hour % 12 || 12}:${time.slice(3)} ${hour < 12 ? 'AM' : 'PM'}`;
+}

@@ -60,7 +60,7 @@ const css = await readFile('src/index.css', 'utf8');
 const script = outputFiles[0].text.replaceAll('</script', '<\\/script');
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 390, height: 844 } });
   const errors = [];
   const requests = [];
   const external = [];

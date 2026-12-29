@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useContext, useLayoutEffect, useRef, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
@@ -82,8 +83,8 @@ export function InspectorDialog({ label, heading, onClose, children }: { label: 
         onPointerUp={event => endDrag(event)}
         onPointerCancel={event => endDrag(event, true)}
         onLostPointerCapture={event => endDrag(event, true)}>
-        <span className="inspector-kicker">{heading ?? '詳細'}</span>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="閉じる（Esc）" title="閉じる（Esc）">
+        <span className="inspector-kicker">{heading ?? t('詳細', 'Details')}</span>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('閉じる（Esc）', 'Close (Esc)')} title={t('閉じる（Esc）', 'Close (Esc)')}>
           <X size={16} aria-hidden />
         </button>
       </div>

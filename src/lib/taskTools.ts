@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { childrenOf, depthOf, isLive, MAX_DEPTH, newId, type Item, type ItemMap } from './taskModel';
 import { attachmentFrom, contextStorageError, liveAttachments, MAX_ATTACHMENTS, updateDocument } from './attachments';
 
@@ -37,11 +38,11 @@ export function selectedRoots(items: ItemMap, ids: string[]): string[] {
 }
 
 export function assignWork(ids: string[], available: WorkAgent[], overrides: Record<string, WorkAgent> = {}): WorkEntry[] {
-  if (!available.length || available.some(agent => !['codex', 'claude'].includes(agent))) throw Error('利用できるエージェントを選択してください');
+  if (!available.length || available.some(agent => !['codex', 'claude'].includes(agent))) throw Error(t('利用できるエージェントを選択してください', "Choose an available agent"));
   let index = 0;
   return ids.map(taskId => {
     const agent = overrides[taskId] ?? available[index++ % available.length];
-    if (!available.includes(agent)) throw Error('指定したエージェントを利用できません');
+    if (!available.includes(agent)) throw Error(t('指定したエージェントを利用できません', "This agent is unavailable"));
     return { taskId, agent, state: 'queued' };
   });
 }
@@ -73,44 +74,48 @@ export function matchesWorkSource(items: ItemMap, id: string, source: unknown): 
 
 export function applyWorkPlan(items: ItemMap, taskId: string, expectedUpdatedAt: number, result: WorkResult, agent: WorkAgent, now: number): ItemMap {
   const parent = items[taskId];
-  if (!isLive(parent) || parent.type !== 'task' || parent.done || parent.filed || parent.updatedAt !== expectedUpdatedAt) throw Error('タスクが更新されました。最新の内容で再提案してください');
-  if (result.status !== 'completed' || !result.steps.length || result.steps.length > 12) throw Error('反映できる分担案がありません');
+  if (!isLive(parent) || parent.type !== 'task' || parent.done || parent.filed || parent.updatedAt !== expectedUpdatedAt) throw Error(t('タスクが更新されました。最新の内容で再提案してください', "The task has changed. Create a new breakdown using the latest details."));
+  if (result.status !== 'completed' || !result.steps.length || result.steps.length > 12) throw Error(t('反映できるブレイクダウンがありません', "No breakdown to apply"));
   const children = childrenOf(items, taskId).filter(item => item.type === 'task');
   const steps = result.steps.map(step => {
-    if (!step.text.trim() || step.text.length > 500 || !['ai', 'human', 'joint'].includes(step.owner) || step.note.length > 4000 || step.completionCriteria.length > 2000) throw Error('分担案の内容を確認してください');
-    if (step.existingTaskId && !children.some(child => child.id === step.existingTaskId)) throw Error('既存サブタスクを確認してください');
+    if (!step.text.trim() || step.text.length > 500 || !['ai', 'human', 'joint'].includes(step.owner) || step.note.length > 4000 || step.completionCriteria.length > 2000) throw Error(t('ブレイクダウンの内容を確認してください', "Check the breakdown details"));
+    if (step.existingTaskId && !children.some(child => child.id === step.existingTaskId)) throw Error(t('既存サブタスクを確認してください', "Check the existing subtask"));
     return { ...step, text: step.text.trim() };
   });
   const next = { ...items };
-  const owners = { ai: 'AI', human: '人間', joint: '共同' };
+  const owners = { ai: 'AI', human: t('人間', "Human"), joint: t('共同', "Shared") };
+  const assignee = t('担当', 'Assignee');
   let order = children.length ? Math.max(...children.map(child => child.order)) + 1 : 0;
   const updatedIds = new Set<string>();
   for (const step of steps) {
     const stepOwner = step.owner === 'joint' ? undefined : step.owner;
     const existing = step.existingTaskId ? next[step.existingTaskId] : children.find(child => child.text.trim() === step.text);
     if (existing) {
-      if (existing.done || updatedIds.has(existing.id)) throw Error('完了済み・重複したサブタスクの分担案を確認してください');
+      if (existing.done || updatedIds.has(existing.id)) throw Error(t('完了済み・重複したサブタスクのブレイクダウンを確認してください', "Check the breakdown for completed or duplicate subtasks"));
       updatedIds.add(existing.id);
-      next[existing.id] = { ...existing, stepOwner, text: step.text, note: `担当: ${owners[step.owner]}${step.note ? `\n${step.note}` : ''}`, completionCriteria: step.completionCriteria || undefined, updatedAt: now };
+      next[existing.id] = { ...existing, stepOwner, text: step.text, note: `${assignee}: ${owners[step.owner]}${step.note ? `\n${step.note}` : ''}`, completionCriteria: step.completionCriteria || undefined, updatedAt: now };
       continue;
     }
-    if (Object.values(next).some(child => isLive(child) && child.parentId === taskId && child.text.trim() === step.text)) throw Error('分担案のタスク名が重複しています');
-    if (depthOf(items, taskId) + 1 > MAX_DEPTH) throw Error('これ以上深いサブタスクは作成できません');
+    if (Object.values(next).some(child => isLive(child) && child.parentId === taskId && child.text.trim() === step.text)) throw Error(t('ブレイクダウンのタスク名が重複しています', "The breakdown contains duplicate task names"));
+    if (depthOf(items, taskId) + 1 > MAX_DEPTH) throw Error(t('これ以上深いサブタスクは作成できません', "You’ve reached the maximum subtask depth"));
     const id = newId();
     next[id] = { id, type: 'task', parentId: taskId, stepOwner, order: order++, text: step.text,
-      note: `担当: ${owners[step.owner]}${step.note ? `\n${step.note}` : ''}`, completionCriteria: step.completionCriteria || undefined,
+      note: `${assignee}: ${owners[step.owner]}${step.note ? `\n${step.note}` : ''}`, completionCriteria: step.completionCriteria || undefined,
       done: false, createdBy: 'ai', createdByClient: agent === 'claude' ? 'Claude Code' : 'Codex', createdAt: now, updatedAt: now };
   }
-  const text = `${result.summary}\n\n${steps.map(step => `### ${step.text}\n担当: ${owners[step.owner]}${step.existingTaskId ? `\n既存タスク: ${step.existingTaskId}` : ''}\n${step.note}\n完了条件: ${step.completionCriteria || '未設定'}`).join('\n\n')}`;
-  const existing = liveAttachments(parent.attachments).find(attachment => attachment.kind === 'text' && attachment.title === 'タスクベース分担');
+  const text = `${result.summary}\n\n${steps.map(step => `### ${step.text}\n${assignee}: ${owners[step.owner]}${step.existingTaskId ? t(`\n既存タスク: ${step.existingTaskId}`, `\nExisting task: ${step.existingTaskId}`) : ''}\n${step.note}\n${t('完了条件', 'Completion criteria')}: ${step.completionCriteria || t('未設定', 'Not set')}`).join('\n\n')}`;
+  // Reuse generated documents across language changes, including the original Japanese title.
+  const existing = liveAttachments(parent.attachments).find(attachment =>
+    attachment.kind === 'text' && attachment.by === 'ai' &&
+    ['タスクベース分担', 'ブレイクダウン', 'Breakdown'].includes(attachment.title ?? ''));
   let attachments;
   if (existing) {
     const updated = updateDocument(existing, { text, mode: 'replace', expectedRevision: existing.revision ?? 0 }, now);
     attachments = parent.attachments!.map(attachment => attachment.id === existing.id ? updated : attachment);
   } else {
-    if (liveAttachments(parent.attachments).length >= MAX_ATTACHMENTS) throw Error('コンテキストの上限に達しています');
-    const document = attachmentFrom({ text, title: 'タスクベース分担' }, 'ai', newId(), now);
-    if (!document) throw Error('分担案を保存できません');
+    if (liveAttachments(parent.attachments).length >= MAX_ATTACHMENTS) throw Error(t('コンテキストの上限に達しています', "Context limit reached"));
+    const document = attachmentFrom({ text, title: t('ブレイクダウン', 'Breakdown') }, 'ai', newId(), now);
+    if (!document) throw Error(t('ブレイクダウンを保存できません', "Couldn’t save the breakdown"));
     attachments = [...(parent.attachments ?? []), document];
   }
   const error = contextStorageError(attachments);

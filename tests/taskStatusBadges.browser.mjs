@@ -35,7 +35,7 @@ const css = await readFile('src/index.css', 'utf8');
 const browser = await chromium.launch();
 try {
   for (const touch of [false, true]) {
-    const page = await browser.newPage({ hasTouch: touch });
+    const page = await browser.newPage({ locale: 'ja-JP', hasTouch: touch });
     await page.route('**/*', route => route.abort());
     await page.setContent(`<style>${css}</style><div id="root"></div>`);
     await page.addScriptTag({ content: outputFiles[0].text });

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 /**
  * ローカル保存（localStorage）を正とするタスクストア。
  * サインインは不要。サインインした場合だけ SyncBridge が Convex と双方向同期する。
@@ -374,7 +375,7 @@ export const taskStore = {
   applyWorkPlan(taskId: string, expectedUpdatedAt: number, result: WorkResult, agent: WorkAgent): void {
     const next = applyWorkPlan(state.items, taskId, expectedUpdatedAt, result, agent, nextStamp());
     const stamped = withPatches(Object.values(next).filter(item => item !== state.items[item.id]));
-    if (!writeNow(stamped)) throw Error('分担案を保存できませんでした');
+    if (!writeNow(stamped)) throw Error(t('ブレイクダウンを保存できませんでした', 'Could not save the breakdown'));
     commit(stamped);
   },
 

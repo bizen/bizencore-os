@@ -30,24 +30,26 @@ async function enqueue(ctx: MutationCtx, device: Device, notice: TaskNotice) {
   return true;
 }
 
-function replyNotice(run: Doc<'agentRuns'>): TaskNotice | undefined {
+function replyNotice(run: Doc<'agentRuns'>, en: boolean): TaskNotice | undefined {
   if (run.purgeAt !== undefined || run.viewedAt !== undefined || run.acceptedAt !== undefined) return;
   const { state } = run;
   if (state !== 'question' && state !== 'result' && state !== 'failed') return;
   return {
     key: `reply:${run._id}:${run.attempt}:${state}`, taskId: run.taskId, expiresAt: run.updatedAt + 86_400_000,
     kind: state === 'result' ? 'botResult' : 'botAction',
-    title: state === 'question' ? 'Botから質問が届きました' : state === 'result' ? 'Botから成果が届きました' : 'Botへの依頼を確認してください',
-    body: '「自分」で確認できます。',
+    title: state === 'question' ? (en ? 'Your agent has a question' : 'Botから質問が届きました')
+      : state === 'failed' ? (en ? 'Check your agent request' : 'Botへの依頼を確認してください')
+      : run.hasPlan ? (en ? 'Your breakdown is ready' : 'ブレイクダウンが届きました')
+      : (en ? 'Your result is ready' : 'Botから成果が届きました'),
+    body: en ? 'Open the Me tab to review.' : '「自分」で確認できます。',
   };
 }
 
 export async function notifyAgentReply(ctx: MutationCtx, run: Doc<'agentRuns'>) {
-  const notice = replyNotice(run);
-  if (!notice) return;
   const devices = await ctx.db.query('notificationDevices').withIndex('by_user', q => q.eq('userId', run.userId)).take(20);
   for (const device of devices) {
-    if (device.preferences[notice.kind]) await enqueue(ctx, device, notice);
+    const notice = replyNotice(run, device.preferences.language === 'en');
+    if (notice && device.preferences[notice.kind]) await enqueue(ctx, device, notice);
   }
 }
 
@@ -57,7 +59,9 @@ async function noticesFor(ctx: QueryCtx, device: Device, timeZone: string, now: 
   const morning = plan.notices.find(notice => notice.kind === 'morning');
   if (morning) {
     const inbox = await officerInbox(ctx, device.userId, false);
-    if (inbox?.pending.length) Object.assign(morning, { inbox: true, title: '受信箱に対応待ちがあります', body: `${inbox.pending.length}件があなたの対応を待っています。` });
+    if (inbox?.pending.length) Object.assign(morning, device.preferences.language === 'en'
+      ? { inbox: true, title: 'Your inbox needs attention', body: `Pending items: ${inbox.pending.length}` }
+      : { inbox: true, title: '受信箱に対応待ちがあります', body: `${inbox.pending.length}件があなたの対応を待っています。` });
   }
   return plan;
 }
@@ -69,7 +73,7 @@ async function currentNotice(ctx: QueryCtx, device: Device, timeZone: string | u
     const run = await ctx.db.query('agentRuns').withIndex('by_user_task', q =>
       q.eq('userId', device.userId).eq('taskId', taskId)).unique();
     if (!run) return;
-    const current = replyNotice(run);
+    const current = replyNotice(run, device.preferences.language === 'en');
     if (!current || current.key !== row.key || current.expiresAt <= now) return;
     const item = await loadItem(ctx, device.userId, taskId);
     if (item?.type !== 'task' || item.deletedAt || item.done || item.filed) return;
@@ -98,6 +102,16 @@ export const state = query({ args: { deviceId: v.string() }, handler: async (ctx
   return { preferences: device?.preferences ?? defaultNotificationPreferences, registered: !!device,
     publicKey: process.env.WEB_PUSH_PUBLIC_KEY ?? null, webPushReady: !!(process.env.WEB_PUSH_PUBLIC_KEY && process.env.WEB_PUSH_PRIVATE_KEY) };
 } });
+
+export const setLanguage = mutation({
+  args: { deviceId: v.string(), language: v.union(v.literal('ja'), v.literal('en')) },
+  handler: async (ctx, { deviceId, language }) => {
+    const device = await deviceFor(ctx, await user(ctx), deviceId);
+    if (device && (device.preferences.language ?? 'ja') !== language) {
+      await ctx.db.patch(device._id, { preferences: { ...device.preferences, language } });
+    }
+  },
+});
 
 export const save = mutation({ args: { deviceId: v.string(), platform: v.union(v.literal('web'), v.literal('desktop')),
   preferences: notificationPreferences, subscription: v.optional(pushSubscription) }, handler: async (ctx, args) => {

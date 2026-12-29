@@ -210,3 +210,24 @@ test('web Bot results push immediately but retries suppress stale or handled rep
   await save(false);
   assert.equal(await deliver(), null);
 });
+
+test('only the registered account can change the language of a pending breakdown notification', async t => {
+  const s = server();
+  t.mock.method(Date, 'now', () => s.now);
+  const run = seedBotReply(s, 'result');
+  run.hasPlan = true;
+  await s.call('save', { deviceId: id, platform: 'desktop', preferences: { ...botPrefs, botResult: true } });
+  await functions.notifyAgentReply(s.ctx, run);
+  const pending = async () => (await s.call('pending', { deviceId: id }))[0];
+  const original = await pending();
+  assert.equal(original.title, 'ブレイクダウンが届きました');
+  s.identify('bob');
+  await s.call('setLanguage', { deviceId: id, language: 'en' });
+  s.identify('alice');
+  assert.deepEqual(await pending(), original);
+  await s.call('setLanguage', { deviceId: id, language: 'en' });
+  const english = await pending();
+  assert.equal(english.title, 'Your breakdown is ready');
+  assert.equal(english.id, original.id);
+  assert.doesNotMatch(JSON.stringify(english), /private/);
+});

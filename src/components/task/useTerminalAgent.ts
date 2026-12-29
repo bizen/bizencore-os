@@ -1,7 +1,8 @@
+import { BEFORE_LANGUAGE_CHANGE, language, t, translateError } from '../../lib/i18n';
 import { useMutation, useQuery } from 'convex/react';
 import type { FunctionArgs, FunctionReturnType } from 'convex/server';
 import { ConvexError } from 'convex/values';
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api } from '../../../convex/_generated/api';
 import type { Item } from '../../lib/taskModel';
 import { taskStore } from '../../lib/taskStore';
@@ -33,23 +34,23 @@ export function useBeforeExpiry(until?: number) {
 }
 
 const presentation = {
-  queued: { state: 'queued', label: '受取待ち' },
-  running: { state: 'queued', label: '作業中' },
-  question: { state: 'waiting', label: '回答待ち' },
-  result: { state: 'result', label: '成果が届きました' },
-  failed: { state: 'failed', label: '要確認' },
+  queued: { state: 'queued', label: t('受取待ち', 'Awaiting pickup') },
+  running: { state: 'queued', label: t('作業中', 'Working') },
+  question: { state: 'waiting', label: t('回答待ち', 'Awaiting answer') },
+  result: { state: 'result', label: t('成果が届きました', 'Result ready') },
+  failed: { state: 'failed', label: t('要確認', 'Needs review') },
   cancelled: { state: 'idle', label: undefined },
 } as const;
 
 export function runStatus(run: Run, dotAuto?: boolean | 'setup') {
   if (run.state === 'queued' && dotAuto !== undefined) {
-    if (!run.requestId) return { state: 'failed', label: '再依頼が必要' } as const;
-    if (dotAuto === 'setup') return { state: 'waiting', label: '設定後に自動送信' } as const;
-    if (!dotAuto) return { state: 'waiting', label: 'Dotの自動受取を設定' } as const;
-    if (!run.delivery) return { state: 'waiting', label: 'Dotに通知する' } as const;
-    if (run.delivery === 'failed') return { state: 'failed', label: '通知失敗' } as const;
-    if (run.delivery === 'pending') return { state: 'queued', label: '通知中' } as const;
-    return { state: 'sent', label: '通知済み・受取待ち' } as const;
+    if (!run.requestId) return { state: 'failed', label: t('再依頼が必要', 'Resend required') } as const;
+    if (dotAuto === 'setup') return { state: 'waiting', label: t('設定後に自動送信', 'Sends after setup') } as const;
+    if (!dotAuto) return { state: 'waiting', label: t('Dotの自動受取を設定', 'Set up Dot delivery') } as const;
+    if (!run.delivery) return { state: 'waiting', label: t('Dotに通知する', 'Notify Dot') } as const;
+    if (run.delivery === 'failed') return { state: 'failed', label: t('通知失敗', 'Notification failed') } as const;
+    if (run.delivery === 'pending') return { state: 'queued', label: t('通知中', 'Notifying') } as const;
+    return { state: 'sent', label: t('通知済み・受取待ち', 'Notified · Awaiting pickup') } as const;
   }
   return presentation[run.state];
 }
@@ -61,6 +62,13 @@ export function useTerminalAgent(account: string | null) {
   const inflight = useRef(new Set<string>());
   // Unsent answers stay in this session, scoped to one account, task and question.
   const answers = useRef(new Map<string, string>());
+  useEffect(() => {
+    const checkDrafts = (event: Event) => {
+      if (answers.current.size) event.preventDefault();
+    };
+    window.addEventListener(BEFORE_LANGUAGE_CHANGE, checkDrafts);
+    return () => window.removeEventListener(BEFORE_LANGUAGE_CHANGE, checkDrafts);
+  }, []);
   const answerKey = (run: Run) => JSON.stringify([account, run.taskId, run.botId, run.attempt, run.headline]);
   const answerFor = (run: Run) => run.state === 'question' ? answers.current.get(answerKey(run)) : undefined;
   function saveAnswer(run: Run, text: string) {
@@ -98,6 +106,7 @@ export function useTerminalAgent(account: string | null) {
     const update = (value: Submission) => setRequests(previous => new Map(previous).set(id, value));
     update({ pending: true });
     const args = { expectedUserId: account, taskId: id, taskVersion: item.updatedAt,
+      ...(language === 'en' ? { language: 'en' as const } : {}),
       expectedAttempt: runs.get(id)?.attempt ?? 0, command };
     try {
       // A new row may still be in SyncBridge's typing debounce. Only retry a confirmed non-submission.
@@ -107,7 +116,7 @@ export function useTerminalAgent(account: string | null) {
         if (taskStore.getState().items[id]?.updatedAt === item.updatedAt) result = await mutate(args);
       }
       if (result === 'sync') {
-        update({ pending: false, error: '同期が終わってからもう一度お試しください。' });
+        update({ pending: false, error: t('同期が終わってからもう一度お試しください。', 'Wait for syncing to finish and try again.') });
         return false;
       }
       const previous = runs.get(id);
@@ -116,7 +125,7 @@ export function useTerminalAgent(account: string | null) {
       return true;
     } catch (error) {
       update({ pending: false, error: error instanceof ConvexError && typeof error.data === 'string'
-        ? error.data : '依頼状況を確認できません。接続を確認してください。' });
+        ? translateError(error.data) : t('依頼状況を確認できません。接続を確認してください。', 'Couldn’t check request status. Check your connection.') });
       return false;
     } finally {
       inflight.current.delete(id);

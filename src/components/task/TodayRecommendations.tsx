@@ -1,3 +1,5 @@
+import { language, t } from '../../lib/i18n';
+import { taskDeadlineLabel } from '../../lib/taskDates';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { todayRecommendations } from '../../lib/todayRecommendations';
@@ -25,7 +27,7 @@ export function TodayRecommendations({ items, todayDate, todayTime }: {
   if (candidates.length === 0 && !hasAdded) return null;
   return (
     <section className="today-recommendations" ref={sectionRef} aria-labelledby="today-recommendations-heading">
-      <h2 id="today-recommendations-heading" tabIndex={-1}>今日の候補</h2>
+      <h2 id="today-recommendations-heading" tabIndex={-1}>{t('今日の候補', 'Suggested for today')}</h2>
       {candidates.length > 0 ? (
         <ul>
           {candidates.map(({ item, context, reason, overdue }, index) => (
@@ -33,12 +35,12 @@ export function TodayRecommendations({ items, todayDate, todayTime }: {
               <div className="today-recommendation-text">
                 <p className="today-recommendation-title">{item.text}</p>
                 <div className="today-recommendation-meta">
-                  <span className={overdue ? 'is-overdue' : undefined}>{reason} · {item.dueDate?.slice(5).replace('-', '/')}{item.dueTime ? ` ${item.dueTime}` : ''}</span>
+                  <span className={overdue ? 'is-overdue' : undefined}>{reason} · {item.dueDate && taskDeadlineLabel(item.dueDate, item.dueTime, language, todayDate, false)}</span>
                   {context ? <span>{context}</span> : null}
                 </div>
               </div>
               <button type="button" className="today-recommendation-add"
-                aria-label={`${item.text}をTodayに追加`} title="Todayに追加"
+                aria-label={t(`${item.text}をTodayに追加`, `Add ${item.text} to Today`)} title={t('Todayに追加', 'Add to Today')}
                 onClick={event => {
                   const current = taskStore.getState().items[item.id];
                   if (!current || current.deletedAt || current.done || isTodayItem(current, todayDate)) return;
@@ -49,7 +51,7 @@ export function TodayRecommendations({ items, todayDate, todayTime }: {
             </li>
           ))}
         </ul>
-      ) : <p className="today-recommendations-empty" role="status">候補をTodayに追加しました。</p>}
+      ) : <p className="today-recommendations-empty" role="status">{t('候補をTodayに追加しました。', 'Suggestions added to Today.')}</p>}
     </section>
   );
 }

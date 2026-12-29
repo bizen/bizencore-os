@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useAuth } from '@clerk/clerk-react';
 import { useQuery } from 'convex/react';
 import { FileUp, Paperclip } from 'lucide-react';
@@ -63,7 +64,7 @@ export function TaskFileInput({ taskId, disabled, attachmentIds, onUploaded }: F
           event.target.value = '';
           void upload(files);
         }}
-        aria-label="ファイルを選ぶ"
+        aria-label={t('ファイルを選ぶ', 'Choose files')}
       />
       <button
         type="button"
@@ -71,12 +72,12 @@ export function TaskFileInput({ taskId, disabled, attachmentIds, onUploaded }: F
         onClick={() => inputRef.current?.click()}
         disabled={disabled || uploading || !isSignedIn}
         aria-busy={uploading}
-        title={!isSignedIn ? 'ファイル添付にはサインインが必要です' : 'ファイルを添付'}
+        title={!isSignedIn ? t('ファイル添付にはサインインが必要です', 'Sign in to attach files') : t('ファイルを添付', 'Attach file')}
       >
         {uploading ? <FileUp size={14} aria-hidden /> : <Paperclip size={14} aria-hidden />}
-        {progress ? `アップロード中（${progress.current}/${progress.total}）` : 'ファイル'}
+        {progress ? t(`アップロード中（${progress.current}/${progress.total}）`, `Uploading (${progress.current}/${progress.total})`) : t('ファイル', 'File')}
       </button>
-      {!isSignedIn ? <span className="inspector-hint">ファイルはサインイン後に追加できます</span> : null}
+      {!isSignedIn ? <span className="inspector-hint">{t('ファイルはサインイン後に追加できます', 'Sign in to add files')}</span> : null}
       {errors.length ? <ul className="context-upload-errors context-error" role="alert">
         {errors.map((error, index) => <li key={index}>{error}</li>)}
       </ul> : null}

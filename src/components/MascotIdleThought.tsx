@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { DesktopHeaderContext } from '../lib/desktopHeader';
 import { DesktopInspectorContext } from '../lib/desktopInspector';
@@ -64,7 +65,7 @@ export function MascotIdleThought({ paused }: { paused: boolean }) {
     current.text.replace(/\p{Cc}/gu, ' ').trim() === thought.title && current.done === (thought.kind === 'joy'));
   if (!thought || paused || !valid) return null;
   const content = <>{thought.title ? <><span className="mascot-thought-title">「{thought.title}」</span><span>{thought.ending.replace(/^、/, '')}</span></> : thought.ending}</>;
-  return thought.taskId ? <button type="button" className="mascot-thought mascot-idle-thought" aria-label={`${thought.title}${thought.ending} タスクを開く`}
+  return thought.taskId ? <button type="button" className="mascot-thought mascot-idle-thought" aria-label={`${thought.title}${thought.ending} ${t('タスクを開く', 'Open task')}`}
     onClick={() => {
       const id = thought.taskId!;
       setThought(null);

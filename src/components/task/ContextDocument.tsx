@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { Check, Copy, Download, FileText, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -66,18 +67,18 @@ export function ContextDocumentViewer({ document, onClose }: { document: Context
       <div className="context-document-shell">
         <header className="context-document-header">
           <div className="context-document-heading"><FileText size={18} aria-hidden /><h2 id={titleId}>{document.title}</h2></div>
-          <button type="button" className="icon-btn" aria-label="資料を閉じる" title="閉じる" onClick={onClose} autoFocus><X size={18} /></button>
+          <button type="button" className="icon-btn" aria-label={t('資料を閉じる', 'Close document')} title={t('閉じる', 'Close')} onClick={onClose} autoFocus><X size={18} /></button>
         </header>
         <div className="context-document-toolbar">
-          <button type="button" className="icon-btn" aria-label="本文をコピー" title="本文をコピー" onClick={async () => {
+          <button type="button" className="icon-btn" aria-label={t('本文をコピー', 'Copy text')} title={t('本文をコピー', 'Copy text')} onClick={async () => {
             try { await navigator.clipboard.writeText(document.text); setCopied(true); setError(''); }
-            catch { setCopied(false); setError('コピーできませんでした。ファイルとしてダウンロードできます。'); }
+            catch { setCopied(false); setError(t('コピーできませんでした。ファイルとしてダウンロードできます。', 'Couldn’t copy. You can download the file instead.')); }
           }}>{copied ? <Check size={17} /> : <Copy size={17} />}</button>
-          <button type="button" className="context-download" aria-label="Markdownをダウンロード" title="Markdownをダウンロード" onClick={() => downloadDocument(document, 'md')}><Download size={15} />.md</button>
-          <button type="button" className="context-download" aria-label="テキストをダウンロード" title="テキストをダウンロード" onClick={() => downloadDocument(document, 'txt')}><Download size={15} />.txt</button>
-          <span role="status" className="context-document-status">{error || (copied ? 'コピーしました' : '')}</span>
+          <button type="button" className="context-download" aria-label={t('Markdownをダウンロード', 'Download Markdown')} title={t('Markdownをダウンロード', 'Download Markdown')} onClick={() => downloadDocument(document, 'md')}><Download size={15} />.md</button>
+          <button type="button" className="context-download" aria-label={t('テキストをダウンロード', 'Download text')} title={t('テキストをダウンロード', 'Download text')} onClick={() => downloadDocument(document, 'txt')}><Download size={15} />.txt</button>
+          <span role="status" className="context-document-status">{error || (copied ? t('コピーしました', 'Copied') : '')}</span>
         </div>
-        <article className="context-document-content" tabIndex={0} aria-label="資料の本文">
+        <article className="context-document-content" tabIndex={0} aria-label={t('資料の本文', 'Document text')}>
           <DocumentBody text={document.text} />
         </article>
       </div>
@@ -88,7 +89,7 @@ export function ContextDocumentViewer({ document, onClose }: { document: Context
 export function ContextDocument({ document }: { document: ContextDocumentData }) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className="context-document-preview" aria-label={`${document.title}の全文を開く`} onClick={() => setOpen(true)}>
+    <button type="button" className="context-document-preview" aria-label={t(`${document.title}の全文を開く`, `Read all of ${document.title}`)} onClick={() => setOpen(true)}>
       <span className="context-title">{document.title}</span>
       <span className="context-text">{document.text}</span>
     </button>

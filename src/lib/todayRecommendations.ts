@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { isDateString, isTimeString } from './taskDates';
 import { flattenAll, flattenToday, type Item, type ItemMap } from './taskModel';
 
@@ -31,7 +32,7 @@ export function todayRecommendations(items: ItemMap, todayDate: string, todayTim
     const overdue = item.dueDate < todayDate || (item.dueDate === todayDate &&
       !!item.dueTime && isTimeString(item.dueTime) && item.dueTime < todayTime);
     const days = Math.round((Date.parse(`${item.dueDate}T12:00:00Z`) - Date.parse(`${todayDate}T12:00:00Z`)) / 86_400_000);
-    const reason = overdue ? '期限超過' : days === 0 ? '今日締切' : days === 1 ? '明日締切' : `${days}日後締切`;
+    const reason = overdue ? t('期限超過', 'Overdue') : days === 0 ? t('今日締切', 'Due today') : days === 1 ? t('明日締切', 'Due tomorrow') : t(`${days}日後締切`, `Due in ${days} days`);
     candidates.push({ item, context, reason, overdue });
     for (let index = 0; index < depth; index++) candidateParents.add(ancestors[index].id);
   }

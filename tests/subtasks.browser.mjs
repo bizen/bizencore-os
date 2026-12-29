@@ -4,7 +4,7 @@ import { html } from './terminalFixture.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 320, height: 635 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 320, height: 635 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
   page.setDefaultTimeout(4000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -88,7 +88,7 @@ try {
       ...item, type: 'task', done: false, parentId: order ? 'plan' : null, order, createdAt: 1, updatedAt: 1,
     }) })));
     window.updateDrafts([
-      { taskId: 'plan', state: 'result', planApplied: true, hasPlan: true, headline: '分担案' },
+      { taskId: 'plan', state: 'result', planApplied: true, hasPlan: true, headline: 'ブレイクダウン' },
       { taskId: 'a', state: 'running', headline: '調査中' },
       { taskId: 'e', state: 'question', headline: '紹介先は？' },
     ]);

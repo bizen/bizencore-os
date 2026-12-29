@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useQuery } from 'convex/react';
 import { activitiesByTask, taskTurn, type AgentInbox } from '../../lib/taskActivity';
@@ -30,9 +31,9 @@ export type ListActions = {
 };
 
 const views = [
-  { id: 'all', name: 'ぜんぶ', icon: ListChecks },
-  { id: 'mine', name: '自分', icon: UserRound },
-  { id: 'delegated', name: 'エージェント', icon: Send },
+  { id: 'all', name: t('ぜんぶ', 'All'), icon: ListChecks },
+  { id: 'mine', name: t('自分', 'Me'), icon: UserRound },
+  { id: 'delegated', name: t('エージェント', 'Agents'), icon: Send },
 ] as const;
 type Lens = typeof views[number]['id'];
 
@@ -237,16 +238,16 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
 
   return <div className="todo" data-editing={editing || undefined} data-batch={batch.active || undefined}>
     {batch.active ? batch.header : <header className="todo-header">
-      {editing ? <button className="todo-finish" type="button" onClick={onEdit}><Check size={18} />編集を終了</button> :
-        <button type="button" className="todo-round" aria-label={view === 'all' ? 'リストを選択' : '一覧に戻る'}
+      {editing ? <button className="todo-finish" type="button" onClick={onEdit}><Check size={18} />{t('編集を終了', 'Done')}</button> :
+        <button type="button" className="todo-round" aria-label={view === 'all' ? t('リストを選択', 'Choose list') : t('一覧に戻る', 'Back to all tasks')}
           onClick={() => view === 'all' ? picker.current?.showModal() : onView('all')}>
           {view === 'all' ? <ListFilter size={23} /> : <ChevronLeft size={26} strokeWidth={2.3} />}
         </button>}
-      {editing && <button className="edit-lists" aria-label="リストを選択" type="button" onClick={() => picker.current?.showModal()}>
-        <Tag size={18} /><span>{label?.text.trim() || 'リスト'}</span>
+      {editing && <button className="edit-lists" aria-label={t('リストを選択', 'Choose list')} type="button" onClick={() => picker.current?.showModal()}>
+        <Tag size={18} /><span>{label?.text.trim() || t('リスト', 'Lists')}</span>
       </button>}
       {!editing && (pairing || agent?.settingUp) && <button className="bot-resume" type="button"
-        onClick={() => connections.current?.showModal()}><CircleDot size={17} />Dotの設定を続ける</button>}
+        onClick={() => connections.current?.showModal()}><CircleDot size={17} />{t('Dotの設定を続ける', 'Finish Dot setup')}</button>}
       <AppUpdateButton />
       <details ref={menu} className="todo-options" onKeyDown={event => {
         if (event.key === 'Escape') {
@@ -254,45 +255,45 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
           event.currentTarget.querySelector('summary')?.focus();
         }
       }}>
-        <summary className="todo-round" aria-label="リストのメニュー"><Ellipsis size={25} strokeWidth={2.7} /></summary>
-        <nav aria-label="リストの操作" onClick={event => {
+        <summary className="todo-round" aria-label={t('リストのメニュー', 'List menu')}><Ellipsis size={25} strokeWidth={2.7} /></summary>
+        <nav aria-label={t('リストの操作', 'List actions')} onClick={event => {
           const action = (event.target as Element).closest('button, a');
           if (menu.current && action?.parentElement === event.currentTarget) menu.current.open = false;
         }}>
           {!editing && <>
-            <button type="button" onClick={onSearch}><Search />検索</button>
-            <button type="button" onClick={() => today ? switchTo('all') : onView('today')}><CalendarDays />{today ? 'すべてのタスク' : '今日のタスク'}</button>
-            <button type="button" onClick={() => { setPanel(null); batch.start(); }}><ListChecks />一括編集</button>
-            <button type="button" onClick={onEdit}><ListTree />階層・ボード編集</button>
+            <button type="button" onClick={onSearch}><Search />{t('検索', 'Search')}</button>
+            <button type="button" onClick={() => today ? switchTo('all') : onView('today')}><CalendarDays />{today ? t('すべてのタスク', 'All tasks') : t('今日のタスク', 'Today’s tasks')}</button>
+            <button type="button" onClick={() => { setPanel(null); batch.start(); }}><ListChecks />{t('一括編集', 'Edit tasks')}</button>
+            <button type="button" onClick={onEdit}><ListTree />{t('階層・ボード編集', 'Edit outline & board')}</button>
           </>}
-          {agent?.ready && <button type="button" aria-label="自分のBot" onClick={() => connections.current?.showModal()}>
-            <CircleDot />自分のBot{agent.dot && !agent.automatic && <span className="bot-continue">設定を続ける</span>}
+          {agent?.ready && <button type="button" aria-label={t('自分のBot', 'My bots')} onClick={() => connections.current?.showModal()}>
+            <CircleDot />{t('自分のBot', 'My bots')}{agent.dot && !agent.automatic && <span className="bot-continue">{t('設定を続ける', 'Finish setup')}</span>}
           </button>}
           {agent?.quick && <button type="button" onClick={() => agent.remember(null)}>
-            <CircleDot />スワイプ時に毎回確認する</button>}
-          {inbox && <Link to="/inbox"><InboxIcon />受信箱（{inbox.pending.length}）</Link>}
-          <button type="button" onClick={openSettings}><Settings2 />設定</button>
+            <CircleDot />{t('スワイプ時に毎回確認する', 'Confirm each swipe')}</button>}
+          {inbox && <Link to="/inbox"><InboxIcon />{t(`受信箱（${inbox.pending.length}）`, `Inbox (${inbox.pending.length})`)}</Link>}
+          <button type="button" onClick={openSettings}><Settings2 />{t('設定', 'Settings')}</button>
           {isCloudConfigured && <div className="todo-account"><AppHeaderAuth /></div>}
         </nav>
       </details>
     </header>}
-    {agent?.ready && <dialog className="todo-sheet" ref={connections} aria-label="自分のBot"
+    {agent?.ready && <dialog className="todo-sheet" ref={connections} aria-label={t('自分のBot', 'My bots')}
       onClick={event => { if (event.target === event.currentTarget) connections.current?.close(); }}>
       <div>
-        <header>自分のBot<button type="button" className="todo-round" aria-label="閉じる" onClick={() => connections.current?.close()}><X size={19} /></button></header>
+        <header>{t('自分のBot', 'My bots')}<button type="button" className="todo-round" aria-label={t('閉じる', 'Close')} onClick={() => connections.current?.close()}><X size={19} /></button></header>
         <BotConnections agent={agent} />
       </div>
     </dialog>}
-    <dialog className="todo-sheet todo-picker" ref={picker} aria-label="リスト" onClick={event => {
+    <dialog className="todo-sheet todo-picker" ref={picker} aria-label={t('リスト', 'Lists')} onClick={event => {
       if (event.target === event.currentTarget) picker.current?.close();
     }}>
       <div>
-        <header>リスト<button type="button" className="todo-round" aria-label="閉じる" onClick={() => picker.current?.close()}><X size={19} /></button></header>
+        <header>{t('リスト', 'Lists')}<button type="button" className="todo-round" aria-label={t('閉じる', 'Close')} onClick={() => picker.current?.close()}><X size={19} /></button></header>
         <form method="dialog">
-          <button type="submit" onClick={() => switchTo('all')}><ListChecks />ぜんぶ{current === 'all' && <Check />}</button>
-          <button type="submit" onClick={() => onView('today')}><CalendarDays />今日{today && <Check />}</button>
+          <button type="submit" onClick={() => switchTo('all')}><ListChecks />{t('ぜんぶ', 'All')}{current === 'all' && <Check />}</button>
+          <button type="submit" onClick={() => onView('today')}><CalendarDays />{t('今日', 'Today')}{today && <Check />}</button>
           {labels.map(item => <button key={item.id} type="submit" onClick={() => onView(`label:${item.id}`)}>
-            <Tag />{item.text.trim() || '無題のラベル'}{label?.id === item.id && <Check />}
+            <Tag />{item.text.trim() || t('無題のラベル', 'Untitled label')}{label?.id === item.id && <Check />}
           </button>)}
         </form>
       </div>
@@ -300,9 +301,9 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
     {!editing && <>
       {!batch.active && <ViewBar unread={unread.size} current={view === 'all' ? lens : null} counts={counts} onChange={switchTo} />}
       {(batch.active || view !== 'all') && <h1><b key={view}>
-        {label ? label.text.trim() || '無題のラベル' : today ? '今日' : views.find(v => v.id === lens)?.name}
+        {label ? label.text.trim() || t('無題のラベル', 'Untitled label') : today ? t('今日', 'Today') : views.find(v => v.id === lens)?.name}
       </b>{!batch.active && <Remaining value={remaining} />}</h1>}
-      {batch.active && !tasks.length && <p className="todo-empty">選択できるタスクがありません。</p>}
+      {batch.active && !tasks.length && <p className="todo-empty">{t('選択できるタスクがありません。', 'No tasks to select.')}</p>}
       {tasks.length > 0 && <ReplyList key={current} unread={current === 'mine' && !batch.active ? unread : undefined}>
         {tasks.map(({ item }, index) => {
           const parent = item.parentId ? items[item.parentId] : undefined;
@@ -352,7 +353,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
                 botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />}
               {draft}
               {!selected && !showDraft && <div className="bot-connect-inline">
-                {agent?.ready && <details><summary>自分のBotを接続</summary><BotConnections agent={agent} /></details>}
+                {agent?.ready && <details><summary>{t('自分のBotを接続', 'Connect a bot')}</summary><BotConnections agent={agent} /></details>}
                 <CopyBotTask item={item} />
               </div>}
               {!selected && !showDraft && <TaskHandoff item={item} items={items} />}
@@ -363,9 +364,9 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
     <Composer today={today || current === 'mine'} todayDate={todayDate} parentId={label?.id ?? null} hidden={editing || batch.active || current === 'delegated'} />
     {batch.controls}
     {!editing && !batch.active && !tasks.length && <p className="todo-empty">
-      {current === 'mine' ? 'ここに書くか、「ぜんぶ」からタスクを開いて「今日」を選べます。'
-        : current === 'delegated' ? '右スワイプでエージェントに任せたタスクがここに並びます。質問や成果は「自分」に届きます。'
-        : '右スワイプでBotに依頼、左スワイプで削除できます。'}
+      {current === 'mine' ? t('ここに書くか、「ぜんぶ」からタスクを開いて「今日」を選べます。', 'Add a task here or open a task in All and choose Today.')
+        : current === 'delegated' ? t('右スワイプでエージェントに任せたタスクがここに並びます。質問や成果は「自分」に届きます。', 'Swipe right to send tasks to an agent. Find questions and results in Me.')
+        : t('右スワイプでBotに依頼、左スワイプで削除できます。', 'Swipe right to send to a bot or left to delete.')}
     </p>}
     {!editing && !batch.active && !counts.all && !tasks.length && !agent?.bots.length && !pairing &&
       (current === 'mine' || current === 'delegated') &&
@@ -380,7 +381,7 @@ function ViewBar({ current, counts, unread, onChange }: {
   const drag = useRef<{ pointer: number; start: number; left: number; step: number; moved: boolean } | null>(null);
   const skipClick = useRef(false);
 
-  return <nav className="todo-views" aria-label="タスクの表示" data-view={current}
+  return <nav className="todo-views" aria-label={t('タスクの表示', 'Task views')} data-view={current}
     onPointerMove={event => {
       const gesture = drag.current;
       if (!gesture || gesture.pointer !== event.pointerId) return;
@@ -403,7 +404,7 @@ function ViewBar({ current, counts, unread, onChange }: {
       drag.current = null;
     }}>
     {views.map(({ id, name, icon: Icon }, index) => <button type="button" key={id} aria-pressed={current === id}
-      aria-label={name} aria-description={`残り${counts[id]}件` + (id === 'mine' && unread ? `、未読${unread}件` : '')}
+      aria-label={name} aria-description={t(`残り${counts[id]}件`, `${counts[id]} remaining`) + (id === 'mine' && unread ? t(`、未読${unread}件`, `, ${unread} unread`) : '')}
       data-unread={id === 'mine' && unread > 0 && current !== 'mine' || undefined}
       onPointerDown={event => {
         if (!event.isPrimary || event.button !== 0) return;
@@ -424,7 +425,7 @@ function Remaining({ value }: { value: number }) {
   const [count, setCount] = useState({ current: value, previous: value });
   if (count.current !== value) setCount({ current: value, previous: count.current });
   return <span aria-live="polite" aria-atomic="true">
-    <span key={value} className="todo-digits" data-down={value < count.previous || undefined} aria-label={`残り${value}件`}>
+    <span key={value} className="todo-digits" data-down={value < count.previous || undefined} aria-label={t(`残り${value}件`, `${value} remaining`)}>
       {value !== count.previous && <i aria-hidden="true" data-value={count.previous} />}
       {value}
     </span>
@@ -469,12 +470,12 @@ function Composer({ today, todayDate, parentId, hidden }: { today: boolean; toda
     }}>
     <label className="todo-compose-title">
       <span className="todo-ring" aria-hidden />
-      <textarea ref={input} rows={1} placeholder={today ? '今日やること' : '新しいタスク'} aria-label="新しいタスク" enterKeyHint="done"
+      <textarea ref={input} rows={1} placeholder={today ? t('今日やること', 'What’s on for today?') : t('新しいタスク', 'New task')} aria-label={t('新しいタスク', 'New task')} enterKeyHint="done"
         value={title} onChange={event => setTitle(event.target.value)} />
     </label>
-    <input className="todo-compose-note" placeholder="メモを追加" aria-label="新しいタスクのメモ"
+    <input className="todo-compose-note" placeholder={t('メモを追加', 'Add a note')} aria-label={t('新しいタスクのメモ', 'Note for new task')}
       enterKeyHint="done" value={note} onChange={event => setNote(event.target.value)} />
-    <button type="submit" aria-label="タスクを追加" disabled={!title.trim()}
+    <button type="submit" aria-label={t('タスクを追加', 'Add task')} disabled={!title.trim()}
       onMouseDown={event => event.preventDefault()}>
       <ArrowUp size={21} strokeWidth={2.5} aria-hidden />
     </button>
@@ -512,7 +513,7 @@ function AgentPanel({ item, children, onClose }: { item: Item; children: React.R
   }, [close]);
   return <div ref={panel} role="dialog" className="todo-panel" aria-label="Agent">
     <div>
-      <header><CircleDot size={21} />Agent<button type="button" className="todo-round" aria-label="閉じる" onClick={close}><X size={18} /></button></header>
+      <header><CircleDot size={21} />Agent<button type="button" className="todo-round" aria-label={t('閉じる', 'Close')} onClick={close}><X size={18} /></button></header>
       <span className="todo-sub">{item.text}</span>
       {children}
     </div>

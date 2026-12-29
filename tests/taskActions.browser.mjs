@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
@@ -42,10 +41,10 @@ const { outputFiles } = await build({
     ` }));
   } }],
 });
-const css = await readFile('src/index.css', 'utf8');
+const css = (await build({ entryPoints: ['src/index.css'], bundle: true, write: false })).outputFiles[0].text;
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage({ viewport: { width: 1100, height: 850 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1100, height: 850 } });
   const errors = [], external = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => {

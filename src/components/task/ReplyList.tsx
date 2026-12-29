@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { ArrowUp } from 'lucide-react';
 import { Component, createRef, type ReactNode } from 'react';
 
@@ -36,7 +37,7 @@ export class ReplyList extends Component<Props, { jump: string | null }> {
         target?.focus({ preventScroll: true });
         target?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
         this.setState({ jump: null });
-      }}><ArrowUp size={16} />新しい返信</button>}
+      }}><ArrowUp size={16} />{t('新しい返信', 'New replies')}</button>}
       <ul className="todo-list" ref={this.list}>{this.props.children}</ul>
     </>;
   }

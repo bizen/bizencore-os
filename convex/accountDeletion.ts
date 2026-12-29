@@ -31,7 +31,7 @@ export const request = action({
     handler: async (ctx, args): Promise<{ phase: 'data' | 'identity' | 'complete' }> => {
         const identity = await ctx.auth.getUserIdentity();
         if (!identity || identity.subject !== args.expectedAccountId) throw new ConvexError('アカウントが変わりました。サインインを確認してください。');
-        if (args.confirmation !== '削除') throw new ConvexError('確認欄に「削除」と入力してください。');
+        if (args.confirmation !== '削除' && args.confirmation !== 'DELETE') throw new ConvexError('確認欄に「削除」と入力してください。');
         const existing = await ctx.runQuery(internal.accountDeletion.job, { userId: identity.subject });
         if (existing) return { phase: existing.phase };
         // Validate the backend key against the authenticated account before any destructive write.

@@ -43,7 +43,7 @@ const { outputFiles } = await build({
 const css = await readFile('src/index.css', 'utf8');
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'ja-JP' });
   await page.route('**/*', (route) => route.abort());
   await page.setContent(`<style>${css}</style><div id="root"></div>`);
   await page.addScriptTag({ content: outputFiles[0].text });

@@ -740,3 +740,19 @@ test('dismissed plans cannot enqueue work and the single original task is reusab
   assert.equal(await bot.claim(), null);
   assert.equal(await submit(1), 'ok');
 });
+
+test('English breakdown instructions preserve original text and support plain text step owners', async t => {
+  const { alice, bot } = await setup(t);
+  await alice.mutation(api.agent.submit, { ...target, taskVersion: 1, expectedAttempt: 0, language: 'en',
+    command: { kind: 'start', botId: bot.id, planOnly: true } });
+  const job = await bot.claim();
+  assert.equal(job.title, '案内文を書く');
+  assert.equal(job.language, 'en');
+  assert.match(job.instructions, /Do not start work/);
+  await bot.report(1, { ...result, body: '[AI] Research\n[Me] Choose\n[AI later] Draft' });
+  assert.deepEqual((await alice.query(api.agent.detail, target)).steps, [
+    { text: 'Research', owner: 'ai', ready: true },
+    { text: 'Choose', owner: 'human', ready: false },
+    { text: 'Draft', owner: 'ai', ready: false },
+  ]);
+});

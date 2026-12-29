@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { ChevronUp, Trash2, Undo2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Dispatch, type SetStateAction } from 'react';
 import { taskStore } from '../../lib/taskStore';
@@ -64,7 +65,7 @@ export function DeletionStack({ cards, setCards }: {
   if (!visible.length) return null;
   return <div className="deletion-space" data-expanded={expanded || undefined}
     style={{ '--cards': Math.max(1, Math.min(active.length, 3)) } as CSSProperties}>
-    <div className="deletion-stack" ref={list} role="region" aria-label="削除の取り消し">
+    <div className="deletion-stack" ref={list} role="region" aria-label={t('削除の取り消し', 'Undo deletion')}>
       {visible.map((card, index) => {
         const depth = active.indexOf(card);
         const hidden = !!card.leaving || (!expanded && depth > 0);
@@ -74,7 +75,7 @@ export function DeletionStack({ cards, setCards }: {
           <DeletionCard card={card} front={depth === 0} restore={restore}>
             {depth === 0 && active.length > 1 && <button type="button" className="deletion-toggle"
               aria-expanded={expanded} onClick={() => setExpandedFor(expanded ? undefined : front)}>
-              {expanded ? '閉じる' : 'ほか' + (active.length - 1) + '件'}<ChevronUp size={14} />
+              {expanded ? t('閉じる', 'Close') : t(`ほか${active.length - 1}件`, `${active.length - 1} more`)}<ChevronUp size={14} />
             </button>}
           </DeletionCard>
         </div>;
@@ -87,7 +88,7 @@ function DeletionCard({ card, front, restore, children }: {
   card: DeletionNotice; front: boolean; restore: (card: DeletionNotice, now: number) => void; children: React.ReactNode;
 }) {
   const blocked = taskStore.deletionStatus(card.rev) === 'blocked';
-  const message = blocked ? '先に親タスクを戻してください' : card.count === 1 ? '削除しました' : card.count + '件を削除しました';
+  const message = blocked ? t('先に親タスクを戻してください', 'Restore the parent task first') : card.count === 1 ? t('削除しました', 'Task deleted') : t(`${card.count}件を削除しました`, `${card.count} tasks deleted`);
   return <div className="deletion-card" data-front={front || undefined}>
       <span className="deletion-clock" aria-hidden="true">
         <svg viewBox="0 0 36 36" key={card.renewed} style={{ animationDuration: (expires(card) - (card.renewed ?? card.created)) + 'ms' }}>
@@ -100,6 +101,6 @@ function DeletionCard({ card, front, restore, children }: {
         {children}
       </span>
       <button type="button" className="deletion-undo" aria-describedby={'deletion-' + card.rev} disabled={blocked}
-        onClick={() => restore(card, Date.now())}><Undo2 size={17} />元に戻す</button>
+        onClick={() => restore(card, Date.now())}><Undo2 size={17} />{t('元に戻す', 'Undo')}</button>
   </div>;
 }

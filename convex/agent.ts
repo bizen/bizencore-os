@@ -225,13 +225,13 @@ async function selectedHandoffs(ctx: QueryCtx, userId: string, taskId: string, r
 }
 
 export const submit = mutation({
-    args: { ...target, taskVersion: v.number(), expectedAttempt: v.number(), command: v.union(
+    args: { ...target, taskVersion: v.number(), expectedAttempt: v.number(), language: v.optional(v.literal('en')), command: v.union(
         v.object({ kind: v.literal('start'), botId: v.id('agentBots'), sharedIds: v.optional(v.array(v.string())),
             planOnly: v.optional(v.boolean()), handoffs: v.optional(handoffRefs) }), v.object({ kind: v.literal('retry') }),
         v.object({ kind: v.literal('answer'), text: v.string() }), v.object({ kind: v.literal('revise'), text: v.string() }),
         v.object({ kind: v.literal('cancel') }),
     ) },
-    handler: async (ctx, { expectedUserId: userId, taskId, taskVersion, expectedAttempt, command }) => {
+    handler: async (ctx, { expectedUserId: userId, taskId, taskVersion, expectedAttempt, language, command }) => {
         await requireOwner(ctx, userId);
         const run = await runFor(ctx, userId, taskId);
         if (run?.purgeAt || (run?.attempt ?? 0) !== expectedAttempt) throw new ConvexError('別の画面で依頼が更新されました。');
@@ -254,7 +254,7 @@ export const submit = mutation({
         const content = run && await ctx.db.get(run.contentId);
         if (run && content?.userId !== userId) throw new ConvexError('依頼が見つかりません。');
         const reset = command.kind === 'start';
-        if (run?.planApplied && !reset) throw new ConvexError('すでに分担を確定しています。');
+        if (run?.planApplied && !reset) throw new ConvexError('すでにブレイクダウンを確定しています。');
         if (!reset && run?.taskVersion !== taskVersion) throw new ConvexError(changed);
         if (reset && run?.taskVersion === taskVersion && !run.planApplied && run.state !== 'cancelled' && await ctx.db.get(run.botId)) throw new ConvexError('すでに依頼があります。');
         if (command.kind === 'retry' && run?.state !== 'failed') throw new ConvexError('再試行できません。');
@@ -280,7 +280,7 @@ export const submit = mutation({
             }
         }
         const contentId = run?.contentId ?? await ctx.db.insert('agentContent', { userId, answers });
-        await ctx.db.patch(contentId, { answers, revision, sharedIds, context: undefined, choices: undefined,
+        await ctx.db.patch(contentId, { language: reset ? language : content?.language, answers, revision, sharedIds, context: undefined, choices: undefined,
             handoffs: refs, steps: undefined, childIds: undefined, parentTitle: reset ? undefined : content?.parentTitle,
             resources: undefined, draft: reset ? undefined : content?.draft,
             previousTimes: run ? [...(content?.previousTimes ?? []), timing(run)].slice(-50) : undefined });
@@ -300,11 +300,11 @@ export const approvePlan = mutation({
         const content = await ctx.db.get(run.contentId);
         if (content?.userId !== userId) throw new ConvexError(changed);
         const approved = parseSteps(steps);
-        if (!approved) throw new ConvexError('作業名は重複なしで1〜300文字、分担は1〜10件にしてください。');
+        if (!approved) throw new ConvexError('作業名は重複なしで1〜300文字、サブタスクは1〜10件にしてください。');
         if (run.planApplied) {
             if (content.childIds && content.steps?.length === approved.length && content.steps.every((step, i) =>
                 step.text === approved[i].text && step.owner === approved[i].owner && step.ready === approved[i].ready)) return content.childIds;
-            throw new ConvexError('別の画面で分担が確定しました。');
+            throw new ConvexError('別の画面でブレイクダウンが確定しました。');
         }
         const items = await loadItems(ctx, userId);
         const byId = new Map(items.map(item => [item.id, item]));
@@ -331,7 +331,7 @@ export const approvePlan = mutation({
             await writeItem(ctx, userId, { id, type: 'task', text: step.text, parentId: taskId, order: order++,
                 done: false, createdBy: 'user', createdAt: now, updatedAt: stamp, stepOwner: step.owner });
             if (step.ready && bot) {
-                const contentId = await ctx.db.insert('agentContent', { userId, answers: [], parentTitle: parent.text });
+                const contentId = await ctx.db.insert('agentContent', { userId, answers: [], language: content.language, parentTitle: parent.text });
                 await queueAttempt(ctx, bot, id, stamp, contentId, now);
             }
         }
@@ -477,7 +477,10 @@ export const claim = internalMutation({
         const now = Date.now();
         await ctx.db.patch(run._id, { state: 'running', fileKey, updatedAt: now, times: { ...timing(run), claimedAt: now } });
         return { job: {
-            ...(run.planOnly ? { planOnly: true, instructions: '分担案だけを提案し、作業は開始しない。kind=result、bodyに要約、stepsに最大10件の{text,owner,ready}を返す。ownerはhumanかai。readyは今すぐ独立して着手できるaiの作業だけtrue。判断・応募・送信はhumanに残す。stepsが利用できない場合はbodyの各行を[自分]、[AI]、[AI・後で]のいずれかで始める。' } : {}),
+            ...(content.language === 'en' ? { language: 'en' } : {}),
+            ...(run.planOnly ? { planOnly: true, instructions: content.language === 'en'
+                ? 'Propose a breakdown in English only. Do not start work. Return kind=result, a summary in body, and up to 10 steps with {text,owner,ready}. Use owner human or ai. Set ready only for independent AI work that can start immediately. Reserve decisions, applications and sending for the human. If steps are unavailable, prefix each body line with [Me], [AI] or [AI later].'
+                : 'ブレイクダウンのみ提案し、作業は開始しない。kind=result、bodyに要約、stepsに最大10件の{text,owner,ready}を返す。ownerはhumanかai。readyは今すぐ独立して着手できるaiの作業だけtrue。判断・応募・送信はhumanに残す。stepsが利用できない場合はbodyの各行を[自分]、[AI]、[AI・後で]のいずれかで始める。' } : content.language === 'en' ? { instructions: 'Respond in English unless the task requests another language.' } : {}),
             ...(content.parentTitle ? { parentTitle: content.parentTitle } : {}),
             ...(shared.length ? { handoffs: shared } : {}),
             ...(attachments.length ? { attachments } : {}), taskId: run.taskId, attempt: run.attempt, ...task, answers: content.answers,
@@ -501,8 +504,8 @@ export const report = internalMutation({
         if (!extras) return false;
         // Dots with an older cached tool schema can only return plain text. Still require owner review.
         if (kind === 'result' && run.planOnly && !extras.steps) {
-            const rows = Array.from(body.matchAll(/^\s*\[(自分|AI|AI・後で)\][ \t]*(.+)$/gm), ([, role, text]) =>
-                ({ text, owner: role === '自分' ? 'human' : 'ai', ready: role === 'AI' }));
+            const rows = Array.from(body.matchAll(/^\s*\[(自分|Me|AI|AI・後で|AI later)\][ \t]*(.+)$/gm), ([, role, text]) =>
+                ({ text, owner: role === '自分' || role === 'Me' ? 'human' : 'ai', ready: role === 'AI' }));
             extras.steps = parseSteps(rows) ?? undefined;
         }
         if (kind === 'result') await ctx.db.patch(run.contentId, { steps: extras.steps, draft: body, revision: undefined, context: undefined, resources: extras.resources });
@@ -518,7 +521,7 @@ export const report = internalMutation({
             const hasPlan = kind === 'result' && (!!extras.steps || !!run.planOnly);
             await ctx.db.patch(run._id, { hasPlan, canShare: (kind === 'result' && !hasPlan) ||
                 ((kind === 'question' || hasPlan) && content.answers.length > 0) });
-            await finish(ctx, run, kind, headline, titles.size ? [...titles] : undefined);
+            await finish(ctx, { ...run, hasPlan }, kind, headline, titles.size ? [...titles] : undefined);
         }
         return true;
     },

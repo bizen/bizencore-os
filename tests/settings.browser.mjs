@@ -9,7 +9,7 @@ const directory = await mkdtemp(path.join(tmpdir(), 'bizencore-settings-test-'))
 execFileSync(process.execPath, ['tests/settings.fixture.mjs', directory]);
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHROME_CHANNEL });
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', async route => {
     const name = new URL(route.request().url()).pathname.slice(1) || 'index.html';

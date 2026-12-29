@@ -1,3 +1,5 @@
+import { language, t } from '../../lib/i18n';
+import { taskDeadlineLabel } from '../../lib/taskDates';
 import { CalendarDays, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -29,6 +31,7 @@ export function DeadlineField({
   onChipFocus?: () => void;
 }) {
   const anchorRef = useRef<HTMLDivElement | null>(null);
+  const deadline = dueDate && taskDeadlineLabel(dueDate, dueTime, language);
   const label = dueDate ? `${Number(dueDate.slice(5, 7))}/${Number(dueDate.slice(8, 10))}` : null;
 
   return (
@@ -43,8 +46,8 @@ export function DeadlineField({
         tabIndex={-1}
         aria-haspopup="true"
         aria-expanded={isOpen}
-        aria-label={dueDate ? `期限 ${dueDate}${dueTime ? ` ${dueTime}` : ''}を編集` : '期限を設定'}
-        title={dueDate ? `期限 ${dueDate}${dueTime ? ` ${dueTime}` : ''}` : '期限を設定'}
+        aria-label={dueDate ? t(`期限 ${dueDate}${dueTime ? ` ${dueTime}` : ''}を編集`, `Edit due date ${deadline}`) : t('期限を設定', 'Set due date')}
+        title={dueDate ? t(`期限 ${dueDate}${dueTime ? ` ${dueTime}` : ''}`, `Due ${deadline}`) : t('期限を設定', 'Set due date')}
       >
         {label ?? <CalendarDays size={14} aria-hidden />}
       </button>
@@ -108,7 +111,7 @@ function DeadlinePopover({
       ref={popoverRef}
       className="deadline-popover"
       role="group"
-      aria-label="期限"
+      aria-label={t('期限', 'Due date')}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault();
@@ -123,18 +126,18 @@ function DeadlinePopover({
         value={dueDate ?? ''}
         onChange={(event) => onSave(event.target.value || undefined, dueTime)}
         onClick={(event) => showDatePicker(event.currentTarget)}
-        aria-label="期限の日付"
+        aria-label={t('期限の日付', 'Due date')}
       />
       {dueDate ? (
         <input
           type="time"
           value={dueTime ?? ''}
           onChange={(event) => onSave(dueDate, event.target.value || undefined)}
-          aria-label="期限の時刻（任意）"
+          aria-label={t('期限の時刻（任意）', 'Due time (optional)')}
         />
       ) : null}
       {dueDate ? (
-        <button type="button" onClick={() => onSave(undefined, undefined)} aria-label="期限を削除" title="期限を削除">
+        <button type="button" onClick={() => onSave(undefined, undefined)} aria-label={t('期限を削除', 'Clear due date')} title={t('期限を削除', 'Clear due date')}>
           <X size={15} aria-hidden />
         </button>
       ) : null}

@@ -153,7 +153,7 @@ const proposals = () => [
 ];
 
 async function open(width, path) {
-  const page = await browser.newPage({ viewport: { width, height: 844 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width, height: 844 } });
   await page.route('https://terminal.test/**', route => route.fulfill({ contentType: 'text/html', body:
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div>' }));
   await page.goto(`https://terminal.test${path}`);
@@ -705,7 +705,7 @@ try {
   for (const width of [1280, 390]) await legacyAndTaskPanel(width);
   for (const width of [1280, 390]) await proposalsAndDeferral(width);
   for (const width of [1280, 390]) await vpSettings(width);
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 390, height: 844 } });
   await page.route('https://terminal.test/**', route => route.fulfill({ contentType: 'text/html', body:
     '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div>' }));
   await page.goto('https://terminal.test/inbox');

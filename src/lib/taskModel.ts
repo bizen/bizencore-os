@@ -65,7 +65,7 @@ export interface Item {
   note?: string;
   /** このタスクが終わったと判断する条件 */
   completionCriteria?: string;
-  /** 分担案で選んだ担当。質問や返信の宛先は依頼の状態で決まる。 */
+  /** ブレイクダウンで選んだ担当。質問や返信の宛先は依頼の状態で決まる。 */
   stepOwner?: 'ai' | 'human';
   done: boolean;
   collapsed?: boolean;

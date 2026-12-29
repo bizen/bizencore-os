@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { ChevronDown, Minus, PanelRight, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { fitTextarea, useAutoGrow } from '../../lib/useAutoGrow';
@@ -36,7 +37,7 @@ function CheckBox({
       onClick={onToggle}
       tabIndex={-1}
       aria-pressed={done}
-      aria-label={done ? (completedByAi ? 'AIが完了・未完了に戻す' : '未完了に戻す') : '完了にする'}
+      aria-label={done ? (completedByAi ? t('AIが完了・未完了に戻す', 'Completed by AI. Mark incomplete') : t('未完了に戻す', 'Mark incomplete')) : t('完了にする', 'Mark complete')}
       title="⌘Enter"
     >
       <span className="check-fill" aria-hidden />
@@ -197,17 +198,17 @@ export function TaskRow(props: TaskRowProps) {
             rows={1}
             className={`row-title${isSection ? ' row-title--section' : ''}`}
             value={item.text}
-            placeholder={isSection ? 'ラベル' : 'タスク'}
+            placeholder={isSection ? t('ラベル', 'Label') : t('タスク', 'Task')}
             spellCheck={false}
             onChange={(e) => onTextChange(item.id, e.target.value)}
             onFocus={() => onFocusRow(item.id)}
             onBlur={() => onTitleBlur(item.id)}
             onKeyDown={(e) => onKeyDown(e, item)}
-            aria-label={isSection ? 'ラベル' : 'タスク'}
+            aria-label={isSection ? t('ラベル', 'Label') : t('タスク', 'Task')}
           />
           {!isSection && item.completionCriteria ? (
-            <button type="button" className="row-details" onClick={() => onInspect(item.id)} tabIndex={-1} aria-label="完了条件を編集">
-              <span className="row-criteria">完了条件 {item.completionCriteria}</span>
+            <button type="button" className="row-details" onClick={() => onInspect(item.id)} tabIndex={-1} aria-label={t('完了条件を編集', 'Edit completion criteria')}>
+              <span className="row-criteria">{t('完了条件', 'Completion criteria')} {item.completionCriteria}</span>
             </button>
           ) : null}
           {noteOpen || item.note ? (
@@ -216,7 +217,7 @@ export function TaskRow(props: TaskRowProps) {
               rows={1}
               className="row-note"
               value={item.note ?? ''}
-              placeholder="メモ"
+              placeholder={t('メモ', 'Notes')}
               spellCheck={false}
               onChange={(e) => onNoteChange(item.id, e.target.value)}
               onFocus={(e) => {
@@ -225,13 +226,13 @@ export function TaskRow(props: TaskRowProps) {
               }}
               onBlur={(e) => { e.currentTarget.scrollTop = 0; }}
               onKeyDown={(e) => onNoteKeyDown(e, item)}
-              aria-label="メモ"
+              aria-label={t('メモ', 'Notes')}
             />
           ) : null}
         </div>
 
         {isSection && <button type="button" hidden className="label-actions-toggle"
-          aria-label={`${item.text.trim() || 'ラベル'}の操作`}
+          aria-label={t(`${item.text.trim() || 'ラベル'}の操作`, `Actions for ${item.text.trim() || 'label'}`)}
           aria-expanded={labelActions || colorOpen}
           onClick={() => {
             if (colorOpen) onColorOpenChange(item.id, false);
@@ -265,8 +266,8 @@ export function TaskRow(props: TaskRowProps) {
               onFocus={() => onFocusRow(item.id)}
               tabIndex={-1}
               aria-pressed={isFocusedLabel}
-              aria-label={isFocusedLabel ? 'フォーカスから外す' : 'フォーカスに追加'}
-              title={isFocusedLabel ? 'フォーカスから外す' : 'フォーカスに追加'}
+              aria-label={isFocusedLabel ? t('フォーカスから外す', 'Remove from focus') : t('フォーカスに追加', 'Add to focus')}
+              title={isFocusedLabel ? t('フォーカスから外す', 'Remove from focus') : t('フォーカスに追加', 'Add to focus')}
             >
               {isFocusedLabel ? <Minus size={15} aria-hidden /> : <Plus size={15} aria-hidden />}
             </button>
@@ -282,8 +283,8 @@ export function TaskRow(props: TaskRowProps) {
                 onKeyDown={handleMetaKeyDown}
                 onFocus={() => onFocusRow(item.id)}
                 tabIndex={-1}
-                aria-label={item.kind ? QUEST_LABEL[item.kind] : 'クエスト種別を選ぶ'}
-                title={`${item.kind ? QUEST_LABEL[item.kind] : 'クエスト種別'}（⌥M）`}
+                aria-label={item.kind ? QUEST_LABEL[item.kind] : t('クエスト種別を選ぶ', 'Choose quest type')}
+                title={`${item.kind ? QUEST_LABEL[item.kind] : t('クエスト種別', 'Quest type')}${t('（⌥M）', ' (⌥M)')}`}
               >
                 {item.kind ? <img src={QUEST_IMG[item.kind]} alt="" /> : <span aria-hidden>◇</span>}
               </button>
@@ -297,8 +298,8 @@ export function TaskRow(props: TaskRowProps) {
                 onFocus={() => onFocusRow(item.id)}
                 tabIndex={-1}
                 aria-pressed={isToday}
-                aria-label={isToday ? `today から外す${carryDays > 0 ? `（${carryDays}日持ち越し）` : ''}` : 'today に入れる'}
-                title={carryDays > 0 ? `Todayから${carryDays}日持ち越し（⌥T）` : '⌥T'}
+                aria-label={isToday ? t(`today から外す${carryDays > 0 ? `（${carryDays}日持ち越し）` : ''}`, `Remove from Today${carryDays > 0 ? ` (carried over for ${carryDays} ${carryDays === 1 ? 'day' : 'days'})` : ''}`) : t('today に入れる', 'Add to Today')}
+                title={carryDays > 0 ? t(`Todayから${carryDays}日持ち越し（⌥T）`, `Carried over for ${carryDays} ${carryDays === 1 ? 'day' : 'days'} (⌥T)`) : '⌥T'}
               >
                 today{carryDays > 0 ? <span className="today-carry">+{carryDays}</span> : null}
               </button>
@@ -325,8 +326,8 @@ export function TaskRow(props: TaskRowProps) {
             onKeyDown={handleMetaKeyDown}
             onFocus={() => onFocusRow(item.id)}
             tabIndex={-1}
-            aria-label={isSection ? 'ラベルを削除' : '削除'}
-            title={isSection ? 'ラベルを削除' : '⌘⌫'}
+            aria-label={isSection ? t('ラベルを削除', 'Delete label') : t('削除', 'Delete')}
+            title={isSection ? t('ラベルを削除', 'Delete label') : '⌘⌫'}
           >
             <Trash2 size={14} />
           </button>
@@ -340,8 +341,8 @@ export function TaskRow(props: TaskRowProps) {
               onKeyDown={handleMetaKeyDown}
               onFocus={() => onFocusRow(item.id)}
               tabIndex={-1}
-              aria-label={contextCount > 0 ? `詳細を開く（コンテキスト ${contextCount} 件）` : '詳細を開く'}
-              title={contextCount > 0 ? `コンテキスト ${contextCount} 件・詳細（⌘I）` : '詳細（⌘I）'}
+              aria-label={contextCount > 0 ? t(`詳細を開く（コンテキスト ${contextCount} 件）`, `Open details (${contextCount} ${contextCount === 1 ? 'attachment' : 'attachments'})`) : t('詳細を開く', 'Open details')}
+              title={contextCount > 0 ? t(`コンテキスト ${contextCount} 件・詳細（⌘I）`, `${contextCount} ${contextCount === 1 ? 'attachment' : 'attachments'} · Details (⌘I)`) : t('詳細（⌘I）', 'Details (⌘I)')}
             >
               {contextCount > 0 ? (
                 <>

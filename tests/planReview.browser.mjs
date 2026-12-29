@@ -4,7 +4,7 @@ import { html } from './terminalFixture.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH || 'playwright');
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(4000);
@@ -22,7 +22,7 @@ try {
   await open('VCに応募する');
   await button('Botに依頼').tap();
   await button('OrcaBot').tap();
-  await button('分担案を依頼').tap();
+  await button('ブレイクダウンを依頼').tap();
   assert.deepEqual(await page.evaluate(() => window.draftActions[0].command), { kind: 'start', botId: 'orca', planOnly: true });
   await page.evaluate(() => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0],
     state: 'result', hasPlan: true, headline: '応募準備を分担する', draft: '候補を絞ったら応募文を作りましょう。', steps: [
@@ -31,7 +31,7 @@ try {
       { text: '応募文の下書き', owner: 'ai', ready: false },
     ] }]));
   await open('VCに応募する');
-  const dialog = page.getByRole('dialog', { name: '分担案の確認' });
+  const dialog = page.getByRole('dialog', { name: 'ブレイクダウンの確認' });
   await dialog.waitFor();
   assert.equal(await button('受け取って続ける').count() + await button('タスクを完了').count(), 0);
   assert.equal(await page.evaluate(() => approvals.length), 0);
@@ -104,7 +104,7 @@ try {
     const task = store.getState().items[taskId];
     window.updateDrafts([...JSON.parse(localStorage.drafts), {
       taskId, attempt: 1, botId: 'orca', botName: 'OrcaBot', taskVersion: task.updatedAt, answers: [],
-      state: 'result', hasPlan: true, planOnly: true, headline: '追加の分担案', draft: '面談前に資料を準備する。',
+      state: 'result', hasPlan: true, planOnly: true, headline: '追加のブレイクダウン', draft: '面談前に資料を準備する。',
     }]);
   });
   await open('ほかのVCに応募する');
@@ -121,7 +121,7 @@ try {
   assert.equal(await button('サブタスクを作成').count(), 0);
   assert.equal(await page.evaluate(() => approvals.length), 2);
   await dialog.getByText('依頼の管理').tap();
-  await button('分担案を取り消す').tap();
+  await button('ブレイクダウンを取り消す').tap();
   await dialog.waitFor({ state: 'hidden' });
   assert.deepEqual(await page.evaluate(() => draftActions.at(-1).command), { kind: 'cancel' });
   assert.deepEqual(errors, []);

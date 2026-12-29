@@ -39,7 +39,7 @@ const css = await readFile('src/index.css', 'utf8');
 const pickerCss = await readFile('mcp-app/style.css', 'utf8');
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}) });
 try {
-  const page = await browser.newPage({ acceptDownloads: true });
+  const page = await browser.newPage({ locale: 'ja-JP', acceptDownloads: true });
   const errors = [];
   const externalRequests = [];
   page.on('pageerror', error => errors.push(error.message));

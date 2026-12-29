@@ -1898,8 +1898,8 @@ a {
   .settings-page-heading h2 { font-size: 25px; }
   .settings-block { padding: 16px; }
   .settings-row { gap: 14px; }
-  .settings-mascot-style { flex-wrap: wrap; }
-  .settings-mascot-style select { width: 100%; }
+  .settings-language, .settings-mascot-style { flex-wrap: wrap; }
+  .settings-language select, .settings-mascot-style select { width: 100%; }
   .settings-theme-row .theme-switch { max-width: none; }
 }
 
@@ -4182,6 +4182,8 @@ a.context-title:hover {
 .todo-row[data-ready='true'] .todo-delete { background: #de352e; }
 :is(.todo-reveal, .todo-delete) > * { flex: none; opacity: .66; transform: scale(.9); }
 .todo-row[data-ready='true'] :is(.todo-reveal, .todo-delete) > * { opacity: 1; transform: none; }
+.todo-breakdown { font-size: 11px; letter-spacing: -.35px; }
+:lang(ja).todo-breakdown { max-width: 4em; white-space: normal; text-align: center; line-height: 1.1; }
 .todo-reveal svg circle:last-child { fill: currentColor; stroke-width: 4; }
 .todo .todo-check {
   display: grid;

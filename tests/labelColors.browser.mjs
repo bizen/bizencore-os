@@ -43,7 +43,7 @@ function luminance(rgb) {
   return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
 }
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'ja-JP' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => route.abort());

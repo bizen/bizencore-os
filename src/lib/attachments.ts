@@ -1,3 +1,4 @@
+import { t } from './i18n';
 /**
  * タスクに添えるコンテキスト（リンク、文章、ファイル参照）。
  *
@@ -122,7 +123,7 @@ export function attachmentLabel(att: Attachment): string {
       return att.url;
     }
   }
-  return (att.text ?? '').trim().split('\n')[0].slice(0, 80) || '（文章）';
+  return (att.text ?? '').trim().split('\n')[0].slice(0, 80) || t('（文章）', '(Text)');
 }
 
 /** 貼られた文字列から添付を作る。URL だけならリンク、それ以外は文章 */
@@ -153,7 +154,7 @@ export function attachmentFrom(
 
 export function contextStorageError(attachments: Attachment[]): string | undefined {
   if (new TextEncoder().encode(JSON.stringify(attachments)).length > MAX_CONTEXT_BYTES) {
-    return 'このタスクの資料は合計 512 KB 以下にしてください';
+    return t('このタスクの資料は合計 512 KB 以下にしてください', 'Attachments must total 512 KB or less per task.');
   }
 }
 

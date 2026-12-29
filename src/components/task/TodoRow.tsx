@@ -1,3 +1,5 @@
+import { language, t } from '../../lib/i18n';
+import { taskDeadlineLabel } from '../../lib/taskDates';
 import { Check, ChevronRight, CircleDot, FileText, ListTree, MessageCircleQuestion, Trash2 } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { taskProgressDocument } from '../../lib/attachments';
@@ -51,12 +53,10 @@ export function TodoRow(props: RowContent & RowActions) {
 
 function subtitle({ item, todayDate, context, hidden, selected }: RowContent) {
   const due = item.dueDate;
-  const date = due && (due === todayDate ? '今日'
-    : (due.slice(0, 4) === todayDate.slice(0, 4) ? due.slice(5) : due).replaceAll('-', '/'));
-  const deadline = date && [date, item.dueTime].filter(Boolean).join(' ');
+  const deadline = due && taskDeadlineLabel(due, item.dueTime, language, todayDate);
   const note = item.note?.trim().split('\n')[0];
-  const plan = !item.done && due !== todayDate && isTodayItem(item, todayDate) ? '今日' : undefined;
-  return [selected !== undefined && hidden ? `${hidden}件` : undefined, plan, deadline, context,
+  const plan = !item.done && due !== todayDate && isTodayItem(item, todayDate) ? t('今日', 'Today') : undefined;
+  return [selected !== undefined && hidden ? t(`${hidden}件`, `${hidden} hidden`) : undefined, plan, deadline, context,
     note || (item.estimate && formatEstimate(item.estimate))].filter(Boolean).join(' · ');
 }
 
@@ -70,7 +70,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   const row = useRef<HTMLLIElement>(null);
   const pull = useRef<Pull | null>(null);
   const dragged = useRef(false);
-  const title = item.text.trim() || '無題';
+  const title = item.text.trim() || t('無題', 'Untitled');
   const accepted = run?.state === 'result' && !!run.acceptedAt;
   const hasResult = run?.state === 'result' && !accepted;
   const question = run?.state === 'question' && !item.done;
@@ -153,23 +153,31 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
 
   const progress = !item.done && !activity && item.attachments ? taskProgressDocument(item.attachments)?.text : undefined;
   const native = run && !accepted && run.state !== 'cancelled' ? runStatus(run, props.dotAuto) : undefined;
-  const status = submitting ? { state: 'queued', label: '依頼中' }
-    : submitError ? { state: 'failed', label: '要確認' } : activity ?? native;
+  const status = submitting ? { state: 'queued', label: t('依頼中', 'Sending') }
+    : submitError ? { state: 'failed', label: t('要確認', 'Needs attention') } : activity ?? native;
   const state = item.done ? 'done' : status?.state ?? (progress ? 'agent' : 'idle');
-  const completion = item.completedBy === 'ai' ? 'AIが完了' : '完了';
+  const completion = item.completedBy === 'ai' ? t('AIが完了', 'Completed by AI') : t('完了', 'Done');
   const preview = reply && props.showReplyPreview && !submitError && !submitting;
   const PreviewIcon = question ? MessageCircleQuestion : FileText;
   const planned = !item.done && item.stepOwner === 'ai' && !status && !accepted && !props.progress;
   const label = item.done ? completion : hasResult && state === 'result' ? undefined
-    : planned ? 'AIに依頼する' : status?.label ?? (item.stepOwner === 'human' ? '自分' : undefined);
+    : planned ? t('AIに依頼する', 'Ask AI') : status?.label ?? (item.stepOwner === 'human' ? t('自分', 'Me') : undefined);
   const report = activity ? activity.work.headline || activity.work.text : native ? run?.headline || run?.botName : progress;
   const detail = submitError || (reply ? undefined : item.done ? result : report) || subtitle(props);
-  const documentName = run?.hasPlan ? '分担案' : '成果';
-  const replyLabel = question ? `${title}の質問に回答する、${run.headline}` : hasResult ? `${title}の${documentName}を見る` : undefined;
-  const agentAction = props.chooseStep ? `${title}のサブタスクを開く` : activity ? `${title}のBotとのやりとり` : native ? `${title}の依頼を開く` : `${title}をAgentに依頼`;
+  const documentName = run?.hasPlan ? t('ブレイクダウン', 'Breakdown') : t('成果', 'Result');
+  const replyLabel = question
+    ? t(`${title}の質問に回答する、${run.headline}`, `Answer a question about ${title}. ${run.headline}`)
+    : hasResult ? t(`${title}の${documentName}を見る`, `View ${documentName.toLowerCase()} for ${title}`) : undefined;
+  const agentAction = props.chooseStep ? t(`${title}のサブタスクを開く`, `Open subtasks for ${title}`)
+    : activity ? t(`${title}のBotとのやりとり`, `Bot messages for ${title}`)
+    : native ? t(`${title}の依頼を開く`, `Open request for ${title}`)
+    : t(`${title}をAgentに依頼`, `Assign ${title} to an agent`);
   const needsInput = canPull && (state === 'waiting' || (state === 'failed' && !!(run || activity)) || state === 'result' || ((state === 'queued' || state === 'sent') && !!run));
   const blocked = props.unfinished && !item.done && !needsInput;
-  const toggleLabel = blocked ? '残りのサブタスクを確認' : state === 'result' ? `${documentName}を開く` : needsInput ? `${label}の内容を開く` : item.done ? '未完了に戻す' : '完了にする';
+  const toggleLabel = blocked ? t('残りのサブタスクを確認', 'Review remaining subtasks')
+    : state === 'result' ? t(`${documentName}を開く`, `Open ${documentName.toLowerCase()}`)
+    : needsInput ? t(`${label}の内容を開く`, `Open details for ${label}`)
+    : item.done ? t('未完了に戻す', 'Mark incomplete') : t('完了にする', 'Mark complete');
   const origin = () => row.current!.querySelector<HTMLButtonElement>('.todo-text')!;
   const open = () => actions.current.onAgent(origin());
 
@@ -213,10 +221,10 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
       onPointerCancel={interrupted} onLostPointerCapture={interrupted}
       onKeyDown={event => { if (event.key === 'Escape') cancel(); }}>
       {canPull && <div className="todo-reveal" aria-hidden="true">
-        {props.chooseStep ? <><ListTree size={24} /><span>分担</span></> : <><CircleDot size={24} strokeWidth={2.2} /><span>Agent</span></>}
+        {props.chooseStep ? <><ListTree size={24} /><span className="todo-breakdown">{t('ブレイクダウン', 'Breakdown')}</span></> : <><CircleDot size={24} strokeWidth={2.2} /><span>Agent</span></>}
       </div>}
       <div className="todo-delete" aria-hidden="true">
-        <Trash2 size={22} strokeWidth={2.1} /><span>削除</span>
+        <Trash2 size={22} strokeWidth={2.1} /><span>{t('削除', 'Delete')}</span>
       </div>
       <div className="todo-front">
         <button type="button" className="todo-check" aria-label={toggleLabel}
@@ -230,20 +238,20 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
         }}>
           {props.progress ? <span className="step-heading">
             <span className="todo-title">{title}</span>
-            <span className="step-progress" aria-label={`サブタスク ${props.progress}件完了`}>{props.progress}</span>
+            <span className="step-progress" aria-label={t(`サブタスク ${props.progress}件完了`, `${props.progress} subtasks complete`)}>{props.progress}</span>
           </span> : <span className="todo-title">{title}</span>}
           {preview && props.context && <span className="todo-sub">{props.context}</span>}
           {preview ? <span className="todo-result-preview" aria-live="polite" data-unread={!item.done && !run.viewedAt || undefined}>
             <PreviewIcon size={19} strokeWidth={1.7} aria-hidden />
-            <span>{run.headline.trim() && run.headline.trim() !== title ? run.headline : `${run.botName}の${question ? '質問' : documentName}`}</span>
+            <span>{run.headline.trim() && run.headline.trim() !== title ? run.headline : t(`${run.botName}の${question ? '質問' : documentName}`, `${question ? 'Question' : documentName} from ${run.botName}`)}</span>
             <ChevronRight size={16} aria-hidden />
           </span> : (label || detail) && <span className="todo-sub" key={state + detail} aria-live="polite">
             {label && <strong>{label}</strong>}{label && detail && ' · '}{detail}
           </span>}
         </button>
         {collapsible && <TaskFold text={title} hidden={props.hidden} onToggle={() => actions.current.onCollapse?.()} />}
-        {accepted && <button type="button" className="todo-accepted" aria-label={`${title}の成果を見る`} aria-haspopup="dialog"
-          title="受け取った成果" onClick={open}><FileText size={19} aria-hidden /></button>}
+        {accepted && <button type="button" className="todo-accepted" aria-label={t(`${title}の成果を見る`, `View result for ${title}`)} aria-haspopup="dialog"
+          title={t('受け取った成果', 'Accepted result')} onClick={open}><FileText size={19} aria-hidden /></button>}
         {canPull && !reply && !accepted && !props.chooseStep && <button type="button" className="todo-agent" aria-label={agentAction} aria-haspopup="dialog" title={agentAction} onClick={open}>
           <CircleDot size={21} />
         </button>}

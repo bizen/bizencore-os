@@ -47,7 +47,7 @@ try {
   for (const desktop of [false, true]) {
     console.log('Checking shared task features: ' + (desktop ? 'desktop' : 'web'));
     const html = `<!doctype html><style>${webCss}${desktop ? desktopCss : ''}</style><div id="root"></div><script>${outputFiles[0].text}</script>`;
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: html }));
     await page.goto('https://parity.test/' + (desktop ? '?desktop' : ''));

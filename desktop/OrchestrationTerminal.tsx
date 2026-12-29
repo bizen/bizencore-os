@@ -1,3 +1,4 @@
+import { t } from '../src/lib/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight, Play, Search, X } from 'lucide-react';
 import { Terminal } from '@xterm/xterm';
@@ -13,7 +14,6 @@ export type TerminalJob = {
   request: WorkRequest; title: string; automatic: boolean; controller: AbortController;
   settle: (reply?: WorkReply, error?: unknown) => void;
 };
-const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 export function OrchestrationTerminal({ job, fontSize = 13 }: { job: TerminalJob | null; fontSize?: number }) {
   const host = useRef<HTMLDivElement>(null);
@@ -26,7 +26,7 @@ export function OrchestrationTerminal({ job, fontSize = 13 }: { job: TerminalJob
   const reviewing = useRef(false);
   const finishing = useRef(false);
   const [started, setStarted] = useState(false);
-  const [status, setStatus] = useState('未起動');
+  const [status, setStatus] = useState(t('未起動', "Idle"));
   const [hold, setHold] = useState(false);
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
@@ -41,7 +41,7 @@ export function OrchestrationTerminal({ job, fontSize = 13 }: { job: TerminalJob
     const fitter = new FitAddon();
     const finder = new SearchAddon();
     terminal.loadAddon(fitter); terminal.loadAddon(finder);
-    terminal.loadAddon(new WebLinksAddon((_event, uri) => { void bridge.openExternal(uri).catch(failure => setError(message(failure))); }));
+    terminal.loadAddon(new WebLinksAddon((_event, uri) => { void bridge.openExternal(uri).catch(failure => setError(bridge.message(failure))); }));
     terminal.open(host.current!); term.current = terminal; fit.current = fitter; search.current = finder;
     terminal.attachCustomKeyEventHandler(event => {
       if (!event.isComposing && event.key.toLowerCase() === 'f' && (event.metaKey || event.ctrlKey) && !event.altKey) {
@@ -66,10 +66,10 @@ export function OrchestrationTerminal({ job, fontSize = 13 }: { job: TerminalJob
     const input = terminal.onData(data => {
       if (!live.current || !current.current || finishing.current) return;
       // Terminal protocol replies are input too, but are not human intervention.
-      void bridge.write(live.current, data).catch(failure => setError(message(failure)));
+      void bridge.write(live.current, data).catch(failure => setError(bridge.message(failure)));
     });
     const resize = terminal.onResize(({ cols, rows }) => {
-      if (live.current) void bridge.resize(live.current, cols, rows).catch(failure => setError(message(failure)));
+      if (live.current) void bridge.resize(live.current, cols, rows).catch(failure => setError(bridge.message(failure)));
     });
     return () => {
       observer.disconnect(); theme.disconnect(); cancelAnimationFrame(frame); input.dispose(); resize.dispose();
@@ -88,17 +88,17 @@ export function OrchestrationTerminal({ job, fontSize = 13 }: { job: TerminalJob
       if (run.controller.signal.aborted || current.current !== run || (automatic && held.current)) return;
       if (automatic && !reply.taskDone) return;
       if (!automatic && !confirm(reply.taskDone
-        ? 'MCPで完了を確認しました。このCLIを終了し、次のタスクへ進みますか？'
-        : 'MCPではまだ完了していません。このCLIを終了し、未完了のまま次のタスクへ進みますか？')) return;
-      finishing.current = true; setStatus('停止中');
+        ? t('MCPで完了を確認しました。このCLIを終了し、次のタスクへ進みますか？', "MCP confirmed completion. Close this CLI and move to the next task?")
+        : t('MCPではまだ完了していません。このCLIを終了し、未完了のまま次のタスクへ進みますか？', "MCP hasn’t confirmed completion. Close this CLI and move on, leaving this task open?"))) return;
+      finishing.current = true; setStatus(t('停止中', "Stopping"));
       // Wait for the owned process tree to stop before another CLI can launch.
       await bridge.stop(run.request.id);
       live.current = null;
       if (run.controller.signal.aborted || current.current !== run) return;
-      setStatus(reply.taskDone ? '完了確認済み' : '残作業あり'); run.settle(reply);
+      setStatus(reply.taskDone ? t('完了確認済み', "Completion confirmed") : t('残作業あり', "Work remaining")); run.settle(reply);
     } catch (failure) {
       if (run.controller.signal.aborted || current.current !== run) return;
-      held.current = true; setHold(true); setError(message(failure));
+      held.current = true; setHold(true); setError(bridge.message(failure));
     } finally { reviewing.current = false; finishing.current = false; setChecking(false); }
   }, []);
 
@@ -111,8 +111,8 @@ export function OrchestrationTerminal({ job, fontSize = 13 }: { job: TerminalJob
     const abort = () => {
       live.current = null;
       void bridge.stop(run.request.id).then(() => {
-        if (!disposed) setStatus('中断');
-        run.settle(undefined, Error('実行を停止しました。変更済みの内容は取り消されません'));
+        if (!disposed) setStatus(t('中断', "Interrupted"));
+        run.settle(undefined, Error(t('実行を停止しました。変更済みの内容は取り消されません', "Run stopped. Existing changes are preserved.")));
       }).catch(failure => run.settle(undefined, failure));
     };
     const cleanup = () => {
@@ -122,7 +122,7 @@ export function OrchestrationTerminal({ job, fontSize = 13 }: { job: TerminalJob
     run.controller.signal.addEventListener('abort', abort, { once: true });
     if (run.controller.signal.aborted) { abort(); return cleanup; }
     void (async () => {
-      setStarted(true); setHold(false); setError(''); setStatus('起動中');
+      setStarted(true); setHold(false); setError(''); setStatus(t('起動中', "Starting"));
       setTitle(`${run.request.agent === 'codex' ? 'Codex' : 'Claude Code'} · ${run.title}`);
       fit.current?.fit();
       const terminal = term.current!;
@@ -134,33 +134,33 @@ export function OrchestrationTerminal({ job, fontSize = 13 }: { job: TerminalJob
         if (disposed) return;
         if (event.kind === 'data') terminal.write(new Uint8Array(event.bytes), () => {
           if (!disposed && event.sequence !== undefined && event.streamId) {
-            void bridge.acknowledgeOutput(run.request.id, event.streamId, event.sequence).catch(failure => setError(message(failure)));
+            void bridge.acknowledgeOutput(run.request.id, event.streamId, event.sequence).catch(failure => setError(bridge.message(failure)));
           }
         });
-        else { exited = true; live.current = null; setStatus('CLI終了'); terminal.writeln(`\r\n[終了: ${event.code ?? '停止'}]`); }
+        else { exited = true; live.current = null; setStatus(t('CLI終了', 'CLI exited')); terminal.writeln(`\r\n[${t('終了', 'Exited')}: ${event.code ?? t('停止', 'Stopped')}]`); }
       }, undefined, undefined, { taskId: run.request.taskId, reply: run.request.reply });
       if (disposed || run.controller.signal.aborted) { await bridge.stop(run.request.id); return; }
-      if (!exited) { live.current = run.request.id; setStatus('作業中'); terminal.focus(); }
+      if (!exited) { live.current = run.request.id; setStatus(t('作業中', "Working")); terminal.focus(); }
       const check = async () => {
         if (disposed || run.controller.signal.aborted || current.current !== run) return;
         if (run.automatic && !held.current) await advance(run, true);
         if (!disposed && !run.controller.signal.aborted && current.current === run) poll = setTimeout(() => void check(), 5000);
       };
       if (run.automatic) poll = setTimeout(() => void check(), 5000);
-    })().catch(failure => { if (!disposed && !run.controller.signal.aborted) { setStatus('起動失敗'); setError(message(failure)); run.settle(undefined, failure); } });
+    })().catch(failure => { if (!disposed && !run.controller.signal.aborted) { setStatus(t('起動失敗', "Failed to start")); setError(bridge.message(failure)); run.settle(undefined, failure); } });
     return cleanup;
   }, [job, advance]);
 
-  return <section className="orchestration-terminal" hidden={!started && !job} aria-label="オーケストレーションのターミナル">
-    <header><span title={title}>{title}</span><small role="status">{status}{job?.automatic && hold ? ' · 自動移行を保留' : ''}</small>
-      <button type="button" className="icon-btn" title="ターミナル内を検索" aria-label="ターミナル内を検索" onClick={() => setSearchOpen(value => !value)}><Search size={14} /></button></header>
-    {searchOpen ? <div className="agent-search"><input autoFocus type="search" aria-label="オーケストレーションの出力を検索" value={query} onChange={event => { setQuery(event.target.value); if (event.target.value) search.current?.findNext(event.target.value); else search.current?.clearDecorations(); }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) search.current?.findNext(query); if (event.key === 'Escape') { setSearchOpen(false); term.current?.focus(); } }} /><button type="button" className="icon-btn" title="検索を閉じる" aria-label="検索を閉じる" onClick={() => { setSearchOpen(false); search.current?.clearDecorations(); term.current?.focus(); }}><X size={14} /></button></div> : null}
+  return <section className="orchestration-terminal" hidden={!started && !job} aria-label={t("オーケストレーションのターミナル", "Orchestration terminal")}>
+    <header><span title={title}>{title}</span><small role="status">{status}{job?.automatic && hold ? t(' · 自動移行を保留', "· Auto-advance paused") : ''}</small>
+      <button type="button" className="icon-btn" title={t("ターミナル内を検索", "Search in terminal")} aria-label={t("ターミナル内を検索", "Search in terminal")} onClick={() => setSearchOpen(value => !value)}><Search size={14} /></button></header>
+    {searchOpen ? <div className="agent-search"><input autoFocus type="search" aria-label={t("オーケストレーションの出力を検索", "Search orchestration output")} value={query} onChange={event => { setQuery(event.target.value); if (event.target.value) search.current?.findNext(event.target.value); else search.current?.clearDecorations(); }} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) search.current?.findNext(query); if (event.key === 'Escape') { setSearchOpen(false); term.current?.focus(); } }} /><button type="button" className="icon-btn" title={t("検索を閉じる", "Close search")} aria-label={t("検索を閉じる", "Close search")} onClick={() => { setSearchOpen(false); search.current?.clearDecorations(); term.current?.focus(); }}><X size={14} /></button></div> : null}
     <div ref={host} className="orchestration-terminal-host" />
     {error ? <p className="agent-error" role="alert">{error}</p> : null}
     {job?.automatic && hold ? <button type="button" className="ghost-btn" disabled={checking} onClick={() => {
-      if (!confirm('MCPで完了を確認できたら、このCLIを終了して次へ進む設定を再開しますか？')) return;
+      if (!confirm(t('MCPで完了を確認できたら、このCLIを終了して次へ進む設定を再開しますか？', "Resume closing this CLI and starting the next task automatically once MCP confirms completion?"))) return;
       held.current = false; setHold(false); setError('');
-    }}><Play size={15} />自動移行を再開</button> : null}
-    {job ? <button type="button" className="ghost-btn" disabled={checking} onClick={() => void advance(job, false)}><ArrowRight size={15} />完了を確認して次へ</button> : null}
+    }}><Play size={15} />{t("自動移行を再開", "Resume auto-advance")}</button> : null}
+    {job ? <button type="button" className="ghost-btn" disabled={checking} onClick={() => void advance(job, false)}><ArrowRight size={15} />{t("完了を確認して次へ", "Check completion and continue")}</button> : null}
   </section>;
 }

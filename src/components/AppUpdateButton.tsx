@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { APP_BUILD_ID, fetchPublishedBuild, watchForAppUpdate } from '../lib/appUpdate';
@@ -36,7 +37,7 @@ export function AppUpdateButton() {
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       if (prepareAppReload()) window.location.reload();
     } catch {
-      window.alert('新版を確認できませんでした。接続を確認して、もう一度お試しください。');
+      window.alert(t('新版を確認できませんでした。接続を確認して、もう一度お試しください。', 'Could not check for updates. Check your connection and try again.'));
     } finally {
       window.clearTimeout(timeout);
       updating.current = false;
@@ -46,7 +47,7 @@ export function AppUpdateButton() {
 
   if (!available) return null;
   return <button type="button" className="app-settings-btn app-update-btn" onClick={update}
-    disabled={checking} aria-busy={checking} aria-label="新版に更新" title="新版に更新">
+    disabled={checking} aria-busy={checking} aria-label={t("新版に更新", 'Update now')} title={t("新版に更新", 'Update now')}>
     <RefreshCw size={17} aria-hidden />
   </button>;
 }

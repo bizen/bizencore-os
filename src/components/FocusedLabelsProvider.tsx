@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useMutation, useQuery } from 'convex/react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -6,7 +7,7 @@ import { convexUrl, isCloudConfigured } from '../lib/cloudConfig';
 import { browserFocusStorage, changeFocusedLabel, claimLegacyFocus, focusCacheKey, GUEST_FOCUS_KEY, readFocusCache, readGuestFocus } from '../lib/focusedLabels';
 import { FocusedLabelsContext, type FocusedLabels } from '../lib/focusedLabelsContext';
 
-const SAVE_ERROR = 'フォーカス表示を保存できませんでした。接続を確認して、もう一度お試しください。';
+const SAVE_ERROR = t('フォーカス表示を保存できませんでした。接続を確認して、もう一度お試しください。', 'Could not save your focus view. Check your connection and try again.');
 
 export function FocusedLabelsProvider({ children }: { children: ReactNode }) {
   return isCloudConfigured ? <CloudFocusedLabels>{children}</CloudFocusedLabels>

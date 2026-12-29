@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n';
 import { Bot, Check, ChevronRight, Copy, MessageCircleQuestion, NotebookPen, PencilLine, Send, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ReplyExtras } from '../../../shared/agentReply';
@@ -63,76 +64,76 @@ export function ResultReader({ item, run, draft, plan, unfinishedChildren, histo
   const body = firstHeading?.[1].trim() === headline ? draft?.slice(firstHeading[0].length) : draft;
 
   const intro = <>
-    <button type="button" className="result-task" aria-label="タスクの詳細を開く" onClick={event => {
+    <button type="button" className="result-task" aria-label={t('タスクの詳細を開く', 'Open task details')} onClick={event => {
       const origin = event.currentTarget.closest('.todo-row')?.querySelector<HTMLElement>('.todo-text');
       inspect(origin ?? event.currentTarget);
     }}>
       <span>{item.text}</span><ChevronRight size={16} />
     </button>
-    {accepted && <div className="result-accepted"><Check size={15} aria-hidden />受け取り済み</div>}
+    {accepted && <div className="result-accepted"><Check size={15} aria-hidden />{t('受け取り済み', 'Accepted')}</div>}
     <h2>{headline}</h2>
   </>;
   const replyForm = <form onSubmit={event => {
     event.preventDefault();
     if (message.trim() && !pending) void reply(message.trim());
   }}>
-    {needsSetup && <p>送信にはDotの自動受取の設定が必要です。</p>}
-    <textarea disabled={pending} autoFocus={revising} aria-label={question ? '回答' : '修正内容'} rows={2} maxLength={2000} value={message}
-      placeholder={question ? choices?.length ? '候補を選ぶか、回答を書く' : '回答を書く' : '直してほしいところを書く'} onChange={event => editMessage(event.target.value)} />
+    {needsSetup && <p>{t('送信にはDotの自動受取の設定が必要です。', 'Set up automatic delivery to send this to Dot.')}</p>}
+    <textarea disabled={pending} autoFocus={revising} aria-label={question ? t('回答', 'Answer') : t('修正内容', 'Changes')} rows={2} maxLength={2000} value={message}
+      placeholder={question ? choices?.length ? t('候補を選ぶか、回答を書く', 'Choose an option or write your answer') : t('回答を書く', 'Write your answer') : t('直してほしいところを書く', 'Describe the changes you’d like')} onChange={event => editMessage(event.target.value)} />
     <div className="result-actions">
-      {revising && <button type="button" disabled={pending} onClick={() => setEditing(false)}>戻る</button>}
+      {revising && <button type="button" disabled={pending} onClick={() => setEditing(false)}>{t('戻る', 'Back')}</button>}
       <button type="submit" disabled={!message.trim() || pending}>
-        <Send size={17} />{pending ? '送信中…' : question ? '回答して続ける' : '修正を送信'}
+        <Send size={17} />{pending ? t('送信中…', 'Sending…') : question ? t('回答して続ける', 'Answer and continue') : t('修正を送信', 'Send changes')}
       </button>
     </div>
   </form>;
   const manage = (question || (plan && !plan.applied)) && <details className="reply-management">
-    <summary>依頼の管理</summary>
-    <button type="button" disabled={pending} onClick={cancel}>{plan ? '分担案を取り消す' : '依頼を取り消す'}</button>
+    <summary>{t('依頼の管理', 'Manage request')}</summary>
+    <button type="button" disabled={pending} onClick={cancel}>{plan ? t('ブレイクダウンを取り消す', 'Discard breakdown') : t('依頼を取り消す', 'Cancel request')}</button>
   </details>;
   const restartOptions = restart && !item.done && <details open={question}>
-    <summary>新しく依頼する</summary>
+    <summary>{t('新しく依頼する', 'Send a new request')}</summary>
     <div className="agent-draft">
-      <p>{question ? 'タスクの変更やBotの接続状況により、この質問には回答できません。' : '新しく依頼すると、この成果は置き換わります。'}</p>
+      <p>{question ? t('タスクの変更やBotの接続状況により、この質問には回答できません。', 'You can’t answer this question because the task or bot connection has changed.') : t('新しく依頼すると、この成果は置き換わります。', 'Sending a new request will replace this result.')}</p>
       {restart}
     </div>
   </details>;
   return <dialog ref={dialog} className="result-reader" data-question={question || undefined}
-    aria-label={question ? '質問に回答' : plan ? '分担案の確認' : '成果の確認'}
+    aria-label={question ? t('質問に回答', 'Answer question') : plan ? t('ブレイクダウンの確認', 'Review breakdown') : t('成果の確認', 'Review result')}
     onCancel={event => { event.preventDefault(); if (revising) setEditing(false); else close(); }}
     onKeyDown={event => event.stopPropagation()}
     onClick={event => { if (event.target === event.currentTarget) close(); }}>
     <div className="result-shell">
       <header>
         {question ? <MessageCircleQuestion size={21} aria-hidden /> : <Bot size={20} aria-hidden />}
-        <span>{question ? run.botName + 'からの質問' : plan ? run.botName + 'の分担案' : run.botName}</span>
-        {!question && draft && <button type="button" aria-label="本文をコピー" onClick={async () => {
+        <span>{question ? t(run.botName + 'からの質問', `Question from ${run.botName}`) : plan ? t(run.botName + 'のブレイクダウン', `Breakdown from ${run.botName}`) : run.botName}</span>
+        {!question && draft && <button type="button" aria-label={t('本文をコピー', 'Copy text')} onClick={async () => {
           try { await navigator.clipboard.writeText(draft); setCopy('copied'); }
           catch { setCopy('failed'); }
         }}>
           {copy === 'copied' ? <Check size={17} /> : <Copy size={17} />}
-          <span role="status">{copy === 'copied' ? 'コピー済み' : 'コピー'}</span>
+          <span role="status">{copy === 'copied' ? t('コピー済み', 'Copied') : t('コピー', 'Copy')}</span>
         </button>}
-        <button className="result-close" type="button" aria-label="閉じる" onClick={close} autoFocus><X size={20} /></button>
+        <button className="result-close" type="button" aria-label={t('閉じる', 'Close')} onClick={close} autoFocus><X size={20} /></button>
       </header>
-      {copy === 'failed' && <p role="alert">本文を長押ししてコピーしてください。</p>}
+      {copy === 'failed' && <p role="alert">{t('本文を長押ししてコピーしてください。', 'Touch and hold the text to copy it.')}</p>}
       {plan ? <PlanReview plan={plan} bot={run.botName} intro={intro} history={<>{history}{manage}{restartOptions}</>}
         summary={draft && <article className="context-document-content">
           <DocumentBody text={body || draft} resources={resources ?? true} /></article>}
         error={error} pending={pending} needsSetup={needsSetup}
         revision={revising && replyForm} edit={canRevise ? () => setEditing(true) : undefined} /> : <>
-        <div className="result-scroll" tabIndex={0} aria-label={question ? '質問の内容' : '成果の本文'} role="region">
+        <div className="result-scroll" tabIndex={0} aria-label={question ? t('質問の内容', 'Question') : t('成果の本文', 'Result')} role="region">
           {intro}
-          {loading ? <p role="status">読み込んでいます…</p> : question ? <>
+          {loading ? <p role="status">{t('読み込んでいます…', 'Loading…')}</p> : question ? <>
             {(explanation || !!resources?.length) && <article className="context-document-content">
               <DocumentBody text={explanation} resources={resources ?? true} />
             </article>}
-            {showActions && !!choices?.length && <div className="result-choices" role="group" aria-label="回答の候補">
+            {showActions && !!choices?.length && <div className="result-choices" role="group" aria-label={t('回答の候補', 'Suggested answers')}>
               {choices.map(choice => <button type="button" key={choice} disabled={pending}
                 aria-pressed={choice === message} onClick={() => editMessage(choice)}>{choice}</button>)}
             </div>}
             {draft && <details>
-              <summary>前回の成果</summary>
+              <summary>{t('前回の成果', 'Previous result')}</summary>
               <article className="context-document-content"><DocumentBody text={draft} resources /></article>
             </details>}
           </> : draft ? <>
@@ -141,34 +142,34 @@ export function ResultReader({ item, run, draft, plan, unfinishedChildren, histo
             </article>
             <div className="result-tools">
               <button type="button" onClick={reuse} disabled={pending}>
-                <NotebookPen size={16} aria-hidden />新しいタスクに再利用
+                <NotebookPen size={16} aria-hidden />{t('新しいタスクに再利用', 'Reuse in a new task')}
               </button>
               <button type="button" aria-pressed={raw} onClick={event => {
                 setRaw(!raw);
                 event.currentTarget.closest('.result-scroll')?.scrollTo(0, 0);
-              }}>{raw ? '読みやすい表示に戻す' : '原文を表示'}</button>
+              }}>{raw ? t('読みやすい表示に戻す', 'Show formatted text') : t('原文を表示', 'Show original')}</button>
             </div>
-          </> : <p role="alert">成果の本文を取得できませんでした。閉じてからもう一度開いてください。</p>}
+          </> : <p role="alert">{t('成果の本文を取得できませんでした。閉じてからもう一度開いてください。', 'Couldn’t load the result. Close and reopen it.')}</p>}
           {history}
           {!item.done && manage}
           {restartOptions}
         </div>
         {!showActions && error && <p role="alert">{error}</p>}
         {showActions && <footer>
-          {stale && <p>依頼後にタスクが更新されています。これは変更前の成果です。</p>}
+          {stale && <p>{t('依頼後にタスクが更新されています。これは変更前の成果です。', 'This task has changed since you sent the request. This result is for the previous version.')}</p>}
           {error && <p role="alert">{error}</p>}
           {question || revising ? replyForm : <>
-            {unfinishedChildren && <p>未完了のサブタスクがあります。</p>}
+            {unfinishedChildren && <p>{t('未完了のサブタスクがあります。', 'Some subtasks are still open.')}</p>}
             <div className="result-actions">
               {!accepted && <button type="button" disabled={pending || stale} onClick={() => void accept(false)}>
-                受け取って続ける
+                {t('受け取って続ける', 'Accept and continue')}
               </button>}
               <button type="button" disabled={pending || stale || unfinishedChildren} onClick={() => void accept(true)}>
-                <Check size={18} aria-hidden />タスクを完了
+                <Check size={18} aria-hidden />{t('タスクを完了', 'Complete task')}
               </button>
             </div>
             {canRevise && <button type="button" className="result-revise" disabled={pending} onClick={() => setEditing(true)}>
-              <PencilLine size={16} aria-hidden />修正を依頼
+              <PencilLine size={16} aria-hidden />{t('修正を依頼', 'Request changes')}
             </button>}
           </>}
         </footer>}

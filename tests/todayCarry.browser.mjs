@@ -21,7 +21,7 @@ const { outputFiles } = await build({
 const css = await readFile('src/index.css', 'utf8');
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1280, height: 900 } });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.clock.install({ time: new Date('2026-10-23T12:00:00Z') });
   await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: `<style>${css}</style><div id="root"></div><script>${outputFiles[0].text}</script>` }));

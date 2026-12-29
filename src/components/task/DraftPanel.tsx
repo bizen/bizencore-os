@@ -1,3 +1,4 @@
+import { locale, t, translateError } from '../../lib/i18n';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { Check, Copy, ListTree } from 'lucide-react';
@@ -16,28 +17,28 @@ function DotPickup({ run, account, agent }: { run: Run; account: string; agent: 
   const coolingDown = useBeforeExpiry(run.renotifyAt);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (!run.requestId) return <p>以前の形式の依頼です。一度取り消してから、もう一度依頼してください。</p>;
+  if (!run.requestId) return <p>{t('以前の形式の依頼です。一度取り消してから、もう一度依頼してください。', 'This request uses an older format. Cancel it and send it again.')}</p>;
   async function resend() {
     setBusy(true);
     setError('');
     try { await renotify({ expectedUserId: account, taskId: run.taskId, expectedAttempt: run.attempt }); }
     catch (error) {
       setError(error instanceof ConvexError && typeof error.data === 'string'
-        ? error.data : '通知を送れませんでした。接続を確認してください。');
+        ? translateError(error.data) : t('通知を送れませんでした。接続を確認してください。', 'Couldn’t send a notification. Check your connection.'));
     } finally { setBusy(false); }
   }
   return <>
     {!agent.automatic ? <DotSetup agent={agent} requestId={run.requestId} /> :
-    <p role="status">{run.delivery === 'pending' ? 'Dotに通知しています。画面は閉じて大丈夫です。'
-      : run.delivery === 'sent' ? '通知を送りました。Dotが受け取ると「作業中」に変わります。'
-      : run.delivery === 'failed' ? '通知を送れませんでした。もう一度通知してください。'
-      : 'この依頼はまだDotに通知していません。'}</p>}
+    <p role="status">{run.delivery === 'pending' ? t('Dotに通知しています。画面は閉じて大丈夫です。', 'Notifying Dot. You can close this screen.')
+      : run.delivery === 'sent' ? t('通知を送りました。Dotが受け取ると「作業中」に変わります。', 'Notification sent. The status will change to “Working” when Dot picks it up.')
+      : run.delivery === 'failed' ? t('通知を送れませんでした。もう一度通知してください。', 'Couldn’t send a notification. Try again.')
+      : t('この依頼はまだDotに通知していません。', 'Dot hasn’t been notified about this request yet.')}</p>}
     {agent.automatic && !coolingDown && run.delivery !== 'pending' && <button type="button" className="agent-primary" disabled={busy} onClick={resend}>
-      {busy ? '送信中…' : run.delivery ? 'もう一度通知する' : 'Dotに通知する'}
+      {busy ? t('送信中…', 'Sending…') : run.delivery ? t('もう一度通知する', 'Notify again') : t('Dotに通知する', 'Notify Dot')}
     </button>}
     {error && <p role="alert">{error}</p>}
     <details className="bot-disclosure">
-      <summary>手動で渡す</summary>
+      <summary>{t('手動で渡す', 'Send manually')}</summary>
       <CopyDotPrompt requestId={run.requestId} />
     </details>
   </>;
@@ -114,19 +115,19 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
         action: complete ? 'complete' : 'continue' });
       const latest = taskStore.getState().items[item.id];
       if (!ok || !latest || latest.deletedAt || latest.updatedAt !== item.updatedAt) {
-        setReceiptError('タスクが更新されました。開き直して確認してください。');
+        setReceiptError(t('タスクが更新されました。開き直して確認してください。', 'This task has changed. Reopen it to see the latest version.'));
       } else if (complete && !latest.done) reader.complete();
       else close();
     } catch {
-      setReceiptError('受け取れませんでした。接続を確認してもう一度お試しください。');
+      setReceiptError(t('受け取れませんでした。接続を確認してもう一度お試しください。', 'Couldn’t accept the result. Check your connection and try again.'));
     } finally { setAccepting(false); }
   };
   const reuse = () => {
     if (!reader || !draft) return;
     const title = run?.headline.trim() || item.text;
-    const id = taskStore.reuseReply('続き · ' + item.text, title, draft, content?.resources ?? [], todayDate);
+    const id = taskStore.reuseReply(t('続き · ', 'Follow-up · ') + item.text, title, draft, content?.resources ?? [], todayDate);
     if (id) reader.inspectNew(id);
-    else setReceiptError('資料を保存できませんでした。端末の空き容量を確認してください。');
+    else setReceiptError(t('資料を保存できませんでした。端末の空き容量を確認してください。', 'Couldn’t save the materials. Check the available storage on this device.'));
   };
   const send = async (command: Command) => {
     if (await agent.send(item, command)) {
@@ -140,28 +141,28 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
     ...(handoffs.length ? { handoffs } : {}) });
   const times = content?.times;
   const history = <>
-    {!!content?.handoffs?.length && <p>この依頼にほかのタスクから{content.handoffs.length}件引き継ぎました。</p>}
-    {!!content?.sharedIds?.length && <p>この依頼の続きにも選択済みの資料{content.sharedIds.length}件を共有します。</p>}
-    {times && <details className="agent-timeline"><summary>依頼の記録</summary>
-      {([['依頼', times.submittedAt], ['通知送信', times.deliveredAt], ['Botが受取', times.claimedAt],
-        ['返信', times.repliedAt], ['閲覧', times.viewedAt], ['受領', times.acceptedAt]] as const)
-        .map(([label, at]) => !!at && <div key={label}>{label}<time>{new Date(at).toLocaleString('ja-JP')}</time></div>)}
-      <p>タスクを削除すると、同期から24時間後に返信と記録が消去されます。</p>
+    {!!content?.handoffs?.length && <p>{t(`この依頼にほかのタスクから${content.handoffs.length}件引き継ぎました。`, `Included context from ${content.handoffs.length} other ${content.handoffs.length === 1 ? 'task' : 'tasks'}.`)}</p>}
+    {!!content?.sharedIds?.length && <p>{t(`この依頼の続きにも選択済みの資料${content.sharedIds.length}件を共有します。`, `Follow-ups will include the selected materials (${content.sharedIds.length}).`)}</p>}
+    {times && <details className="agent-timeline"><summary>{t('依頼の記録', 'Request history')}</summary>
+      {([[t('依頼', 'Requested'), times.submittedAt], [t('通知送信', 'Notified'), times.deliveredAt], [t('Botが受取', 'Picked up'), times.claimedAt],
+        [t('返信', 'Replied'), times.repliedAt], [t('閲覧', 'Viewed'), times.viewedAt], [t('受領', 'Accepted'), times.acceptedAt]] as const)
+        .map(([label, at]) => !!at && <div key={label}>{label}<time>{new Date(at).toLocaleString(locale)}</time></div>)}
+      <p>{t('タスクを削除すると、同期から24時間後に返信と記録が消去されます。', 'When you delete a task, replies and history are erased 24 hours after the deletion syncs.')}</p>
     </details>}
     {!!content?.answers.length && <details>
-      <summary>これまでの回答</summary>
+      <summary>{t('これまでの回答', 'Previous answers')}</summary>
       {content.answers.map(({ question, answer }, i) => <p key={i}>{question}<br />{answer}</p>)}
     </details>}
   </>;
   const startOptions = !bot ? <BotConnections agent={agent} /> : <>
-    {agent.bots.length > 1 && <div className="bot-choices" role="group" aria-label="依頼先">{agent.bots.map(option => <button type="button" key={option.id}
+    {agent.bots.length > 1 && <div className="bot-choices" role="group" aria-label={t('依頼先', 'Send to')}>{agent.bots.map(option => <button type="button" key={option.id}
       aria-pressed={option.id === bot.id} disabled={request?.pending} onClick={() => { setSelected(option.id); setSelection(undefined); }}>
       {option.id === bot.id && <Check size={16} />}{option.name}</button>)}</div>}
-    <p>タイトル、メモ、ゴールと依頼後のやりとりを共有します。</p>
+    <p>{t('タイトル、メモ、ゴールと依頼後のやりとりを共有します。', 'Shares the title, notes, goal and subsequent conversation.')}</p>
     {!!sources?.length && <fieldset className="agent-materials plan-handoffs">
-      <legend>回答・成果を引き継ぐ · {handoffs.length}件</legend>
-      <p>選んだタスクの名前、質問と回答、成果の本文と資料リンクを{bot.name}に共有します。最大5件です。</p>
-      {sources.some(source => source.decision) && <p>「自分のメモ」を選ぶと、そのメモの全文も送ります。</p>}
+      <legend>{t('回答・成果を引き継ぐ ·', 'Include answers and results ·')} {handoffs.length}{t('件', '')}</legend>
+      <p>{t(`選んだタスクの名前、質問と回答、成果の本文と資料リンクを${bot.name}に共有します。最大5件です。`, `Share titles, questions and answers, full results and links from up to 5 tasks with ${bot.name}.`)}</p>
+      {sources.some(source => source.decision) && <p>{t('「自分のメモ」を選ぶと、そのメモの全文も送ります。', 'Selecting “My notes” also shares the full text of those notes.')}</p>}
       {sources.map(source => {
         const checked = handoffs.some(value => sameSource(value, source));
         const { taskId, attempt, version } = source;
@@ -170,35 +171,35 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
             onChange={event => setSelection({ scope, ids: sharedIds, sources: event.target.checked
               ? [...handoffs, { taskId, attempt, version }] : handoffs.filter(value => !sameSource(value, source)) })} />
           <span>{source.title}<small>
-            {[source.decision && '自分のメモ · ' + source.headline, source.hasResult && (source.headline || '成果'), source.answerCount > 0 && `回答${source.answerCount}件`]
+            {[source.decision && t('自分のメモ · ', 'My notes · ') + source.headline, source.hasResult && (source.headline || t('成果', 'Result')), source.answerCount > 0 && t(`回答${source.answerCount}件`, `${source.answerCount} ${source.answerCount === 1 ? 'answer' : 'answers'}`)]
               .filter(Boolean).join(' · ')}
           </small></span>
         </label>;
       })}
     </fieldset>}
     {materials.length > 0 && <fieldset className="agent-materials">
-      <legend>共有する参考資料 · {sharedIds.length}件</legend>
-      <p>{bot.name}に選んだ資料だけを共有します。回答・修正時も引き継ぎます。ファイルの取得用リンクは作業中のみ有効です。</p>
+      <legend>{t('共有する参考資料 ·', 'Share materials ·')} {sharedIds.length}{t('件', '')}</legend>
+      <p>{t(`${bot.name}に選んだ資料だけを共有します。回答・修正時も引き継ぎます。ファイルの取得用リンクは作業中のみ有効です。`, `Only selected materials are shared with ${bot.name}, including for follow-ups and revisions. Download links expire when work stops.`)}</p>
       {materials.map(att => <label key={att.id}>
         <input type="checkbox" checked={sharedIds.includes(att.id)} disabled={request?.pending || (!sharedIds.includes(att.id) && sharedIds.length >= 10)}
           onChange={event => setSelection({ scope, sources: handoffs, ids: event.target.checked
             ? [...sharedIds, att.id] : sharedIds.filter(id => id !== att.id) })} />
         <span>{attachmentLabel(att)}</span></label>)}
-      {sharedIds.length >= 10 && <p>一度に共有できるのは10件までです。</p>}
+      {sharedIds.length >= 10 && <p>{t('一度に共有できるのは10件までです。', 'You can share up to 10 items at once.')}</p>}
     </fieldset>}
-    {bot.viaMcp && !agent.automatic && <p>{needsSetup ? '依頼を保存したら、Dotの自動受取を設定できます。' : '自動受取の設定が完了するとDotに通知します。'}</p>}
+    {bot.viaMcp && !agent.automatic && <p>{needsSetup ? t('依頼を保存したら、Dotの自動受取を設定できます。', 'Save the request to set up automatic delivery to Dot.') : t('自動受取の設定が完了するとDotに通知します。', 'Dot will be notified when automatic delivery is ready.')}</p>}
     {!needsSetup && <label><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
-      次回から右スワイプだけで依頼{materials.length > 0 && '（資料があるときは毎回確認）'}</label>}
+      {t('次回から右スワイプだけで依頼', 'Swipe right to send future requests')}{materials.length > 0 && t('（資料があるときは毎回確認）', ' (confirm each time you attach materials)')}</label>}
     <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => begin()}>
-      {request?.pending ? '依頼中…' : needsSetup ? '依頼を保存して設定へ' : bot.name + 'に依頼'}</button>
+      {request?.pending ? t('依頼中…', 'Sending…') : needsSetup ? t('依頼を保存して設定へ', 'Save and set up') : t(bot.name + 'に依頼', `Send to ${bot.name}`)}</button>
     {canSplit && !subtasks.length && <button type="button" className="bot-secondary" disabled={request?.pending}
-      onClick={() => begin(true)}><ListTree size={18} aria-hidden />分担案を依頼</button>}
+      onClick={() => begin(true)}><ListTree size={18} aria-hidden />{t('ブレイクダウンを依頼', 'Request a breakdown')}</button>}
   </>;
   if ((result || question) && reader) {
     const applied = run.planApplied || content?.planApplied;
-    const blocked = changed || item.done ? 'タスクが更新されました。最新の内容で依頼してください。'
-      : !canSplit ? 'これ以上深いサブタスクは作成できません。'
-      : !account ? 'サインインしてください。' : undefined;
+    const blocked = changed || item.done ? t('タスクが更新されました。最新の内容で依頼してください。', 'This task has changed. Send the updated version.')
+      : !canSplit ? t('これ以上深いサブタスクは作成できません。', 'This task is already at the deepest subtask level.')
+      : !account ? t('サインインしてください。', 'Sign in to continue.') : undefined;
     const plan: Plan | undefined = result && content && (run.hasPlan || run.planOnly || content.steps?.length) ? {
       steps: content.steps ?? [], existing: subtasks.map(child => child.text), applied, blocked, approving, disconnected: !connected,
       approve: async steps => {
@@ -211,7 +212,7 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
           close();
         } catch (error) {
           setReceiptError(error instanceof ConvexError && typeof error.data === 'string'
-            ? error.data : '確定できませんでした。接続を確認してもう一度お試しください。');
+            ? translateError(error.data) : t('確定できませんでした。接続を確認してもう一度お試しください。', 'Couldn’t confirm. Check your connection and try again.'));
         } finally {
           applying.current = false;
           setApproving(false);
@@ -233,19 +234,19 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
       <h3>{run.botName} · {run.headline || runStatus(run, agent.dotMode(run)).label}</h3>
       {run.state === 'queued' && (connected?.viaMcp && agent.account
         ? <DotPickup agent={agent} key={run.requestId} run={run} account={agent.account} />
-        : <p>Botが次に確認したときに受け取ります。画面は閉じて大丈夫です。</p>)}
-      {run.state === 'running' && <p>Botが受け取りました。取り消してもBot側の作業が続く場合があります。</p>}
+        : <p>{t('Botが次に確認したときに受け取ります。画面は閉じて大丈夫です。', 'Your bot will pick this up at its next check. You can close this screen.')}</p>)}
+      {run.state === 'running' && <p>{t('Botが受け取りました。取り消してもBot側の作業が続く場合があります。', 'Your bot picked this up. It may keep working even if you cancel.')}</p>}
       {content?.context && <p>{content.context}</p>}
       {history}
-      {draft && !result && <p>前回の成果</p>}
+      {draft && !result && <p>{t('前回の成果', 'Previous result')}</p>}
       {draft && <div className="agent-paper">
         <div>{draft}</div>
         <button type="button" onClick={async () => {
           try { await navigator.clipboard.writeText(draft); setCopy('copied'); } catch { setCopy('failed'); }
         }}>{copy === 'copied' ? <Check size={16} /> : <Copy size={16} />}
-          {copy === 'copied' ? 'コピーしました' : copy === 'failed' ? '本文を選択してコピーしてください' : 'コピー'}</button>
+          {copy === 'copied' ? t('コピーしました', 'Copied') : copy === 'failed' ? t('本文を選択してコピーしてください', 'Select and copy the text') : t('コピー', 'Copy')}</button>
       </div>}
-      {changed && !item.done && <p>依頼後にタスクが変更されています。</p>}
+      {changed && !item.done && <p>{t('依頼後にタスクが変更されています。', 'This task has changed since you sent the request.')}</p>}
     </>}
     {!item.done && <>
       {start && startOptions}
@@ -253,16 +254,16 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
         event.preventDefault();
         void send({ kind: question ? 'answer' : 'revise', text });
       }}>
-        {needsSetup && <p>送信するにはDotの自動受取を設定してください。</p>}
-        <textarea rows={2} value={text} maxLength={2000} aria-label={question ? '回答' : '修正内容'}
-          placeholder={question ? '回答を入力' : '修正したいところがあれば入力'} onChange={event => setText(event.target.value)} />
+        {needsSetup && <p>{t('送信するにはDotの自動受取を設定してください。', 'Set up automatic delivery to send this to Dot.')}</p>}
+        <textarea rows={2} value={text} maxLength={2000} aria-label={question ? t('回答', 'Answer') : t('修正内容', 'Changes')}
+          placeholder={question ? t('回答を入力', 'Enter your answer') : t('修正したいところがあれば入力', 'Describe any changes you’d like')} onChange={event => setText(event.target.value)} />
         {(question || text.trim()) && <button className="agent-primary" disabled={!text.trim() || request?.pending}>
-          {question ? '回答して続ける' : '修正を依頼'}</button>}
+          {question ? t('回答して続ける', 'Answer and continue') : t('修正を依頼', 'Request changes')}</button>}
       </form>}
       {!start && run?.state === 'failed' && connected && <button type="button" className="agent-primary"
-        disabled={request?.pending} onClick={() => send({ kind: 'retry' })}>もう一度試す</button>}
+        disabled={request?.pending} onClick={() => send({ kind: 'retry' })}>{t('もう一度試す', 'Try again')}</button>}
       {(active || question || run?.state === 'failed') && <button type="button" disabled={request?.pending} onClick={() => send({ kind: 'cancel' })}>
-        {run?.state === 'failed' ? '依頼を終了する' : '依頼を取り消す'}</button>}
+        {run?.state === 'failed' ? t('依頼を終了する', 'End request') : t('依頼を取り消す', 'Cancel request')}</button>}
     </>}
     {request?.error && <p role="alert">{request.error}</p>}
   </section>;

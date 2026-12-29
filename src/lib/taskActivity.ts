@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { FunctionReturnType } from 'convex/server';
 import { isTodayItem, type Item } from './taskModel';
 import type { api } from '../../convex/_generated/api';
@@ -15,15 +16,15 @@ export function activitiesByTask(inbox: AgentInbox) {
   if (!inbox) return byTask;
   for (const work of inbox.pending) {
     if (byTask.has(work.taskId)) continue;
-    byTask.set(work.taskId, { work, state: 'waiting', label: work.status === 'review' ? '確認待ち' : '回答待ち' });
+    byTask.set(work.taskId, { work, state: 'waiting', label: work.status === 'review' ? t('確認待ち', 'Needs review') : t('回答待ち', 'Needs a reply') });
   }
   for (const work of inbox.answered) {
     const previous = byTask.get(work.taskId);
     if (previous?.state === 'waiting' || previous?.state === 'failed') continue;
     if (previous && work.wakeStatus !== 'failed') continue;
-    const label = work.status === 'merging' ? 'マージ待ち' : work.status === 'returned' ? '差し戻し済み' : '回答済み';
-    if (work.wakeStatus === 'failed') byTask.set(work.taskId, { work, state: 'failed', label: '再開通知に失敗' });
-    else if (work.wakeStatus === 'queued') byTask.set(work.taskId, { work, state: 'queued', label: 'Botに通知中' });
+    const label = work.status === 'merging' ? t('マージ待ち', 'Awaiting merge') : work.status === 'returned' ? t('差し戻し済み', 'Sent back') : t('回答済み', 'Answered');
+    if (work.wakeStatus === 'failed') byTask.set(work.taskId, { work, state: 'failed', label: t('再開通知に失敗', 'Couldn’t notify bot to resume') });
+    else if (work.wakeStatus === 'queued') byTask.set(work.taskId, { work, state: 'queued', label: t('Botに通知中', 'Notifying bot') });
     else byTask.set(work.taskId, { work, state: 'sent', label });
   }
   return byTask;

@@ -91,7 +91,7 @@ const css = (await readFile('src/index.css', 'utf8')) + (await readFile('desktop
 const html = `<style>${css}</style><div id="root"></div><script>${outputFiles[0].text}</script>`;
 const browser = await chromium.launch({ ...(process.env.PLAYWRIGHT_CHROME_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHROME_CHANNEL } : {}), ...(process.env.DESKTOP_GPU_DISABLED === '1' ? { args: ['--disable-webgl'] } : {}) });
 try {
-  let page = await browser.newPage({ viewport: { width: 1380, height: 900 } });
+  let page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1380, height: 900 } });
   await page.addInitScript(() => {
     const now = Date.now();
     localStorage.setItem('chrct.tasks.v2', JSON.stringify([
@@ -658,7 +658,7 @@ try {
   await page.screenshot({ path: '/private/tmp/bizencore-desktop-mascot.png' });
   if (mcp) {
     await page.close();
-    page = await browser.newPage({ viewport: { width: 1380, height: 900 } });
+    page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1380, height: 900 } });
     page.on('dialog', dialog => dialog.accept());
     await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: html }));
     await page.addInitScript(() => {
