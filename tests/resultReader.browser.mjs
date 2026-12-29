@@ -36,7 +36,9 @@ try {
   await entry.waitFor();
   await settle();
   await page.screenshot({ path: '/private/tmp/terminal-result-entry.png' });
-  await entry.getByText('成果を見る').tap();
+  const preview = entry.getByText(headline, { exact: true });
+  assert.ok((await preview.boundingBox()).height > 0);
+  await preview.tap();
   await body.getByRole('heading', { name: '炊きたてのごはんを楽しむ' }).waitFor();
   assert.equal(await body.getByRole('heading', { name: headline }).count(), 1);
   assert.equal(await body.locator('a').count(), 1);

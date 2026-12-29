@@ -442,7 +442,7 @@ try {
   await page.screenshot({ path: '/private/tmp/bizencore-terminal-result.png' });
   await finish.tap();
   await reader.waitFor({ state: 'detached' });
-  await row(2).getByText('成果を見る').tap();
+  await row(2).getByText('返品の連絡文').tap();
   await reader.getByText('12月15日注文分の返品をお願いします。').waitFor();
   assert.equal(await finish.count(), 0);
   await reader.getByRole('button', { name: '閉じる' }).tap();

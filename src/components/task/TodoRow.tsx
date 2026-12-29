@@ -1,4 +1,4 @@
-import { Check, ChevronRight, CircleDot, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, CircleDot, FileText, Trash2 } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { taskProgressDocument } from '../../lib/attachments';
 import type { TaskActivity } from '../../lib/taskActivity';
@@ -147,9 +147,9 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     : submitError ? { state: 'failed', label: '要確認' } : activity ?? native;
   const state = item.done ? 'done' : status?.state ?? (progress ? 'agent' : 'idle');
   const completion = item.completedBy === 'ai' ? 'AIが完了' : '完了';
-  const label = item.done ? completion : state === 'result' ? undefined : status?.label;
+  const label = item.done ? completion : status?.label;
   const report = activity ? activity.work.headline || activity.work.text : native ? run?.headline || run?.botName : progress;
-  const detail = (item.done ? (hasResult ? run.headline : result) : submitError || report) || subtitle(props);
+  const detail = (item.done ? result : submitError || report) || subtitle(props);
   const agentAction = activity ? `${title}のBotとのやりとり` : native ? `${title}の依頼を開く` : `${title}をAgentに依頼`;
   const needsInput = canPull && (state === 'waiting' || (state === 'failed' && !!(run || activity)) || state === 'result' || ((state === 'queued' || state === 'sent') && !!run));
   const toggleLabel = state === 'result' ? '成果を開く' : needsInput ? `${label}の内容を開く` : item.done ? '未完了に戻す' : '完了にする';
@@ -211,8 +211,13 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
           else actions.current.onInspect(event.currentTarget);
         }}>
           <span className="todo-title">{title}</span>
-          {(label || detail) && <span className="todo-sub" key={state + detail} aria-live="polite">{label && <strong>{label}</strong>}{label && detail && ' · '}{detail}</span>}
-          {hasResult && <span className="todo-result-action">成果を見る<ChevronRight size={16} aria-hidden /></span>}
+          {hasResult ? <span className="todo-result-preview" aria-live="polite">
+            <FileText size={19} strokeWidth={1.7} aria-hidden />
+            <span>{run.headline.trim() && run.headline.trim() !== title ? run.headline : `${run.botName}の成果`}</span>
+            <ChevronRight size={16} aria-hidden />
+          </span> : (label || detail) && <span className="todo-sub" key={state + detail} aria-live="polite">
+            {label && <strong>{label}</strong>}{label && detail && ' · '}{detail}
+          </span>}
         </button>
         {collapsible && <TaskFold text={title} hidden={props.hidden} onToggle={() => actions.current.onCollapse?.()} />}
         {canPull && !hasResult && <button type="button" className="todo-agent" aria-label={agentAction} aria-haspopup="dialog" title={agentAction} onClick={open}>
