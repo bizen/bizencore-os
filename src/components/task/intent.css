@@ -108,6 +108,11 @@
   border-bottom: 1px solid var(--intent-line);
   list-style: none;
 }
+.intent-list summary span {
+  flex: 1; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 14px; color: var(--todo-muted);
+}
+.intent-list .intent-more { grid-template-columns: minmax(0, 1fr); }
 .intent-tools summary::-webkit-details-marker { display: none; }
 .intent-tools > button span { margin-left: auto; font-size: 14px; color: var(--todo-muted); }
 .intent-tools summary svg:last-child { margin-left: auto; }

@@ -1,4 +1,5 @@
-import { t } from '../lib/i18n';
+import { language, t } from '../lib/i18n';
+import { smartLists } from '../lib/smartLists';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { DesktopInspectorContext } from '../lib/desktopInspector';
 import { ChevronRight, Search, X } from 'lucide-react';
@@ -214,11 +215,14 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
 
   const [selectedView, setView] = useState<ViewMode>(() => openSettings ? 'all' : loadView());
   const { ids: focusedLabelIds, change: changeLabelFocus, error: focusSaveError } = useFocusedLabels();
+  const personal = useMemo(() => listMode ? smartLists(items, language) : undefined, [listMode, items]);
   const selectedLabelId = selectedView.startsWith('label:') ? selectedView.slice(6) : null;
   const selectedLabel = selectedLabelId ? items[selectedLabelId] : undefined;
-  const view: ViewMode = selectedLabelId && (
-    (!openSettings && !focusedLabelIds.includes(selectedLabelId)) || !isLive(selectedLabel) || selectedLabel.type !== 'section'
-  ) ? 'all' : selectedView;
+  const validList = personal
+    ? personal.lists.some(list => list.id === selectedLabelId)
+    : isLive(selectedLabel) && selectedLabel.type === 'section' && (openSettings || focusedLabelIds.includes(selectedLabel.id));
+  const view: ViewMode = selectedLabelId && !validList ? 'all' : selectedView;
+  if (personal && view !== selectedView) setView(view);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [partnerSide, setPartnerSide] = useState<'self' | 'partner'>('self');
@@ -311,10 +315,18 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
     if (editing && focusedLabelId && !focusedLabelIds.includes(focusedLabelId)) labels.push(items[focusedLabelId]);
     return labels;
   }, [focusedLabelIds, items, editing, focusedLabelId]);
-  const focusRows = useMemo(
-    () => focusedLabelId ? rowsForLabel(allRows, focusedLabelId) : [],
-    [allRows, focusedLabelId]
-  );
+  const focusRows = useMemo(() => {
+    if (!focusedLabelId) return [];
+    if (!personal) return rowsForLabel(allRows, focusedLabelId);
+    // Personal filters can span several sections. Strip only the section level.
+    const matches: Row[] = [];
+    let base = 0;
+    for (const row of allRows) {
+      if (row.depth === 0) base = row.item.type === 'section' ? 1 : 0;
+      if (personal.byTask.get(row.item.id) === focusedLabelId) matches.push({ ...row, depth: row.depth - base });
+    }
+    return matches;
+  }, [allRows, focusedLabelId, personal]);
   const { activeRows, doneRows, hiddenCounts, unfoldedActiveRows } = useMemo(() => {
     const source = view === 'today' ? todayRows : focusedLabelId ? focusRows : allRows;
     const split = listMode && view === 'all' ? { active: source, done: [] } : partitionCompleted(source, items, burstOrder);
@@ -1089,9 +1101,9 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
     <section ref={pageRef} className={`page${view === 'board' ? ' page--board' : ''}${indexLabels.length > 0 ? ' page--indexed' : ''}`}>
       {openSettings && (
         <TodoList listRef={listRef} openSettings={openSettings} items={items} rows={activeRows} allRows={allRows} completing={burstOrder} todayDate={todayDate}
-          view={view} labels={allRows.filter(row => row.item.type === 'section').map(row => row.item)}
+          view={view} personal={personal}
           editing={editing} onEdit={() => {
-            if (view === 'board') setViewMode('all');
+            if (view === 'board' || (focusedLabelId && !selectedLabel)) setViewMode('all');
             setPartnerSide('self');
             setEditing(!editing);
             window.scrollTo(0, 0);
@@ -1437,7 +1449,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       {listMode && showInspector && <div className="todo-scrim" onClick={closeInspector} />}
       {showInspector ? (
         <TaskInspector
-          key={inspected.id}
+          key={inspected.id} personal={personal}
           intent={listMode ? {
             complete: () => { toggleDone(inspected.id); closeInspector(); },
             delegate: !inspected.done ? () => { closeInspector(); listRef.current?.openAgent(inspected.id); } : undefined,

@@ -7,8 +7,8 @@ import { cleanupFiles, reconcileReplyDeletion } from "./fileCleanup";
 import { notificationStateChanged, wakeNotificationChecks } from './notificationChecks';
 import { requireActiveAccount } from './accountAccess';
 import { dateInTimeZone, isDateString, isTimeString } from "../src/lib/taskDates";
-import { coerceStamps, restamp, type Stamps } from "../src/lib/itemMerge";
-import { MAX_DEPTH, compareItems, isLabelColor, isTodayItem, type Item } from "../src/lib/taskModel";
+import { changedGroups, coerceStamps, restamp, type Stamps } from "../src/lib/itemMerge";
+import { MAX_DEPTH, coerceListChoice, coerceListSuggestion, compareItems, isLabelColor, isTodayItem, type Item } from "../src/lib/taskModel";
 import {
     MAX_ATTACHMENTS,
     MAX_ATTACHMENT_TEXT,
@@ -47,6 +47,8 @@ export interface StoredItem {
     completionCriteria?: string;
     done: boolean;
     stepOwner?: Item['stepOwner'];
+    listChoice?: Item['listChoice'];
+    listSuggestion?: Item['listSuggestion'];
     collapsed?: boolean;
     createdBy?: "user" | "ai";
     createdByClient?: string;
@@ -90,6 +92,8 @@ function parsePayload(row: SyncRow): StoredItem | null {
             dueTime: typeof raw.dueDate === "string" && isDateString(raw.dueDate) && typeof raw.dueTime === "string" && isTimeString(raw.dueTime) ? raw.dueTime : undefined,
             done: raw.done === true,
             stepOwner: raw.type !== "section" && (raw.stepOwner === "human" || raw.stepOwner === "ai") ? raw.stepOwner : undefined,
+            listChoice: raw.type !== "section" ? coerceListChoice(raw.listChoice) : undefined,
+            listSuggestion: raw.type !== "section" ? coerceListSuggestion(raw.listSuggestion) : undefined,
             collapsed: raw.type !== "section" && raw.collapsed === true ? true : undefined,
             filed: raw.filed === true ? true : undefined,
             createdBy: raw.createdBy === "user" || raw.createdBy === "ai" ? raw.createdBy : undefined,
@@ -139,6 +143,15 @@ function nextOrder(items: StoredItem[], parentId: string | null): number {
     return siblings.length === 0 ? 0 : siblings[siblings.length - 1].order + 1;
 }
 
+/** Keep an existing request in sync with private metadata edits, but never revive a stale request. */
+export async function preserveRunVersion(ctx: MutationCtx, previous: SyncRow, updatedAt: number) {
+    const run = await ctx.db.query("agentRuns").withIndex("by_user_task", q =>
+        q.eq("userId", previous.userId).eq("taskId", previous.itemId)).unique();
+    if (run && run.taskVersion === previous.updatedAt) {
+        await ctx.db.patch(run._id, { taskVersion: updatedAt });
+    }
+}
+
 /**
  * 1件書く。いまの行と比べて変わった欄にだけ item.updatedAt を打つ。
  * 同期は欄ごとに突き合わせるので（src/lib/itemMerge.ts）、触っていない欄の
@@ -162,6 +175,12 @@ export async function writeItem(ctx: MutationCtx, userId: string, item: StoredIt
             deletedAt: next.deletedAt,
             payload,
         });
+        if (prev && next.updatedAt > existing.updatedAt) {
+            const changes = changedGroups(prev, next);
+            if (changes.length && changes.every(group => group === 'listChoice' || group === 'listSuggestion')) {
+                await preserveRunVersion(ctx, existing, next.updatedAt);
+            }
+        }
         if (!!existing.deletedAt !== !!next.deletedAt) await reconcileReplyDeletion(ctx, { ...existing, deletedAt: next.deletedAt });
         await cleanupFiles(ctx, userId, item.id, next.attachments, !!next.deletedAt);
         if (checkNotifications) await wakeNotificationChecks(ctx, userId);

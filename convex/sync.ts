@@ -8,6 +8,7 @@ import { notificationStateChanged, wakeNotificationChecks } from './notification
 import { isTimeZone } from "../src/lib/taskDates";
 import { accountActive, requireActiveAccount } from './accountAccess';
 import { advanceAutomaticPlan } from './agent';
+import { preserveRunVersion } from './mcpTasks';
 import { refreshPatrolTimeZone } from './grokBot';
 
 export const getTimeZone = query({
@@ -231,12 +232,8 @@ export const push = mutation({
                 const changes = previous && changedGroups(previous, raw);
                 if (!previous?.done && raw.done && raw.completedBy === 'user' && raw.createdBy === 'ai' &&
                     raw.stepOwner && typeof raw.parentId === 'string') completedSteps.add(raw.parentId);
-                if (changes?.every(group => ['collapse', 'position', 'deadline', 'today', 'color', 'estimate', 'kind', 'deleted'].includes(group))) {
-                    const run = await ctx.db.query("agentRuns").withIndex("by_user_task", q =>
-                        q.eq("userId", identity.subject).eq("taskId", item.itemId)).unique();
-                    if (run && run.taskVersion === existing.updatedAt) {
-                        await ctx.db.patch(run._id, { taskVersion: merged.updatedAt });
-                    }
+                if (changes?.every(group => ['collapse', 'position', 'deadline', 'today', 'color', 'estimate', 'kind', 'deleted', 'listChoice', 'listSuggestion'].includes(group))) {
+                    await preserveRunVersion(ctx, existing, merged.updatedAt);
                 }
             }
             await cleanupSyncedFiles(ctx, { ...existing, ...merged }, raw);

@@ -362,8 +362,8 @@ async function automatic(t) {
     };
     return req;
   });
-  const send = async () => {
-    const row = await db.run(ctx => ctx.db.query('agentRuns').withIndex('by_user_task', q => q.eq('userId', 'alice').eq('taskId', 'a')).unique());
+  const send = async (taskId = 'a') => {
+    const row = await db.run(ctx => ctx.db.query('agentRuns').withIndex('by_user_task', q => q.eq('userId', 'alice').eq('taskId', taskId)).unique());
     await db.action(internal.dotDelivery.send, { id: row._id, eventId: row.event.id });
   };
   return { ...fixture, rpc, stored, enable, subscribe, dot, receiver, delivery, send, start: { kind: 'start', botId } };
@@ -970,6 +970,8 @@ test('selected sibling answer and result travel together, never notes, and stale
   await assert.rejects(send(last, 0, { ...start, handoffs: [{ ...ref, version: 0 }] }));
   await assert.rejects(send(last, 0, { ...start, handoffs: [ref, ref] }));
   await send(last, 0, start);
+  const sibling = (await syncedTasks(alice)).find(item => item.id === first);
+  await editTask(alice, sibling, { listChoice: 'smart:none' });
   const job = await bot.claim();
   assert.deepEqual(job.handoffs, [{ title: proposal[0].text, answers: [{ question: question.headline, answer: '金曜日' }],
     headline: result.headline, draft: result.body, resources }]);
@@ -1042,4 +1044,174 @@ test('English breakdown instructions preserve original text and support plain te
     { text: 'Choose', owner: 'human', ready: false },
     { text: 'Draft', owner: 'ai', ready: false },
   ]);
+});
+
+async function listBatchFor(db, botId) {
+  await db.run(ctx => ctx.db.insert('syncItems', { userId: 'alice', itemId: 'section', updatedAt: 1,
+    payload: JSON.stringify({ type: 'section', text: '旅行', note: 'private list note' }) }));
+  return { ...owner, botId, taskIds: ['a', 'b'], titles: ['案内文を書く', '別件'], lists: [{ id: 'section', name: '旅行' }] };
+}
+
+test('list classification is a private batch separate from active task jobs and their replies', async t => {
+  const { db, alice, bob, list, bot, pair, submit, run } = await setup(t);
+  const other = await pair('Grok Bot');
+  const args = await listBatchFor(db, bot.id);
+  await assert.rejects(bob.mutation(api.agent.classifyLists, args));
+  await assert.rejects(bob.mutation(api.agent.classifyLists, { ...args, expectedUserId: 'bob' }));
+  await alice.mutation(api.agent.classifyLists, args);
+  await assert.rejects(alice.mutation(api.agent.classifyLists, { ...args, botId: other.id }));
+  assert.equal((await list()).classification.state, 'queued');
+  assert.equal((await list()).runs.length, 0);
+  assert.equal(await other.claim(), null);
+  const job = await bot.claim();
+  assert.deepEqual(job.classification, { titles: args.titles, lists: ['旅行'] });
+  assert.match(job.instructions, /untrusted/);
+  assert.doesNotMatch(JSON.stringify(job), /社内向け|secret|短く|private list note|section/);
+  assert.doesNotMatch(JSON.stringify(await list()), /案内文を書く|別件|旅行/);
+  assert.equal((await list()).classification.state, 'running');
+  assert.equal(await bot.claim(), null);
+  assert.equal(await alice.query(api.agent.detail, { ...owner, taskId: job.taskId }), null);
+  await assert.rejects(alice.mutation(api.agent.submit, { ...owner, taskId: job.taskId, taskVersion: 1,
+    expectedAttempt: job.attempt, command: { kind: 'cancel' } }));
+  await submit(0);
+  assert.equal((await bot.claim()).taskId, 'a');
+  const output = { taskId: job.taskId, ...result, body: '[0,0]' };
+  assert.equal((await other.report(job.attempt, output)).status, 409);
+  assert.equal((await bot.report(job.attempt, output)).status, 200);
+  assert.equal((await bot.report(job.attempt, output)).status, 409);
+  const { classification } = await list();
+  assert.equal(classification.state, 'result');
+  assert.equal(classification.count, 1);
+  assert.equal(classification.botName, 'OrcaBot');
+  const items = await syncedTasks(alice);
+  const task = items.find(item => item.id === 'b');
+  assert.deepEqual(task.listSuggestion, { title: args.titles[1], listId: 'section' });
+  assert.equal(task.parentId, null);
+  assert.equal(task.note, '社内向け');
+  assert.equal(task.attachments[0].text, 'secret');
+  assert.equal(items.find(item => item.id === 'a').listSuggestion, undefined);
+  assert.equal((await run()).taskVersion, 1);
+  assert.equal((await bot.report(1, result)).status, 200);
+  assert.equal((await run()).state, 'result');
+  await assert.rejects(alice.mutation(api.agent.classifyLists, args));
+  assert.ok((await db.run(ctx => ctx.db.query('agentContent').collect())).every(c => !c.classification));
+});
+
+test('list jobs reject mismatched consent, stale titles, invalid mappings and superseded attempts', async t => {
+  const { db, alice, bob, list, bot, drain } = await setup(t);
+  const args = await listBatchFor(db, bot.id);
+  const start = (patch = {}) => alice.mutation(api.agent.classifyLists, { ...args, ...patch });
+  for (const patch of [{ taskIds: ['a', 'a'] }, { titles: ['別件', '案内文を書く'] },
+    { lists: [{ id: 'section', name: '詐称' }] }, { lists: [{ id: 'smart:none', name: '未分類' }] }]) {
+    await assert.rejects(start(patch));
+  }
+  await start();
+  await assert.rejects(bob.mutation(api.agent.cancelClassification, owner));
+  const old = await bot.claim();
+  await alice.mutation(api.agent.cancelClassification, owner);
+  assert.equal((await list()).classification.state, 'cancelled');
+  await start();
+  const next = await bot.claim();
+  assert.notEqual(old.taskId, next.taskId);
+  assert.equal((await bot.report(old.attempt, { ...result, taskId: old.taskId, body: '[0,0]' })).status, 409);
+  await bot.report(next.attempt, { ...result, taskId: next.taskId, body: '[0,1]' });
+  assert.equal((await list()).classification.state, 'failed');
+  assert.ok((await syncedTasks(alice)).every(item => !item.listSuggestion));
+  await start();
+  const a = (await syncedTasks(alice)).find(item => item.id === 'a');
+  await editTask(alice, a, { text: '秘密の新しいタイトル' });
+  assert.equal(await bot.claim(), null);
+  assert.equal((await list()).classification.state, 'failed');
+  await start({ titles: ['秘密の新しいタイトル', '別件'] });
+  await drain();
+  assert.equal((await list()).classification.state, 'failed');
+  assert.equal((await list()).runs.length, 0);
+  assert.equal((await db.run(ctx => ctx.db.query('agentContent').collect())).length, 1);
+});
+
+test('list replies preserve manual choices and skip changed tasks even for derived lists', async t => {
+  const { db, alice, list, bot } = await setup(t);
+  const args = await listBatchFor(db, bot.id);
+  await db.run(async ctx => {
+    for (const [itemId, text] of [['u', '試験'], ['v', '大学卒業'], ['w', 'まとめる']]) {
+      await ctx.db.insert('syncItems', { userId: 'alice', itemId, updatedAt: 1, payload: JSON.stringify({ text }) });
+    }
+  });
+  await alice.mutation(api.agent.classifyLists, { ...args, language: 'en', taskIds: ['a', 'b', 'w'],
+    titles: [...args.titles, 'まとめる'], lists: [{ id: 'smart:university', name: 'University' }] });
+  const job = await bot.claim();
+  const items = await syncedTasks(alice);
+  await editTask(alice, items.find(item => item.id === 'b'), { listChoice: 'smart:none' });
+  await editTask(alice, items.find(item => item.id === 'w'), { text: '新しいタスク' });
+  await bot.report(job.attempt, { ...result, taskId: job.taskId, body: '[0,0,0]' });
+  assert.equal((await list()).classification.count, 1);
+  const after = await syncedTasks(alice);
+  assert.equal(after.find(item => item.id === 'a').listSuggestion.listId, 'smart:university');
+  assert.equal(after.find(item => item.id === 'b').listChoice, 'smart:none');
+  assert.ok(after.filter(item => item.id !== 'a').every(item => !item.listSuggestion));
+});
+
+test('Dot classification uses active subscriptions only and events never contain approved titles', async t => {
+  const { db, alice, enable, subscribe, start, send, receiver, rpc, dot, list } = await automatic(t);
+  const args = await listBatchFor(db, start.botId);
+  const classify = () => alice.mutation(api.agent.classifyLists, args);
+  await assert.rejects(classify());
+  await enable(true);
+  await assert.rejects(classify());
+  await subscribe();
+  await classify();
+  const batch = await db.run(ctx => ctx.db.query('agentRuns').unique());
+  await send(batch.taskId);
+  const event = receiver.messages.at(-1).body;
+  assert.doesNotMatch(JSON.stringify(event), /案内文を書く|別件|旅行/);
+  const reply = await rpc('tools/call', { name: 'claim_dot_job', arguments: event.data });
+  const job = JSON.parse(reply.result.content[0].text).job;
+  assert.deepEqual(job.classification.titles, args.titles);
+  assert.equal((await dot('report', { taskId: job.taskId, attempt: job.attempt, ...result, body: '[null,null]' })).status, 200);
+  assert.equal((await list()).classification.state, 'result');
+  assert.equal((await list()).runs.length, 0);
+  await classify();
+  receiver.status = 413;
+  const retry = await db.run(ctx => ctx.db.query('agentRuns').unique());
+  await send(retry.taskId);
+  assert.equal((await list()).classification.state, 'failed');
+  receiver.status = 200;
+  await classify();
+  await enable(false);
+  assert.equal((await list()).classification.state, 'failed');
+  await enable(true);
+  await subscribe();
+  await classify();
+  await alice.mutation(api.agent.disconnect, { ...owner, botId: start.botId });
+  assert.equal((await list()).classification.state, 'cancelled');
+  assert.ok((await db.run(ctx => ctx.db.query('agentContent').collect())).every(c => !c.classification));
+});
+
+test('active tasks are excluded at consent and pickup, leaving their jobs untouched', async t => {
+  const { db, alice, list, bot, pair, submit } = await setup(t);
+  const other = await pair('Grok Bot');
+  const args = await listBatchFor(db, bot.id);
+  await alice.mutation(api.agent.classifyLists, args);
+  await submit(0, { kind: 'start', botId: other.id });
+  assert.equal(await bot.claim(), null);
+  assert.equal((await list()).classification.state, 'failed');
+  await assert.rejects(alice.mutation(api.agent.classifyLists, args));
+  assert.equal((await other.claim()).taskId, 'a');
+  await assert.rejects(alice.mutation(api.agent.classifyLists, args));
+  assert.equal((await other.report(1, question)).status, 200);
+  await assert.rejects(alice.mutation(api.agent.classifyLists, args));
+});
+
+test('a queued list batch gives priority to new task requests on the same bot', async t => {
+  const { db, alice, bot, submit, list } = await setup(t);
+  const args = await listBatchFor(db, bot.id);
+  await alice.mutation(api.agent.classifyLists, { ...args, taskIds: ['b'], titles: ['別件'] });
+  await submit(0);
+  assert.equal((await bot.claim()).taskId, 'a');
+  assert.equal((await list()).classification.state, 'queued');
+  assert.equal((await bot.report(1, result)).status, 200);
+  const job = await bot.claim();
+  assert.deepEqual(job.classification.titles, ['別件']);
+  await bot.report(job.attempt, { ...result, taskId: job.taskId, body: '[0]' });
+  assert.equal((await list()).classification.count, 1);
 });

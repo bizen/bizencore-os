@@ -131,5 +131,5 @@ export function useTerminalAgent(account: string | null) {
       inflight.current.delete(id);
     }
   }
-  return { account, answerFor, saveAnswer, bots, dot, dotMode, automatic, settingUp, pendingIds, dotPending: feed?.dotPending, ready: !!feed, runs, quick, remember, send, requests };
+  return { account, classification: feed?.classification, answerFor, saveAnswer, bots, dot, dotMode, automatic, settingUp, pendingIds, dotPending: feed?.dotPending, ready: !!feed, runs, quick, remember, send, requests };
 }

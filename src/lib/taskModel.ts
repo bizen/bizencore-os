@@ -67,6 +67,10 @@ export interface Item {
   completionCriteria?: string;
   /** ブレイクダウンで選んだ担当。質問や返信の宛先は依頼の状態で決まる。 */
   stepOwner?: 'ai' | 'human';
+  /** 個人用の分類。未設定なら自動、smart:none は明示的な未分類。 */
+  listChoice?: string;
+  /** 提案時のタスク名と分類。ユーザーの選択とは別々に同期する。 */
+  listSuggestion?: { title: string; listId: string };
   done: boolean;
   collapsed?: boolean;
   /** 古いタスクは出所を推測せず未設定のままにする */
@@ -97,6 +101,18 @@ export interface Item {
 }
 
 export type ItemMap = Record<string, Item>;
+
+export const UNCLASSIFIED = 'smart:none';
+
+export function coerceListChoice(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.trim() || undefined : undefined;
+}
+
+export function coerceListSuggestion(value: unknown): Item['listSuggestion'] {
+  if (!value || typeof value !== 'object' || !('title' in value) || !('listId' in value)) return;
+  const listId = coerceListChoice(value.listId);
+  if (listId && typeof value.title === 'string' && value.title.trim()) return { title: value.title, listId };
+}
 
 export interface Row {
   item: Item;

@@ -61,7 +61,15 @@ const { outputFiles } = await build({
         window.dot = state;
         window.dispatchEvent(new Event('draftChanged'));
       };
-      export const useMutation = ref => getFunctionName(ref) === 'agent:approvePlan' ? async args => {
+      window.classifications = [];
+      export const useMutation = ref => getFunctionName(ref) === 'agent:classifyLists' ? async args => {
+        window.classifications.push(args);
+        window.classification = { state: 'queued', botName: args.botId, count: 0 };
+        window.dispatchEvent(new Event('draftChanged'));
+      } : getFunctionName(ref) === 'agent:cancelClassification' ? async () => {
+        window.classification = { ...window.classification, state: 'cancelled' };
+        window.dispatchEvent(new Event('draftChanged'));
+      } : getFunctionName(ref) === 'agent:approvePlan' ? async args => {
         window.approvals.push(args);
         if (window.approvalError) throw new Error('approval failed');
         const runs = JSON.parse(drafts());
@@ -106,10 +114,11 @@ const { outputFiles } = await build({
       export const SignInButton = ({ children }) => children, UserButton = () => null;
       export function useQuery(query, args) {
         const data = useSyncExternalStore(subscribe, drafts);
+        const classification = useSyncExternalStore(subscribe, () => window.classification);
         const dot = useSyncExternalStore(subscribe, () => window.dot);
         if (args === 'skip') return;
         switch (getFunctionName(query)) {
-          case 'agent:list': return { dotPending: dot?.expiresAt ? dot : null,
+          case 'agent:list': return { classification, dotPending: dot?.expiresAt ? dot : null,
             bots: data ? [dot ?? { id: 'dot', name: 'ChatGPT Dots' }, { id: 'orca', name: 'OrcaBot' }] : dot?.viaMcp ? [dot] : [], runs: JSON.parse(data || '[]') };
           case 'agent:handoffs': return window.handoffOptions;
           case 'agent:detail': return JSON.parse(data).find(run => run.taskId === args.taskId);

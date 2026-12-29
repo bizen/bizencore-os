@@ -6,11 +6,14 @@ import { t } from './i18n';
 import { useSyncExternalStore } from 'react';
 import {
   MAX_DEPTH,
+  UNCLASSIFIED,
   type Item,
   type ItemMap,
   type LabelColor,
   type TaskKind,
   childrenOf,
+  coerceListChoice,
+  coerceListSuggestion,
   depthOf,
   flattenAll,
   hasOpenSubtasks,
@@ -72,6 +75,8 @@ function coerceItem(raw: unknown): Item | null {
     completionCriteria: typeof r.completionCriteria === 'string' && r.completionCriteria ? r.completionCriteria : undefined,
     done: r.done === true,
     stepOwner: type === 'task' && (r.stepOwner === 'ai' || r.stepOwner === 'human') ? r.stepOwner : undefined,
+    listChoice: type === 'task' ? coerceListChoice(r.listChoice) : undefined,
+    listSuggestion: type === 'task' ? coerceListSuggestion(r.listSuggestion) : undefined,
     collapsed: type === 'task' && r.collapsed === true ? true : undefined,
     createdBy: r.createdBy === 'user' || r.createdBy === 'ai' ? r.createdBy : undefined,
     createdByClient: r.createdBy === 'ai' && typeof r.createdByClient === 'string' ? r.createdByClient : undefined,
@@ -243,6 +248,9 @@ function sameContent(a: Item, b: Item): boolean {
     a.completionCriteria === b.completionCriteria &&
     a.done === b.done &&
     a.stepOwner === b.stepOwner &&
+    a.listChoice === b.listChoice &&
+    a.listSuggestion?.title === b.listSuggestion?.title &&
+    a.listSuggestion?.listId === b.listSuggestion?.listId &&
     a.collapsed === b.collapsed &&
     a.createdBy === b.createdBy &&
     a.createdByClient === b.createdByClient &&
@@ -266,7 +274,15 @@ function withPatches(patches: Item[], base: ItemMap = state.items): ItemMap {
   const now = nextStamp();
   const next: ItemMap = { ...base };
   for (const patch of patches) {
-    next[patch.id] = restamp(base[patch.id], patch, now);
+    const previous = base[patch.id];
+    if (previous && patch.type === 'task' && previous.parentId !== patch.parentId) {
+      // Moving between parents supersedes a prior filter choice. Moving out of
+      // a section explicitly leaves the task unfiled, even if its title matches.
+      const unfiled = !patch.parentId && previous.parentId && base[previous.parentId]?.type === 'section';
+      next[patch.id] = restamp(previous, { ...patch, listChoice: unfiled ? UNCLASSIFIED : undefined }, now);
+    } else {
+      next[patch.id] = restamp(previous, patch, now);
+    }
   }
   return next;
 }
@@ -442,7 +458,7 @@ export const taskStore = {
    */
   insertAfter(
     anchorId: string | null,
-    options?: { type?: 'task' | 'section'; asChild?: boolean; appendChild?: boolean; assignedDate?: string; text?: string; note?: string }
+    options?: { type?: 'task' | 'section'; asChild?: boolean; appendChild?: boolean; assignedDate?: string; text?: string; note?: string; listChoice?: string }
   ): string {
     const type = options?.type ?? 'task';
     const items = state.items;
@@ -477,6 +493,9 @@ export const taskStore = {
     if (options?.text) item.text = options.text;
     if (options?.note) item.note = options.note;
     if (type === 'task' && options?.assignedDate) item.assignedDate = options.assignedDate;
+    if (type === 'task' && (!parentId || items[parentId]?.type === 'section') && options?.listChoice) {
+      item.listChoice = coerceListChoice(options.listChoice);
+    }
 
     commit(withPatches([...balanced.patches, item]));
     return item.id;
@@ -517,6 +536,15 @@ export const taskStore = {
     const current = state.items[id];
     if (!isLive(current) || current.text === text) return;
     commit(withPatches([{ ...current, text }]), { coalesceKey: `text:${id}` });
+  },
+
+  setListChoice(id: string, listChoice: string | undefined): void {
+    const current = state.items[id];
+    if (!isLive(current) || current.type !== 'task') return;
+    if (current.parentId && state.items[current.parentId]?.type !== 'section') return;
+    const choice = coerceListChoice(listChoice);
+    if (current.listChoice === choice) return;
+    commit(withPatches([{ ...current, listChoice: choice }]));
   },
 
   setNote(id: string, note: string): void {

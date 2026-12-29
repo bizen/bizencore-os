@@ -8,6 +8,10 @@ export const planSteps = v.array(v.object({
 }));
 export const handoffRefs = v.array(v.object({ taskId: v.string(), attempt: v.number(), version: v.number() }));
 export const replyResources = v.array(v.object({ title: v.string(), url: v.string() }));
+export const listBatch = v.object({
+    taskIds: v.array(v.string()), titles: v.array(v.string()),
+    lists: v.array(v.object({ id: v.string(), name: v.string() })),
+});
 const attemptTimes = v.object({
     attempt: v.number(), submittedAt: v.number(), eventAt: v.optional(v.number()),
     deliveredAt: v.optional(v.number()), claimedAt: v.optional(v.number()),
@@ -102,6 +106,8 @@ export default defineSchema({
         requestId: v.optional(v.string()),
         autoPlan: v.optional(v.boolean()), planOnly: v.optional(v.boolean()), hasPlan: v.optional(v.boolean()), planApplied: v.optional(v.boolean()),
         canShare: v.optional(v.boolean()),
+        // Present only on the user's dedicated list-classification run.
+        classificationCount: v.optional(v.number()),
         fileKey: v.optional(v.string()), purgeAt: v.optional(v.number()),
         resourceTitles: v.optional(v.array(v.string())),
         acceptedAt: v.optional(v.number()), viewedAt: v.optional(v.number()),
@@ -114,6 +120,7 @@ export default defineSchema({
       .index('by_user', ['userId']).index('by_user_task', ['userId', 'taskId'])
       .index('by_bot_state', ['botId', 'state', 'updatedAt']),
     agentContent: defineTable({
+        classification: v.optional(listBatch),
         language: v.optional(v.literal('en')),
         requestNote: v.optional(v.string()),
         userId: v.string(), answers: v.array(v.object({ question: v.string(), answer: v.string() })),

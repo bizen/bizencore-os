@@ -6,7 +6,7 @@ import { BotConnections, BotDemo, CopyBotTask } from './BotConnections';
 import { DraftPanel } from './DraftPanel';
 import { runStatus, useBeforeExpiry, useTerminalAgent, type TerminalAgent } from './useTerminalAgent';
 import { WorkCard } from './TaskWork';
-import { ArrowUp, CalendarDays, Check, ChevronLeft, ListFilter, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, PencilLine, Search, Send, Settings2, Tag, UserRound, X } from 'lucide-react';
+import { ArrowUp, CalendarDays, Check, ChevronLeft, ListFilter, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, Layers, PencilLine, Search, Send, Settings2, Tag, UserRound, X } from 'lucide-react';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -22,6 +22,8 @@ import { taskStore } from '../../lib/taskStore';
 import { useAutoGrow } from '../../lib/useAutoGrow';
 import { AppHeaderAuth } from '../AppHeaderAuth';
 import { AppUpdateButton } from '../AppUpdateButton';
+import { UNCLASSIFIED, type smartLists } from '../../lib/smartLists';
+import { ListAssistant } from './ListAssistant';
 import { TaskHandoff } from './TaskInspector';
 
 export type ListActions = {
@@ -44,7 +46,7 @@ type Props = {
   editing: boolean;
   onEdit: () => void;
   view: ViewMode;
-  labels: Item[];
+  personal?: ReturnType<typeof smartLists>;
   onView: (view: ViewMode) => void;
   items: ItemMap;
   rows: Row[];
@@ -145,7 +147,7 @@ function stepIndex(rows: Row[], items: ItemMap, agent?: TerminalAgent) {
   return { groups, depths, turnFor, canShare, stepHint };
 }
 
-function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, completing, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
+function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, completing, remaining, view, personal, todayDate, hiddenCounts, onCollapse,
   onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox | undefined; agent?: TerminalAgent }) {
   const [lens, setLens] = useState<Lens>('all');
   const [panel, setPanel] = useState<{ taskId: string; workId?: string; note?: boolean } | null>(null);
@@ -155,7 +157,11 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
   const menu = useRef<HTMLDetailsElement>(null);
   const connections = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDialogElement>(null);
-  const label = view.startsWith('label:') ? items[view.slice(6)] : undefined;
+  const labels = personal?.lists ?? allRows.filter(row => row.item.type === 'section').map(({ item }) =>
+    ({ id: item.id, name: item.text.trim() || t('無題のラベル', 'Untitled label'), count: 0, automatic: false }));
+  const label = view.startsWith('label:') ? labels.find(list => list.id === view.slice(6)) : undefined;
+  const virtual = label?.automatic || label?.id === UNCLASSIFIED;
+  const [pickerOpen, setPickerOpen] = useState(false);
   const today = view === 'today';
   const current = view === 'all' ? lens : view;
   const filtered = current === 'mine' || current === 'delegated';
@@ -276,11 +282,15 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
     {batch.active ? batch.header : <header className="todo-header">
       {editing ? <button className="todo-finish" type="button" onClick={onEdit}><Check size={18} />{t('編集を終了', 'Done')}</button> :
         <button type="button" className="todo-round" aria-label={view === 'all' ? t('リストを選択', 'Choose list') : t('一覧に戻る', 'Back to all tasks')}
-          onClick={() => view === 'all' ? picker.current?.showModal() : onView('all')}>
+          onClick={() => {
+            if (view !== 'all') return onView('all');
+            setPickerOpen(true);
+            picker.current?.showModal();
+          }}>
           {view === 'all' ? <ListFilter size={23} /> : <ChevronLeft size={26} strokeWidth={2.3} />}
         </button>}
       {editing && <button className="edit-lists" aria-label={t('リストを選択', 'Choose list')} type="button" onClick={() => picker.current?.showModal()}>
-        <Tag size={18} /><span>{label?.text.trim() || t('リスト', 'Lists')}</span>
+        <Tag size={18} /><span>{label?.name || t('リスト', 'Lists')}</span>
       </button>}
       {!editing && (pairing || agent?.settingUp
         ? <button className="bot-resume" type="button" onClick={() => connections.current?.showModal()}>
@@ -323,7 +333,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
         <BotConnections agent={agent} />
       </div>
     </dialog>}
-    <dialog className="todo-sheet todo-picker" ref={picker} aria-label={t('リスト', 'Lists')} onClick={event => {
+    <dialog className="todo-sheet todo-picker" ref={picker} onClose={() => setPickerOpen(false)} aria-label={t('リスト', 'Lists')} onClick={event => {
       if (event.target === event.currentTarget) picker.current?.close();
     }}>
       <div>
@@ -331,16 +341,31 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
         <form method="dialog">
           <button type="submit" onClick={() => switchTo('all')}><ListChecks />{t('ぜんぶ', 'All')}{current === 'all' && <Check />}</button>
           <button type="submit" onClick={() => onView('today')}><CalendarDays />{t('今日', 'Today')}{today && <Check />}</button>
-          {labels.map(item => <button key={item.id} type="submit" onClick={() => onView(`label:${item.id}`)}>
-            <Tag />{item.text.trim() || t('無題のラベル', 'Untitled label')}{label?.id === item.id && <Check />}
+          {labels.map(list => <button key={list.id} type="submit" onClick={() => onView(`label:${list.id}`)}>
+            {list.id === UNCLASSIFIED ? <InboxIcon /> : list.automatic ? <Layers /> : <Tag />}
+            <span>{list.name}</span>
+            {label?.id === list.id ? <Check /> : personal && <small aria-hidden>{list.count}</small>}
           </button>)}
         </form>
+        {personal && pickerOpen && <form className="list-create" onSubmit={event => {
+          event.preventDefault();
+          const name = String(new FormData(event.currentTarget).get('name')).trim();
+          if (!name) return;
+          const existing = labels.find(entry => entry.name === name);
+          const id = existing?.id ?? taskStore.insertAfter(null, { type: 'section', text: name });
+          picker.current?.close();
+          onView(`label:${id}`);
+        }}>
+          <Tag /><input type="text" name="name" maxLength={120} required aria-label={t('新しいリスト', 'New list')} placeholder={t('新しいリスト', 'New list')} />
+          <button type="submit" aria-label={t('追加', 'Add')}><ArrowUp /></button>
+        </form>}
+        {personal && pickerOpen && agent?.account && <ListAssistant key={agent.account} agent={agent} personal={personal} rows={allRows} />}
       </div>
     </dialog>
     {!editing && <>
       {!batch.active && <ViewBar unread={unread.size} current={view === 'all' ? lens : null} counts={counts} onChange={switchTo} />}
       {(batch.active || view !== 'all') && <h1><b key={view}>
-        {label ? label.text.trim() || t('無題のラベル', 'Untitled label') : today ? t('今日', 'Today') : views.find(v => v.id === lens)?.name}
+        {label ? label.name || t('無題のラベル', 'Untitled label') : today ? t('今日', 'Today') : views.find(v => v.id === lens)?.name}
       </b>{!batch.active && <Remaining value={remaining} />}</h1>}
       {batch.active && !tasks.length && <p className="todo-empty">{t('選択できるタスクがありません。', 'No tasks to select.')}</p>}
       {tasks.length > 0 && <ReplyList key={current} unread={current === 'mine' && !batch.active ? unread : undefined}>
@@ -348,7 +373,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
           const parent = item.parentId ? items[item.parentId] : undefined;
           const depth = depths.get(item.id) ?? 0;
           const inTree = depth > 0 && !filtered && !today && !batch.active;
-          const context = isLive(parent) && parent.id !== label?.id && !inTree ? parent.text : undefined;
+          const context = isLive(parent) && parent.id !== label?.id && !inTree && !(label && item.listChoice) ? parent.text : undefined;
           const group = groups.get(item.id);
           const handoff = depth && item.parentId && (groups.get(item.parentId)?.shareable || canShare(item.parentId));
           const hidden = filtered ? undefined : hiddenCounts.get(item.id);
@@ -413,7 +438,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
         })}
       </ReplyList>}
     </>}
-    <Composer today={today || current === 'mine'} todayDate={todayDate} parentId={label?.id ?? null} hidden={editing || batch.active || current === 'delegated'} />
+    <Composer today={today || current === 'mine'} todayDate={todayDate} parentId={virtual ? null : label?.id ?? null} listChoice={virtual ? label?.id : undefined} hidden={editing || batch.active || current === 'delegated'} />
     {batch.controls}
     {!editing && !batch.active && !tasks.length && <p className="todo-empty">
       {current === 'mine' ? t('ここに書くか、「ぜんぶ」からタスクを開いて「今日」を選べます。', 'Add a task here or open a task in All and choose Today.')
@@ -521,7 +546,7 @@ function Remaining({ value }: { value: number }) {
   </span>;
 }
 
-function Composer({ today, todayDate, parentId, hidden }: { today: boolean; todayDate: string; parentId: string | null; hidden: boolean }) {
+function Composer({ today, todayDate, parentId, listChoice, hidden }: { today: boolean; todayDate: string; parentId: string | null; listChoice?: string; hidden: boolean }) {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const input = useAutoGrow(title, hidden);
@@ -542,7 +567,7 @@ function Composer({ today, todayDate, parentId, hidden }: { today: boolean; toda
         return;
       }
       const id = taskStore.insertAfter(parentId, {
-        asChild: !!parentId, text: title.trim(), note: note.trim(), assignedDate: today ? todayDate : undefined,
+        asChild: !!parentId, listChoice, text: title.trim(), note: note.trim(), assignedDate: today ? todayDate : undefined,
       });
       setTitle('');
       setNote('');

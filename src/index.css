@@ -4646,7 +4646,38 @@ a.context-title:hover {
 }
 .todo-picker form button:last-child { border: none; }
 .todo-picker form svg { width: 20px; flex: none; color: var(--todo-muted); }
-.todo-picker form svg + svg { margin-left: auto; color: var(--todo-ink); }
+.todo-picker form button > :is(small, svg:last-child:not(:first-child)) { margin-left: auto; }
+.todo-picker form button span { min-width: 0; }
+.todo-picker form small { color: var(--todo-muted); font-variant-numeric: tabular-nums; }
+.todo-picker .list-create, .todo-picker .list-action, .list-status, .list-preview label {
+  display: flex; align-items: center; gap: 14px; padding: 0 4px; min-height: 54px;
+}
+.todo-picker .list-create, .list-assistant { border-top: 1px solid var(--todo-line); }
+.todo-picker .list-create input { min-width: 0; flex: 1; font-size: 16px; cursor: text; }
+.todo-picker .list-create button { padding: 0; width: 44px; min-height: 44px; justify-content: center; }
+.list-create:has(input:placeholder-shown) button { visibility: hidden; }
+.list-create button svg, .list-action svg:first-child { color: var(--action-stroke); }
+.list-assistant { overflow-wrap: anywhere; }
+.todo-picker .list-action { width: 100%; text-align: left; }
+.list-action svg { width: 20px; flex: none; }
+.list-action svg:last-child { margin-left: auto; color: var(--todo-muted); }
+.list-action[aria-expanded=true] svg:last-child { transform: rotate(90deg); }
+.list-assistant p, .list-status { margin: 0; font-size: 14px; line-height: 1.55; color: var(--todo-muted); }
+.list-assistant p[role] { padding: 14px 4px 0; }
+.list-status button { margin-left: auto; min-height: 44px; flex: none; color: var(--todo-ink); }
+.list-preview { display: grid; gap: 12px; }
+.list-preview label { font-size: 16px; min-height: 44px; line-height: 1.4; padding-block: 6px; }
+.list-preview input { flex: none; margin: 0; width: 19px; height: 19px; accent-color: var(--todo-ink); }
+.list-preview select, .intent-list select {
+  width: 100%; min-width: 0; border: 1px solid var(--todo-line); background: var(--todo-surface); color: var(--todo-ink);
+  font: inherit; font-size: 16px; min-height: 46px; border-radius: 12px; padding: 0 12px;
+}
+.list-preview > button { min-height: 46px; border-radius: 24px; border: 1px solid var(--action-stroke); }
+.list-preview button:disabled { opacity: .5; }
+@media (prefers-reduced-motion: no-preference) {
+  .list-preview { animation: todo-arrive 170ms ease-out; }
+  .list-action svg:last-child { transition: transform 180ms ease-out; }
+}
 .todo-panel { display: grid; grid-template-rows: 1fr; scroll-margin-bottom: calc(96px + var(--dock-space, 0px)); }
 .todo-panel > div { position: relative; overflow: hidden; min-width: 0; padding: 0 16px; }
 .todo-panel .work-card { padding: 12px 0 18px; background: transparent; border: 0; }

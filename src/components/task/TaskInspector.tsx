@@ -1,6 +1,6 @@
 import { language, t } from '../../lib/i18n';
 import { taskDeadlineLabel } from '../../lib/taskDates';
-import { CalendarDays, CalendarClock, ChevronRight, CircleDot, Flag, SlidersHorizontal, AppWindow, Check, Copy, ExternalLink, FileText, Globe, Link2, ListChecks, Paperclip, Settings, TerminalSquare, Trash2, Workflow, X } from 'lucide-react';
+import { CalendarDays, CalendarClock, ChevronRight, CircleDot, Flag, SlidersHorizontal, AppWindow, Check, Copy, ExternalLink, FileText, Globe, Link2, ListChecks, Paperclip, Settings, Tag, TerminalSquare, Trash2, Workflow, X } from 'lucide-react';
 import { SignedIn, SignedOut } from '@clerk/clerk-react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { AI_TARGETS, aiConversationLink, buildTaskHandoff, readHandoffPreferences, saveHandoffPreferences, type HandoffPreferences } from '../../lib/aiHandoff';
@@ -11,6 +11,8 @@ import { showDatePicker } from '../../lib/nativeDatePicker';
 import { QUEST_IMG, QUEST_KINDS, QUEST_LABEL } from '../../lib/quests';
 import { estimateInputValue, parseEstimate } from '../../lib/taskEstimate';
 import { childrenOf, hasOpenSubtasks, isTodayItem, todayCarryDays, type Item, type ItemMap, type TaskKind } from '../../lib/taskModel';
+import { UNCLASSIFIED, type smartLists } from '../../lib/smartLists';
+import { taskStore } from '../../lib/taskStore';
 import { TaskFileInput, TaskFileLink } from './TaskFileContext';
 import { HandoffIntentControl } from './HandoffIntentControl';
 import { ContextDocument } from './ContextDocument';
@@ -22,6 +24,7 @@ import { useAutoGrow } from '../../lib/useAutoGrow';
 import { DesktopInspectorContext } from '../../lib/desktopInspector';
 
 export interface TaskInspectorProps {
+  personal?: ReturnType<typeof smartLists>;
   intent?: StepActions & { complete: () => void; delegate?: () => void };
   item: Item;
   items: ItemMap;
@@ -480,6 +483,9 @@ export function TaskInspector(props: TaskInspectorProps) {
   if (intent) {
     const steps = childrenOf(items, item.id).filter(child => child.type === 'task');
     const blocked = !item.done && steps.length > 0 && hasOpenSubtasks(items, item.id);
+    const { personal } = props;
+    const list = personal?.lists.find(entry => entry.id === personal.byTask.get(item.id));
+    const unclassified = t('未分類', 'Unclassified');
     const parent = item.parentId ? items[item.parentId]?.text.trim() : '';
     return <InspectorDialog label={t('タスクの詳細', 'Task details')} heading={parent || t('タスク', 'Task')} onClose={onClose}>
       <div className="intent-main">
@@ -506,6 +512,19 @@ export function TaskInspector(props: TaskInspectorProps) {
       </div>}
       <StepEditor item={item} items={items} steps={steps} actions={intent} />
       <div className="intent-tools">
+        {personal && (!item.parentId || items[item.parentId]?.type === 'section') && <details className="intent-list">
+          <summary><Tag />{t('リスト', 'List')}<span>{list?.name ?? unclassified}</span><ChevronRight /></summary>
+          <div className="intent-more">
+            <select aria-label={t('リストの指定', 'List assignment')} value={item.listChoice ? list?.id ?? UNCLASSIFIED : ''}
+              onChange={event => taskStore.setListChoice(item.id, event.target.value || undefined)}>
+              <option value="">{t('自動', 'Automatic')}</option>
+              {personal.lists.filter(entry => entry.id !== UNCLASSIFIED).map(entry =>
+                <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+              <option value={UNCLASSIFIED}>{unclassified}</option>
+            </select>
+            <p>{t('サブタスクも一緒に分類します。共有先や階層は変わりません。', 'Subtasks follow this choice. Sharing and hierarchy stay the same.')}</p>
+          </div>
+        </details>}
         <button type="button" aria-expanded={showGoal} onClick={() => setShowGoal(!showGoal)}>
           <Flag />{t('ゴール', 'Goal')}<span>{item.completionCriteria ? '' : t('任意', 'Optional')}</span><ChevronRight />
         </button>

@@ -28,6 +28,8 @@ export const FIELD_GROUPS = {
   note: ['note'],
   completionCriteria: ['completionCriteria'],
   stepOwner: ['stepOwner'],
+  listChoice: ['listChoice'],
+  listSuggestion: ['listSuggestion'],
   done: ['done', 'filed', 'completedBy', 'completedByClient'],
   collapse: ['collapsed'],
   kind: ['kind'],
@@ -56,8 +58,17 @@ function field(item: Stamped, key: string): unknown {
 function stampOf(item: Stamped, group: FieldGroup): number {
   // An older client omitting collapse state must not expand the task.
   if (group === 'collapse') return item.stamps?.collapse ?? (field(item, 'collapsed') === true ? item.updatedAt : 0);
-  if (group === 'stepOwner') return item.stamps?.stepOwner ?? (field(item, 'stepOwner') ? item.updatedAt : 0);
+  if (group === 'stepOwner' || group === 'listChoice' || group === 'listSuggestion') {
+    return item.stamps?.[group] ?? (field(item, group) ? item.updatedAt : 0);
+  }
   return item.stamps?.[group] ?? item.updatedAt;
+}
+
+// A list change must not invalidate a previously selected handoff.
+export function handoffVersion(item: Stamped): number {
+  if (item.stamps?.listChoice !== item.updatedAt && item.stamps?.listSuggestion !== item.updatedAt) return item.updatedAt;
+  return Math.max(...GROUPS.filter(group => group !== 'listChoice' && group !== 'listSuggestion')
+    .map(group => stampOf(item, group)));
 }
 
 /** 添付のような配列は中身で比べる */
@@ -121,7 +132,7 @@ export function mergeItems<T extends Stamped>(a: T, b: T): T {
     }
     // Older clients may omit display fields without changing their stamps.
     // An explicit reset has a newer stamp, so it still wins normally.
-    const legacyOmission = (group === 'color' || group === 'stepOwner') && sa === sb &&
+    const legacyOmission = (group === 'color' || group === 'stepOwner' || group === 'listChoice' || group === 'listSuggestion') && sa === sb &&
       (field(a, group) === undefined) !== (field(b, group) === undefined);
     const takeB = legacyOmission
       ? field(a, group) === undefined

@@ -34,7 +34,7 @@ try {
   const page = await browser.newPage({ locale: 'ja-JP', viewport: { width: 1280, height: 960 } });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => route.request().url() === 'https://task-collapse.test/'
-    ? route.fulfill({ contentType: 'text/html', body: `<style>${css}</style><div id="root"></div><script>${outputFiles[0].text}</script>` }) : route.abort());
+    ? route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<style>${css}</style><div id="root"></div><script>${outputFiles[0].text}</script>` }) : route.abort());
   await page.goto('https://task-collapse.test/');
   const row = id => page.locator(`[data-row-id="${id}"]`);
   const parent = row('parent'), nested = row('nested'), grandchild = row('grandchild');
