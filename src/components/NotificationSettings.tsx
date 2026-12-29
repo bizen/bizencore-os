@@ -41,7 +41,7 @@ export function NotificationSettings() {
     <fieldset aria-label={t("この端末の通知", 'Notifications on this device')} disabled={busy || !deviceId || !saved}>
       <label><input type="checkbox" checked={!!value.botAction} onChange={e => change({ botAction: e.target.checked })} />{t('Botからの質問・依頼の失敗', 'Bot questions and failed requests')}</label>
       <label><input type="checkbox" checked={!!value.botResult} onChange={e => change({ botResult: e.target.checked })} />{t('Botから成果が届いたとき', 'When a bot returns a result')}</label>
-      <p className="settings-muted">{t('Botの通知にはタスク名や返信の内容を表示しません。', 'Bot notifications hide task names and replies.')}{desktop && t('通知を開くとWeb版に移動します。', 'Notifications open in the web app.')}</p>
+      <p className="settings-muted">{t('Botの通知にはタスク名や返信の内容を表示しません。', 'Bot notifications hide task names and replies.')}{desktop && t('通知を開くとWeb版に移動します。', ' Notifications open in the web app.')}</p>
       <label><input type="checkbox" checked={value.deadline} onChange={e => change({ deadline: e.target.checked })} />{t('時刻を指定した期限の30分前', '30 minutes before a timed deadline')}</label>
       <label><input type="checkbox" checked={value.morning} onChange={e => change({ morning: e.target.checked })} />{t('朝のTodayまとめ（先頭タスク名も表示）', 'Morning summary with the first task’s name')}</label>
       <label>{t('通知する時刻', 'Notify at')}<input type="time" aria-label={t("朝の通知時刻", 'Morning notification time')} value={value.morningTime} disabled={!value.morning} onChange={e => change({ morningTime: e.target.value })} /></label>

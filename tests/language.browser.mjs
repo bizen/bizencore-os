@@ -19,6 +19,7 @@ try {
   const settings = async en => {
     await page.locator('summary[aria-label]').filter({ has: page.locator('.lucide-ellipsis') }).tap();
     await button(en ? 'Settings' : '設定').tap();
+    await button(en ? 'General' : '一般').tap();
     return page.getByRole('combobox', { name: en ? 'Language' : '言語', exact: true });
   };
   const change = async (select, value) => {

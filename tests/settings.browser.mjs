@@ -61,14 +61,42 @@ try {
   assert.equal(await confirmation.inputValue(), '削除', 'switching categories retains the confirmation without submitting it');
   await page.getByRole('button', { name: 'キャンセル', exact: true }).click();
   for (const [name, theme] of [['ミッドナイトブラック', 'black'], ['ディープネイビー', 'original'], ['フロストホワイト', 'white']]) {
+    await page.setViewportSize({ width: 1280, height: 844 });
     await category('外観'); await page.getByRole('radio', { name }).click();
     for (const width of [1280, 760, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
+      await page.locator(width <= 700 ? '.settings-mobile-header' : '.settings-page-heading').waitFor();
+      await page.getByRole('radio', { name, checked: true }).waitFor();
       assert.equal(await page.locator('.settings-panel').evaluate(e => e.scrollWidth <= e.clientWidth + 1), true, `${theme}/${width}: panel overflow`);
       assert.equal(await page.locator('.settings-content').evaluate(e => e.scrollWidth <= e.clientWidth + 1), true, `${theme}/${width}: content overflow`);
     }
   }
   await close.click(); assert.equal(await open.evaluate(e => e === document.activeElement), true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open.click();
+  const nav = page.locator('.settings-nav');
+  const back = page.getByRole('button', { name: '戻る', exact: true });
+  const rows = await nav.locator('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()));
+  assert.equal(rows.length, 6);
+  assert.ok(rows.every((row, i) => row.height >= 44 && row.right <= 320 && (!i || row.top >= rows[i - 1].bottom)));
+  assert.equal(await nav.evaluate(el => el.scrollWidth), await nav.evaluate(el => el.clientWidth));
+  assert.equal(await page.locator('.settings-content').isVisible(), false);
+  await search.fill('返信');
+  await category('通知');
+  await morning.uncheck();
+  await back.click();
+  assert.equal(await search.inputValue(), '返信');
+  assert.match(await nav.locator('button:focus').innerText(), /通知/);
+  await page.locator('.settings-search button').click();
+  await category('外観');
+  await back.click();
+  await category('通知');
+  assert.equal(await morning.isChecked(), false);
+  assert.equal(await page.locator('.settings-panel').evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+  await page.keyboard.press('Escape');
+  await nav.waitFor();
+  await page.keyboard.press('Escape');
+  await open.waitFor();
   assert.deepEqual(errors, []);
   console.log('Settings: navigation, search, draft retention, focus/Tab/Escape, themes, responsive layout, safe account confirmation and mocked notification save passed.');
 } finally { await browser.close(); await rm(directory, { recursive: true, force: true }); }

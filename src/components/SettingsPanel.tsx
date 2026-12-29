@@ -1,9 +1,9 @@
 import { prepareAppReload } from '../lib/prepareAppReload';
 import { BEFORE_LANGUAGE_CHANGE, locale, preference, setLanguage, t } from '../lib/i18n';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { SignedIn, SignedOut } from '@clerk/clerk-react';
 import { useMutation, useQuery } from 'convex/react';
-import { Bell, Cable, Palette, Search, Settings2, Shield, Users, X } from 'lucide-react';
+import { Bell, Cable, ChevronLeft, ChevronRight, Palette, Search, Settings2, Shield, Users, X } from 'lucide-react';
 import { api } from '../../convex/_generated/api';
 import { isCloudConfigured } from '../lib/cloudConfig';
 import { isTimeZone } from '../lib/taskDates';
@@ -105,31 +105,54 @@ export function SettingsPanel({
   onThemeChange: (theme: Theme) => void;
 }) {
   const mascotStyle = useMascotStyle();
-  const [page, setPage] = useState<SettingsPage>(() =>
-    initialPartnerInvite() ? 'partner' : 'general',
+  const [viewport] = useState(() => window.matchMedia('(max-width: 700px)'));
+  const [mobile, setMobile] = useState(viewport.matches);
+  const [selection, setSelection] = useState<SettingsPage | null>(() =>
+    initialPartnerInvite() ? 'partner' : null,
   );
   const [query, setQuery] = useState('');
   const panelRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const returnTo = useRef<{ button: HTMLButtonElement; scrollTop: number } | null>(null);
+  const page = selection ?? 'general';
+  const detail = mobile && selection !== null;
   const matches = findSettingsPages(query);
-  const searching = Boolean(query.trim());
+  const searching = !detail && Boolean(query.trim());
   const current = SETTINGS_PAGES.find((item) => item.id === page)!;
 
   useEffect(() => {
+    const resize = () => setMobile(viewport.matches);
+    viewport.addEventListener('change', resize);
+    return () => viewport.removeEventListener('change', resize);
+  }, [viewport]);
+
+  useLayoutEffect(() => {
     const previous =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    panelRef.current
-      ?.querySelector<HTMLButtonElement>('.settings-close')
-      ?.focus();
+    panelRef.current?.querySelector<HTMLButtonElement>('.settings-close')?.focus();
     return () => {
       document.body.style.overflow = overflow;
       if (previous?.isConnected) previous.focus();
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (detail) {
+      contentRef.current?.scrollTo({ top: 0 });
+      contentRef.current?.querySelector<HTMLButtonElement>('.settings-back')?.focus();
+    } else if (mobile && returnTo.current?.button.isConnected) {
+      sidebarRef.current?.scrollTo({ top: returnTo.current.scrollTop });
+      returnTo.current.button.focus({ preventScroll: true });
+      returnTo.current = null;
+    } else if (mobile || document.activeElement === document.body) {
+      sidebarRef.current?.querySelector<HTMLButtonElement>('.settings-close')?.focus();
+    }
+  }, [detail, mobile]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -140,12 +163,13 @@ export function SettingsPanel({
       if (!panel.contains(active) && active !== document.body) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        if (detail) setSelection(null);
+        else onClose();
       }
       if (event.key !== 'Tab') return;
       const controls = [
         ...panel.querySelectorAll<HTMLElement>(
-          'button, a[href], input, select, textarea, [tabindex]',
+          'button, a[href], input, select, textarea, summary, [tabindex]',
         ),
       ].filter(
         (element) =>
@@ -168,7 +192,7 @@ export function SettingsPanel({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, detail]);
 
   const contents: Record<SettingsPage, ReactNode> = {
     general: (
@@ -207,7 +231,7 @@ export function SettingsPanel({
           <h3 id="settings-timezone-title">{t('タイムゾーン', 'Time zone')}</h3>
           <div className="settings-group settings-block">
             <p className="settings-muted">
-              {t('today の日付と時刻付き期限に使用します。', 'Used for Today and timed deadlines.')}
+              {t('「今日」の日付と時刻つきの期限に使用します。', 'Used for Today and timed deadlines.')}
             </p>
             {isCloudConfigured ? (
               <>
@@ -351,7 +375,7 @@ export function SettingsPanel({
           className="settings-section"
           aria-labelledby="settings-partner-title"
         >
-          <h3 id="settings-partner-title">{t('パートナー', 'Partner')}</h3>
+          <h3 id="settings-partner-title">{t('共有設定', 'Sharing')}</h3>
           <div className="settings-group settings-block">
             <PartnerSettings />
           </div>
@@ -453,6 +477,27 @@ export function SettingsPanel({
     ),
   };
 
+  const closeButton = (
+    <button
+      type="button"
+      className="settings-close"
+      onClick={onClose}
+      aria-label={t('閉じる', 'Close')}
+      title={t('閉じる', 'Close')}
+    >
+      <X size={20} aria-hidden />
+    </button>
+  );
+  const empty = searching && matches.length === 0 && (
+    <div className="settings-empty">
+      <Search size={26} aria-hidden />
+      <p>{t('一致する設定がありません。', 'No matching settings.')}</p>
+      <button type="button" className="ghost-btn" onClick={() => setQuery('')}>
+        {t('検索をクリア', 'Clear search')}
+      </button>
+    </div>
+  );
+
   return (
     <div
       id="app-settings-panel"
@@ -464,19 +509,11 @@ export function SettingsPanel({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="settings-panel" ref={panelRef}>
-        <aside className="settings-sidebar" aria-label={t("設定のカテゴリ", 'Settings categories')}>
+      <div className="settings-panel" ref={panelRef} data-detail={detail || undefined}>
+        <aside className="settings-sidebar" ref={sidebarRef} aria-label={t("設定のカテゴリ", 'Settings categories')}>
           <div className="settings-head">
             <h2>{t('設定', 'Settings')}</h2>
-            <button
-              type="button"
-              className="settings-close"
-              onClick={onClose}
-              aria-label={t("閉じる", 'Close')}
-              title={t("閉じる", 'Close')}
-            >
-              <X size={18} aria-hidden />
-            </button>
+            {!detail && closeButton}
           </div>
           <div className="settings-search">
             <Search size={16} aria-hidden />
@@ -508,50 +545,64 @@ export function SettingsPanel({
                   key={item.id}
                   type="button"
                   aria-current={
-                    !searching && page === item.id ? 'page' : undefined
+                    !mobile && !searching && page === item.id ? 'page' : undefined
                   }
                   aria-controls={`settings-page-${item.id}`}
-                  onClick={() => {
-                    setPage(item.id);
-                    setQuery('');
-                    contentRef.current?.scrollTo({ top: 0 });
+                  onClick={(event) => {
+                    setSelection(item.id);
+                    returnTo.current = {
+                      button: event.currentTarget,
+                      scrollTop: sidebarRef.current?.scrollTop ?? 0,
+                    };
+                    if (!mobile) {
+                      setQuery('');
+                      contentRef.current?.scrollTo({ top: 0 });
+                    }
                   }}
                 >
-                  <Icon size={18} aria-hidden />
-                  <span>{item.label}</span>
+                  <Icon size={21} aria-hidden />
+                  <span className="settings-nav-copy">
+                    <span>{item.label}</span>
+                    <span className="settings-summary" aria-hidden>{item.summary}</span>
+                  </span>
+                  <ChevronRight className="settings-chevron" size={18} aria-hidden />
                 </button>
               );
             })}
           </nav>
+          {mobile && empty}
         </aside>
         <div
           className="settings-content"
           ref={contentRef}
           aria-labelledby="settings-current-title"
         >
-          <header className="settings-page-heading">
-            <h2 id="settings-current-title">
-              {searching ? t('検索結果', 'Search results') : current.label}
-            </h2>
-            <p className="settings-muted">
-              {searching
-                ? t(`「${query.trim()}」に一致するカテゴリ：${matches.length}件`, `Categories matching “${query.trim()}” (${matches.length})`)
-                : current.description}
-            </p>
-          </header>
-          {searching && matches.length === 0 ? (
-            <div className="settings-empty">
-              <Search size={26} aria-hidden />
-              <p>{t('一致する設定がありません。', 'No matching settings.')}</p>
+          {mobile ? (
+            <header className="settings-mobile-header">
               <button
                 type="button"
-                className="ghost-btn"
-                onClick={() => setQuery('')}
+                className="settings-back"
+                aria-label={t('戻る', 'Back')}
+                onClick={() => setSelection(null)}
               >
-                {t('検索をクリア', 'Clear search')}
+                <ChevronLeft size={24} aria-hidden />
               </button>
-            </div>
-          ) : null}
+              <h2 id="settings-current-title">{current.label}</h2>
+              {detail && closeButton}
+            </header>
+          ) : (
+            <header className="settings-page-heading">
+              <h2 id="settings-current-title">
+                {searching ? t('検索結果', 'Search results') : current.label}
+              </h2>
+              <p className="settings-muted">
+                {searching
+                  ? t(`「${query.trim()}」に一致するカテゴリ：${matches.length}件`, `Categories matching “${query.trim()}” (${matches.length})`)
+                  : current.description}
+              </p>
+            </header>
+          )}
+          {!mobile && empty}
           {SETTINGS_PAGES.map((item) => (
             <div
               key={item.id}
