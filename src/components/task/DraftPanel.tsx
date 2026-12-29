@@ -1,7 +1,7 @@
 import { locale, t, translateError } from '../../lib/i18n';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { Check, Copy, ListTree } from 'lucide-react';
+import { Check, ChevronRight, Copy, ListTree } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { liveAttachments, attachmentLabel } from '../../lib/attachments';
 import { taskStore } from '../../lib/taskStore';
@@ -10,7 +10,8 @@ import { childrenOf, depthOf, hasOpenSubtasks, MAX_DEPTH, type Item, type ItemMa
 import type { Plan } from './PlanReview';
 import { ResultReader } from './ResultReader';
 import { BotConnections, CopyDotPrompt, DotSetup } from './BotConnections';
-import { runStatus, useBeforeExpiry, type Command, type Run, type TerminalAgent } from './useTerminalAgent';
+import { RequestProgress } from './RequestProgress';
+import { useBeforeExpiry, type Command, type Run, type TerminalAgent } from './useTerminalAgent';
 
 function DotPickup({ run, account, agent }: { run: Run; account: string; agent: TerminalAgent }) {
   const renotify = useMutation(api.agent.renotify);
@@ -30,7 +31,9 @@ function DotPickup({ run, account, agent }: { run: Run; account: string; agent: 
   return <>
     {!agent.automatic ? <DotSetup agent={agent} requestId={run.requestId} /> :
     <p role="status">{run.delivery === 'pending' ? t('Dotに通知しています。画面は閉じて大丈夫です。', 'Notifying Dot. You can close this screen.')
-      : run.delivery === 'sent' ? t('通知を送りました。Dotが受け取ると「作業中」に変わります。', 'Notification sent. The status will change to “Working” when Dot picks it up.')
+      : run.delivery === 'sent' ? coolingDown
+        ? t('通知を送りました。Dotが受け取ると「作業中」に変わります。', 'Notification sent. Work starts when Dot picks up your request.')
+        : t('通知を送りましたが、Dotはまだ受け取っていません。再通知しても反応がなければ「手動で渡す」から同じ依頼を送れます。', 'Dot hasn’t picked up your request. If notifying again doesn’t help, send the same request manually.')
       : run.delivery === 'failed' ? t('通知を送れませんでした。もう一度通知してください。', 'Couldn’t send a notification. Try again.')
       : t('この依頼はまだDotに通知していません。', 'Dot hasn’t been notified about this request yet.')}</p>}
     {agent.automatic && !coolingDown && run.delivery !== 'pending' && <button type="button" className="agent-primary" disabled={busy} onClick={resend}>
@@ -38,7 +41,7 @@ function DotPickup({ run, account, agent }: { run: Run; account: string; agent: 
     </button>}
     {error && <p role="alert">{error}</p>}
     <details className="bot-disclosure">
-      <summary>{t('手動で渡す', 'Send manually')}</summary>
+      <summary>{t('手動で渡す', 'Send manually')}<ChevronRight size={16} aria-hidden /></summary>
       <CopyDotPrompt requestId={run.requestId} />
     </details>
   </>;
@@ -139,13 +142,14 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
   const begin = (planOnly = false) => bot && send({ kind: 'start', botId: bot.id,
     ...(sharedIds.length ? { sharedIds } : {}), ...(planOnly ? { planOnly } : {}),
     ...(handoffs.length ? { handoffs } : {}) });
-  const times = content?.times;
+  const times = content?.times?.attempt === run?.attempt ? content?.times : undefined;
+  const progress = run && <RequestProgress run={run} times={times} dotAuto={agent.dotMode(run)} />;
   const history = <>
     {!!content?.handoffs?.length && <p>{t(`この依頼にほかのタスクから${content.handoffs.length}件引き継ぎました。`, `Included context from ${content.handoffs.length} other ${content.handoffs.length === 1 ? 'task' : 'tasks'}.`)}</p>}
     {!!content?.sharedIds?.length && <p>{t(`この依頼の続きにも選択済みの資料${content.sharedIds.length}件を共有します。`, `Follow-ups will include the selected materials (${content.sharedIds.length}).`)}</p>}
     {times && <details className="agent-timeline"><summary>{t('依頼の記録', 'Request history')}</summary>
-      {([[t('依頼', 'Requested'), times.submittedAt], [t('通知送信', 'Notified'), times.deliveredAt], [t('Botが受取', 'Picked up'), times.claimedAt],
-        [t('返信', 'Replied'), times.repliedAt], [t('閲覧', 'Viewed'), times.viewedAt], [t('受領', 'Accepted'), times.acceptedAt]] as const)
+      {([[t('依頼', 'Requested'), times.submittedAt], [t('最終通知', 'Last notified'), run?.delivery === 'sent' ? times.deliveredAt : undefined], [t('Botが受取', 'Picked up'), times.claimedAt],
+        [run?.state === 'failed' ? t('失敗', 'Failed') : t('返信', 'Replied'), times.repliedAt], [t('閲覧', 'Viewed'), times.viewedAt], [t('受領', 'Accepted'), times.acceptedAt]] as const)
         .map(([label, at]) => !!at && <div key={label}>{label}<time>{new Date(at).toLocaleString(locale)}</time></div>)}
       <p>{t('タスクを削除すると、同期から24時間後に返信と記録が消去されます。', 'When you delete a task, replies and history are erased 24 hours after the deletion syncs.')}</p>
     </details>}
@@ -221,7 +225,7 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
     } : undefined;
     return <ResultReader item={item} run={run} loading={detail === undefined} draft={draft}
       plan={plan} unfinishedChildren={hasOpenSubtasks(items, item.id)}
-      close={close} inspect={reader.inspect} accept={accept} reuse={reuse} history={history}
+      close={close} inspect={reader.inspect} accept={accept} reuse={reuse} history={<>{progress}{history}</>}
       resources={content?.resources} choices={content?.choices}
       initialAnswer={agent.answerFor(run)} saveAnswer={message => agent.saveAnswer(run, message)}
       changed={changed} pending={approving || accepting || request?.pending} error={receiptError || request?.error} needsSetup={needsSetup}
@@ -231,11 +235,14 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate }
   }
   return <section className="agent-draft" aria-busy={request?.pending}>
     {run && run.state !== 'cancelled' && <>
-      <h3>{run.botName} · {run.headline || runStatus(run, agent.dotMode(run)).label}</h3>
-      {run.state === 'queued' && (connected?.viaMcp && agent.account
+      {progress}
+      {run.state === 'failed' && run.headline && <p role="alert">{translateError(run.headline)}</p>}
+      {run.state === 'queued' && (!connected
+        ? <p role="alert">{t('依頼先の接続を確認してください。', 'Check your bot connection.')}</p>
+        : connected.viaMcp && agent.account
         ? <DotPickup agent={agent} key={run.requestId} run={run} account={agent.account} />
         : <p>{t('Botが次に確認したときに受け取ります。画面は閉じて大丈夫です。', 'Your bot will pick this up at its next check. You can close this screen.')}</p>)}
-      {run.state === 'running' && <p>{t('Botが受け取りました。取り消してもBot側の作業が続く場合があります。', 'Your bot picked this up. It may keep working even if you cancel.')}</p>}
+      {run.state === 'running' && <p>{t('返信が届くと「自分」に表示されます。取り消してもBot側の作業が続く場合があります。', 'Replies appear in Me. Your bot may keep working if you cancel.')}</p>}
       {content?.context && <p>{content.context}</p>}
       {history}
       {draft && !result && <p>{t('前回の成果', 'Previous result')}</p>}

@@ -353,7 +353,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
             hidden={hidden} onCollapse={canCollapse ? () => onCollapse(item.id) : undefined}
             activity={work} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
             onInspect={inspect} onAgent={chooseStep ? inspect : open}
-            agent={reader ? draft : task?.id === item.id && <AgentPanel item={task} onClose={closeAgent}>
+            agent={reader ? draft : task?.id === item.id && <AgentPanel item={task} botName={!work && run?.state !== 'cancelled' ? run?.botName : undefined} onClose={closeAgent}>
               {selected && account && <WorkCard key={selected.work.id} row={selected.work} canReply userId={account}
                 botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />}
               {draft}
@@ -523,7 +523,7 @@ function Composer({ today, todayDate, parentId, hidden }: { today: boolean; toda
   </form>;
 }
 
-function AgentPanel({ item, children, onClose }: { item: Item; children: React.ReactNode; onClose: () => void }) {
+function AgentPanel({ item, botName, children, onClose }: { item: Item; botName?: string; children: React.ReactNode; onClose: () => void }) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => {
     const node = panel.current;
@@ -554,7 +554,7 @@ function AgentPanel({ item, children, onClose }: { item: Item; children: React.R
   }, [close]);
   return <div ref={panel} role="dialog" className="todo-panel" aria-label="Agent">
     <div>
-      <header><CircleDot size={21} />Agent<button type="button" className="todo-round" aria-label={t('閉じる', 'Close')} onClick={close}><X size={18} /></button></header>
+      <header><CircleDot size={21} /><span>{botName || 'Agent'}</span><button type="button" className="todo-round" aria-label={t('閉じる', 'Close')} onClick={close}><X size={18} /></button></header>
       <span className="todo-sub">{item.text}</span>
       {children}
     </div>
