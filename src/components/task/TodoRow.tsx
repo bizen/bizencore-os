@@ -1,6 +1,6 @@
 import { language, t } from '../../lib/i18n';
 import { taskDeadlineLabel } from '../../lib/taskDates';
-import { Check, ChevronRight, CircleDot, FileText, ListTree, MessageCircleQuestion, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, CircleDot, FileText, ListTree, MessageCircleQuestion, Pencil, Send, Trash2 } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { taskProgressDocument } from '../../lib/attachments';
 import type { TaskActivity } from '../../lib/taskActivity';
@@ -14,6 +14,7 @@ type RowActions = {
   onQuestion?: () => void;
   onCollapse?: () => void;
   onPull: (origin: HTMLElement) => void;
+  onNote?: () => void;
   onDelete: () => void;
   onToggle: () => void;
   onInspect: (origin: HTMLElement) => void;
@@ -50,7 +51,7 @@ export function TodoRow(props: RowContent & RowActions) {
     depth={props.depth} progress={props.progress} stepHint={props.stepHint} unfinished={props.unfinished} chooseStep={props.chooseStep}
     dotAuto={props.dotAuto} activity={activity} run={run} showReplyPreview={props.showReplyPreview}
     submitting={submitting} submitError={submitError} result={result}
-    agent={agent} selected={props.selected} selecting={!!props.onSelect} actions={actions} collapsible={!!props.onCollapse} />;
+    agent={agent} selected={props.selected} selecting={!!props.onSelect} actions={actions} canNote={!!props.onNote} collapsible={!!props.onCollapse} />;
 }
 
 function subtitle({ item, todayDate, context, hidden, selected }: RowContent) {
@@ -64,10 +65,15 @@ function subtitle({ item, todayDate, context, hidden, selected }: RowContent) {
 
 const touchThresholds = { agent: 60, delete: 72 };
 const thresholds = { agent: 88, delete: 108 };
-type Pull = { id: number; x: number; y: number; action?: keyof typeof thresholds; ready: boolean };
+type Pull = {
+  id: number; x: number; y: number;
+  action?: keyof typeof thresholds;
+  armed?: keyof typeof thresholds | 'note';
+  noteAt?: number;
+};
 const rest = { '--pull': '0px' } as CSSProperties;
 
-const Row = memo(function Row(props: RowContent & { actions: RefObject<RowActions>; collapsible: boolean; selecting: boolean }) {
+const Row = memo(function Row(props: RowContent & { actions: RefObject<RowActions>; canNote: boolean; collapsible: boolean; selecting: boolean }) {
   const { item, actions, collapsible, activity, result, run, submitting, submitError } = props;
   const row = useRef<HTMLLIElement>(null);
   const pull = useRef<Pull | null>(null);
@@ -84,11 +90,12 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     if (!gesture?.action || !row.current) return;
     delete row.current.dataset.pulling;
     delete row.current.dataset.ready;
+    delete row.current.dataset.note;
     row.current.style.setProperty('--pull', '0px');
   };
   useLayoutEffect(() => {
     cancel();
-  }, [item.updatedAt, props.selecting]);
+  }, [item.updatedAt, props.selecting, props.canNote]);
   useLayoutEffect(() => {
     const node = row.current;
     if (!node || props.selecting) return;
@@ -112,6 +119,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
       if (Math.abs(dx) <= dy * 1.25) return;
       if (dx > 0 && !canPull) return cancel();
       gesture.action = dx < 0 ? 'delete' : 'agent';
+      if (dx > 0 && props.canNote) gesture.noteAt = Math.min(198, Math.max(144, event.currentTarget.clientWidth * .53));
       row.current!.dataset.pulling = gesture.action;
     }
     // A reversal cancels the gesture instead of switching to the opposite action.
@@ -121,16 +129,30 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     const touch = event.pointerType === 'touch';
     const threshold = (touch ? touchThresholds : thresholds)[gesture.action];
     // A slight drift back while lifting the thumb should not undo an armed swipe.
-    const slack = touch && gesture.ready ? 10 : 0;
-    gesture.ready = distance >= threshold - slack && distance > dy * 1.25;
-    if (event.type === 'pointerup') return gesture.ready ? gesture.action : undefined;
+    const slack = touch && gesture.armed ? 10 : 0;
+    const ready = distance >= threshold - slack && distance > dy * 1.25;
+    const deep = gesture.noteAt && distance >= gesture.noteAt - (gesture.armed === 'note' ? 24 : 0);
+    const armed = !ready ? undefined : deep ? 'note' : gesture.action;
+    if (event.type === 'pointerup') {
+      // Never turn a visible note cue into a send on the final pointer sample.
+      if (gesture.armed === 'note' && armed === 'agent') return;
+      return armed;
+    }
 
-    const resistance = thresholds[gesture.action];
+    const resistance = gesture.noteAt ?? thresholds[gesture.action];
     const overshoot = Math.max(0, distance - resistance);
     const offset = Math.min(distance, resistance) + overshoot / (1 + overshoot / resistance);
     row.current!.style.setProperty('--pull', sign * offset + 'px');
-    const ready = String(gesture.ready);
-    if (row.current!.dataset.ready !== ready) row.current!.dataset.ready = ready;
+    const data = row.current!.dataset;
+    if (data.ready !== String(ready)) data.ready = String(ready);
+    if (armed !== gesture.armed) {
+      gesture.armed = armed;
+      if (armed === 'note') data.note = 'true';
+      else delete data.note;
+      if (touch && gesture.noteAt && armed && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+        navigator.vibrate?.(armed === 'note' ? 12 : 7);
+      }
+    }
   };
   const interrupted = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerId === pull.current?.id) cancel();
@@ -199,7 +221,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
         // The track stays put while the previous swipe springs back underneath the next touch.
         const button = (event.target as Element).closest('button');
         (button ?? event.currentTarget).setPointerCapture(event.pointerId);
-        pull.current = { id: event.pointerId, x: event.clientX, y: event.clientY, ready: false };
+        pull.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       }}
       onPointerMove={track}
       onPointerUp={event => {
@@ -208,6 +230,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
         const action = gesture.action && track(event);
         cancel();
         if (!action) return;
+        if (action === 'note') return actions.current.onNote?.();
         if (action === 'agent') {
           if (canPull) actions.current.onPull(origin());
           return;
@@ -217,7 +240,11 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
       onPointerCancel={interrupted} onLostPointerCapture={interrupted}
       onKeyDown={event => { if (event.key === 'Escape') cancel(); }}>
       {canPull && <div className="todo-reveal" aria-hidden="true">
-        {props.chooseStep ? <><ListTree size={24} /><span className="todo-breakdown">{t('サブタスク', 'Subtasks')}</span></> : <><CircleDot size={24} strokeWidth={2.2} /><span>Agent</span></>}
+        {props.chooseStep ? <><ListTree size={24} /><span className="todo-breakdown">{t('サブタスク', 'Subtasks')}</span></>
+          : props.canNote ? <span className="todo-swipe-options">
+            <span><Send size={22} />Agent</span>
+            <span><Pencil size={22} />{t('メモ', 'Note')}</span>
+          </span> : <><CircleDot size={24} strokeWidth={2.2} /><span>Agent</span></>}
       </div>}
       <div className="todo-delete" aria-hidden="true">
         <Trash2 size={22} strokeWidth={2.1} /><span>{t('削除', 'Delete')}</span>

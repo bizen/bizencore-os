@@ -1,9 +1,10 @@
 import { locale, t, translateError } from '../../lib/i18n';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { Check, ChevronRight, Copy } from 'lucide-react';
+import { Check, ChevronRight, Copy, Send, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { liveAttachments, attachmentLabel } from '../../lib/attachments';
+import { useAutoGrow } from '../../lib/useAutoGrow';
 import { taskStore } from '../../lib/taskStore';
 import { api } from '../../../convex/_generated/api';
 import { childrenOf, depthOf, hasOpenSubtasks, MAX_DEPTH, type Item, type ItemMap } from '../../lib/taskModel';
@@ -47,15 +48,19 @@ function sameSource(a: Source, b: Source) {
   return a.taskId === b.taskId && a.attempt === b.attempt && a.version === b.version;
 }
 
-export function DraftPanel({ agent, item, items, run, close, reader, todayDate, autoPlan }: {
+export function DraftPanel({ agent, item, items, run, close, reader, todayDate, autoPlan, composing }: {
   items: ItemMap;
   autoPlan: boolean;
+  composing: boolean;
   todayDate?: string;
   reader?: { inspect: (origin: HTMLElement) => void; complete: () => void; inspectNew: (id: string) => void };
   agent: TerminalAgent; item: Item; run?: Run; close: () => void;
 }) {
   const detail = useQuery(api.agent.detail, run && agent.account ? { expectedUserId: agent.account, taskId: item.id } : 'skip');
   const [text, setText] = useState('');
+  const [requestNote, setRequestNote] = useState('');
+  const [showOptions, setShowOptions] = useState(!agent.quick || !!liveAttachments(item.attachments).length || !!item.stepOwner);
+  const noteInput = useAutoGrow(requestNote, !composing);
   const [remember, setRemember] = useState(!!agent.quick);
   const preferred = agent.bots.find(bot => bot.viaMcp) ?? agent.bots[0];
   const [selected, setSelected] = useState(agent.quick ?? preferred?.id);
@@ -136,6 +141,7 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
     }
   };
   const begin = () => bot && send({ kind: 'start', botId: bot.id,
+    ...(composing ? { requestNote: requestNote.trim() } : {}),
     ...(sharedIds.length ? { sharedIds } : {}), ...(autoPlan ? { autoPlan } : {}),
     ...(handoffs.length ? { handoffs } : {}) });
   const times = content?.times?.attempt === run?.attempt ? content?.times : undefined;
@@ -144,6 +150,7 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
     {!!content?.handoffs?.length && <p>{t(`この依頼にほかのタスクから${content.handoffs.length}件引き継ぎました。`, `Included context from ${content.handoffs.length} other ${content.handoffs.length === 1 ? 'task' : 'tasks'}.`)}</p>}
     {!!content?.sharedIds?.length && <p>{t(`この依頼の続きにも選択済みの資料${content.sharedIds.length}件を共有します。`, `Follow-ups will include the selected materials (${content.sharedIds.length}).`)}</p>}
     {times && <details className="agent-timeline"><summary>{t('依頼の記録', 'Request history')}</summary>
+      {content?.requestNote && <p>{t('依頼メモ', 'Request note')}<br />{content.requestNote}</p>}
       {([[t('依頼', 'Requested'), times.submittedAt], [t('最終通知', 'Last notified'), run?.delivery === 'sent' ? times.deliveredAt : undefined], [t('Botが受取', 'Picked up'), times.claimedAt],
         [run?.state === 'failed' ? t('失敗', 'Failed') : t('返信', 'Replied'), times.repliedAt], [t('閲覧', 'Viewed'), times.viewedAt], [t('受領', 'Accepted'), times.acceptedAt]] as const)
         .map(([label, at]) => !!at && <div key={label}>{label}<time>{new Date(at).toLocaleString(locale)}</time></div>)}
@@ -154,7 +161,7 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
       {content.answers.map(({ question, answer }, i) => <p key={i}>{question}<br />{answer}</p>)}
     </details>}
   </>;
-  const startOptions = !bot ? <BotConnections agent={agent} /> : <>
+  const preferences = bot && <>
     {agent.bots.length > 1 && <div className="bot-choices" role="group" aria-label={t('依頼先', 'Send to')}>{agent.bots.map(option => <button type="button" key={option.id}
       aria-pressed={option.id === bot.id} disabled={request?.pending} onClick={() => { setSelected(option.id); setSelection(undefined); }}>
       {option.id === bot.id && <Check size={16} />}{option.name}</button>)}</div>}
@@ -191,8 +198,29 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
     {bot.viaMcp && !agent.automatic && <p>{needsSetup ? t('依頼を保存したら、Dotの自動受取を設定できます。', 'Save the request to set up automatic delivery to Dot.') : t('自動受取の設定が完了するとDotに通知します。', 'Dot will be notified when automatic delivery is ready.')}</p>}
     {!needsSetup && <label><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
       {t('次回から右スワイプだけで依頼', 'Swipe right to send future requests')}{materials.length > 0 && t('（資料があるときは毎回確認）', ' (confirm each time you attach materials)')}</label>}
-    <button className="agent-primary" type="button" disabled={request?.pending} onClick={begin}>
-      {request?.pending ? t('依頼中…', 'Sending…') : needsSetup ? t('依頼を保存して設定へ', 'Save and set up') : t(bot.name + 'に依頼', `Send to ${bot.name}`)}</button>
+  </>;
+  const submit = bot && <button className="agent-primary" type="button" onClick={begin}
+    disabled={request?.pending || (composing && !requestNote.trim())}>
+    {composing && <Send size={17} aria-hidden />}
+    {request?.pending ? t('依頼中…', 'Sending…') : needsSetup ? t('依頼を保存して設定へ', 'Save and set up') : t(bot.name + 'に依頼', `Send to ${bot.name}`)}
+  </button>;
+  const startOptions = !bot ? <BotConnections agent={agent} /> : !composing ? <>{preferences}{submit}</> : <>
+    <textarea className="request-note" ref={noteInput} autoFocus rows={2} value={requestNote} maxLength={2000}
+      aria-label={t('今回の依頼メモ', 'Request note')} placeholder={t('この依頼にだけ伝えたいこと', 'Add instructions just for this request')}
+      readOnly={request?.pending} onChange={event => setRequestNote(event.target.value)}
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing && !request?.pending) close();
+      }} />
+    {requestNote.length >= 1800 && <p className="request-length">{requestNote.length} / 2000</p>}
+    <div className="request-controls">
+      <button type="button" className="request-settings" aria-label={t('依頼先と共有設定', 'Agent and sharing options')}
+        aria-expanded={showOptions} onClick={() => setShowOptions(!showOptions)}>
+        <SlidersHorizontal size={19} aria-hidden />
+        {!!(sharedIds.length + handoffs.length) && <span>{sharedIds.length + handoffs.length}</span>}
+      </button>
+      {submit}
+    </div>
+    {showOptions && preferences}
   </>;
   if ((result || question) && reader) {
     const applied = run.planApplied || content?.planApplied;

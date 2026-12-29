@@ -6,8 +6,9 @@ import { BotConnections, BotDemo, CopyBotTask } from './BotConnections';
 import { DraftPanel } from './DraftPanel';
 import { runStatus, useBeforeExpiry, useTerminalAgent, type TerminalAgent } from './useTerminalAgent';
 import { WorkCard } from './TaskWork';
-import { ArrowUp, CalendarDays, Check, ChevronLeft, ListFilter, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, Search, Send, Settings2, Tag, UserRound, X } from 'lucide-react';
+import { ArrowUp, CalendarDays, Check, ChevronLeft, ListFilter, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, PencilLine, Search, Send, Settings2, Tag, UserRound, X } from 'lucide-react';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { flushSync } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { api } from '../../../convex/_generated/api';
 import { useBatchEdit } from './BatchEdit';
@@ -147,7 +148,7 @@ function stepIndex(rows: Row[], items: ItemMap, agent?: TerminalAgent) {
 function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, completing, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
   onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox | undefined; agent?: TerminalAgent }) {
   const [lens, setLens] = useState<Lens>('all');
-  const [panel, setPanel] = useState<{ taskId: string; workId?: string } | null>(null);
+  const [panel, setPanel] = useState<{ taskId: string; workId?: string; note?: boolean } | null>(null);
   const closeAgent = useCallback(() => setPanel(current => current === panel ? null : current), [panel]);
   const agentId = panel?.taskId;
   const task = agentId ? items[agentId] : undefined;
@@ -357,15 +358,24 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
           const run = activeRun(item.id);
           const request = agent?.requests.get(item.id);
           const showDraft = !work && agent?.ready && (agent.bots.length > 0 || run);
-          const open = () => setPanel({ taskId: item.id, workId: work?.work.id });
           const inspect = (origin: HTMLElement) => onInspect(item.id, origin);
           const chooseStep = !!group && !work && (!run || run.state === 'cancelled');
           const autoPlan = !group && !item.stepOwner && depth < MAX_DEPTH;
-          const quickStart = !group && !handoff && !item.stepOwner && showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error &&
+          const canStart = !group && !item.done && showDraft && agent.bots.length > 0 && (!run || run.state === 'cancelled');
+          const composing = canStart && panel?.taskId === item.id && !!panel.note;
+          const openNote = canStart && !request?.pending ? () => {
+            // Keep the keyboard focus inside the original touch event on mobile.
+            flushSync(() => setPanel({ taskId: item.id, note: true }));
+          } : undefined;
+          const open = () => {
+            if (composing) return;
+            setPanel({ taskId: item.id, workId: work?.work.id });
+          };
+          const quickStart = canStart && !composing && !handoff && !item.stepOwner && !request?.error && !request?.pending &&
             !liveAttachments(item.attachments).length && agent.quick;
           const reader = !work && (run?.state === 'result' || run?.state === 'question');
           const draft = task?.id === item.id && agent && (showDraft || run) &&
-            <DraftPanel key={run?.attempt ?? 0} items={items} autoPlan={autoPlan} todayDate={todayDate} agent={agent} item={item} run={run} close={closeAgent}
+            <DraftPanel key={run?.attempt ?? 0} items={items} autoPlan={autoPlan} composing={!!composing} todayDate={todayDate} agent={agent} item={item} run={run} close={closeAgent}
               reader={reader ? {
                 inspect: origin => { closeAgent(); onInspect(item.id, origin); },
                 inspectNew: (id: string) => {
@@ -380,7 +390,8 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
             unfinished={!!group && group.finished !== group.total} chooseStep={chooseStep}
             run={showDraft ? run : undefined} showReplyPreview={current === 'mine'}
             onDelete={() => batch.swipeDelete(item.id)} dotAuto={agent?.dotMode(run)} submitting={!work && request?.pending}
-            submitError={!work ? request?.error : undefined} onPull={chooseStep ? inspect : quickStart ? () => {
+            submitError={!work ? request?.error : undefined} onNote={openNote}
+            onPull={chooseStep ? inspect : quickStart ? () => {
               if (agent.dot?.id === quickStart && !agent.automatic && !agent.pendingIds) open();
               else setPanel(null);
               void agent.send(item, { kind: 'start', botId: quickStart, ...(autoPlan ? { autoPlan } : {}) });
@@ -389,7 +400,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
             activity={work} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
             onInspect={inspect} onAgent={chooseStep ? inspect : open}
             onQuestion={question ? () => openAgent(question.id) : undefined}
-            agent={reader ? draft : task?.id === item.id && <AgentPanel item={task} botName={!work && run?.state !== 'cancelled' ? run?.botName : undefined} onClose={closeAgent}>
+            agent={reader ? draft : task?.id === item.id && <AgentPanel item={task} composing={!!composing} onNote={openNote} botName={!work && run?.state !== 'cancelled' ? run?.botName : undefined} onClose={closeAgent}>
               {selected && account && <WorkCard key={selected.work.id} row={selected.work} canReply userId={account}
                 botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />}
               {draft}
@@ -559,7 +570,9 @@ function Composer({ today, todayDate, parentId, hidden }: { today: boolean; toda
   </form>;
 }
 
-function AgentPanel({ item, botName, children, onClose }: { item: Item; botName?: string; children: React.ReactNode; onClose: () => void }) {
+function AgentPanel({ item, botName, children, onClose, composing, onNote }: {
+  item: Item; botName?: string; children: React.ReactNode; onClose: () => void; composing: boolean; onNote?: () => void;
+}) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useCallback(() => {
     const node = panel.current;
@@ -572,7 +585,7 @@ function AgentPanel({ item, botName, children, onClose }: { item: Item; botName?
   useEffect(() => {
     const node = panel.current!;
     const origin = document.activeElement;
-    node.querySelector('button')?.focus({ preventScroll: true });
+    if (!node.contains(origin)) node.querySelector<HTMLButtonElement>('header button:last-child')?.focus({ preventScroll: true });
     const reveal = () => {
       if (node.isConnected && !node.dataset.closing) node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
@@ -590,7 +603,12 @@ function AgentPanel({ item, botName, children, onClose }: { item: Item; botName?
   }, [close]);
   return <div ref={panel} role="dialog" className="todo-panel" aria-label="Agent">
     <div>
-      <header><CircleDot size={21} /><span>{botName || 'Agent'}</span><button type="button" className="todo-round" aria-label={t('閉じる', 'Close')} onClick={close}><X size={18} /></button></header>
+      <header>
+        {composing ? <PencilLine size={20} /> : <CircleDot size={21} />}
+        <span>{composing ? t('今回の依頼メモ', 'Request note') : botName || 'Agent'}</span>
+        {!composing && onNote && <button type="button" className="todo-round" aria-label={t('メモを添える', 'Add a note')} onClick={onNote}><PencilLine size={18} /></button>}
+        <button type="button" className="todo-round" aria-label={t('閉じる', 'Close')} onClick={close}><X size={18} /></button>
+      </header>
       <span className="todo-sub">{item.text}</span>
       {children}
     </div>

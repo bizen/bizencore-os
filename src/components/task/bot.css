@@ -158,3 +158,29 @@
 @media (prefers-reduced-motion: no-preference) {
   .bot-demo .bot-step, .todo .todo-jump { animation: bot-step-in 180ms cubic-bezier(.2,.85,.22,1); }
 }
+
+.todo .todo-panel header .todo-round + .todo-round { margin-left: 0; }
+.todo .agent-draft textarea.request-note {
+  min-height: 78px;
+  max-height: min(26dvh, 180px);
+  resize: none;
+  scroll-margin-bottom: 76px;
+}
+.todo .agent-draft textarea.request-note:focus {
+  outline: 1px solid var(--action-stroke);
+  outline-offset: 0;
+}
+.request-controls { display: flex; align-items: center; gap: 10px; }
+.todo .request-controls .request-settings {
+  min-width: 44px;
+  padding: 0 10px;
+  background: rgba(var(--surface-rgb), .07);
+  color: var(--todo-ink);
+  border-radius: 50px;
+}
+.todo .request-controls .request-settings[aria-expanded='true'] {
+  box-shadow: inset 0 0 0 1px var(--action-stroke);
+}
+.todo .request-controls .agent-primary { flex: 1; padding: 6px; border-radius: 22px; }
+.request-controls svg { flex-shrink: 0; }
+.request-length { text-align: right; font-variant-numeric: tabular-nums; }

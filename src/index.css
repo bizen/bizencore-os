@@ -4396,6 +4396,19 @@ a.context-title:hover {
 .todo-breakdown { font-size: 11px; letter-spacing: -.35px; }
 :lang(ja).todo-breakdown { max-width: 4em; white-space: normal; text-align: center; line-height: 1.1; }
 .todo-reveal svg circle:last-child { fill: currentColor; stroke-width: 4; }
+.todo-swipe-options { display: grid; }
+.todo-row[data-compact]:last-child .todo-swipe-options { margin-bottom: 6px; }
+.todo-swipe-options > span {
+  grid-area: 1 / 1;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  font-size: 14px;
+  line-height: 17px;
+}
+.todo-swipe-options > span:last-child { opacity: 0; transform: translateY(9px) scale(.72) rotate(-8deg); }
+.todo-row[data-note] .todo-swipe-options > span:first-child { opacity: 0; transform: translateY(-9px) scale(.72) rotate(8deg); }
+.todo-row[data-note] .todo-swipe-options > span:last-child { opacity: 1; transform: none; }
 .todo .todo-check {
   display: grid;
   justify-items: center;
@@ -4692,6 +4705,8 @@ a.context-title:hover {
   .todo-row:not([data-pulling]) :is(.todo-front, .todo-reveal, .todo-delete) { transition: transform 235ms cubic-bezier(.26,.7,.32,1); }
   .todo-delete::before { transition: opacity 120ms; }
   :is(.todo-reveal, .todo-delete) > * { transition: opacity 120ms, transform 210ms cubic-bezier(.15,1,.35,1.7); }
+  .todo-row[data-pulling] .todo-swipe-options > span { transition: opacity 105ms, transform 205ms cubic-bezier(.18,1,.3,1.32); }
+  .todo-row:not([data-pulling]) .todo-swipe-options > span { transition: opacity 0s 235ms, transform 0s 235ms; }
   .todo-agent { transition: opacity 160ms; }
   .todo-row[data-state='done'] .todo-ring { animation: todo-pop 330ms ease-out; }
   .todo-row[data-state='done'] .todo-ring svg { animation: todo-tick 260ms 60ms ease-out backwards; }

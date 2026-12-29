@@ -37,6 +37,7 @@ const { outputFiles } = await build({
       window.handoffOptions = [];
       const submit = async args => {
         window.draftActions.push(args);
+        if (window.submitError) throw Error('submission failed');
         if (window.notSynced) { window.notSynced = false; return 'sync'; }
         const previous = JSON.parse(drafts() || '[]');
         const runs = previous.filter(run => run.taskId !== args.taskId);
@@ -48,6 +49,7 @@ const { outputFiles } = await build({
           window.setDot({ ...window.dot, autoRequestIds: [...window.dot.autoRequestIds, bot.requestId] });
         }
         window.updateDrafts([...runs, { ...bot, taskId: args.taskId, taskVersion: args.taskVersion,
+          requestNote: args.command.requestNote, times: { attempt: args.expectedAttempt + 1, submittedAt: Date.now() },
           planOnly: args.command.planOnly, autoPlan: args.command.autoPlan, handoffs: args.command.handoffs,
           state: args.command.kind === 'cancel' ? 'cancelled' : 'queued', attempt: args.expectedAttempt + 1, headline: '', answers: [] }]);
         return 'ok';
