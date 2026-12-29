@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { t } from './i18n.js';
 const KNOWN_CLIENTS = new Map([
   ['https://chatgpt.com/oauth/codex/client.json', t('Codex（CLI／Desktop未判別）', 'Codex (CLI or Desktop)')],
   ['https://chatgpt.com/oauth/client.json', 'ChatGPT'],
