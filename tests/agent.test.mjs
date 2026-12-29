@@ -66,6 +66,50 @@ async function setup(t) {
   return { db, alice, bob, task, post, pair, bot, submit, run, drain, list };
 }
 
+test('a request note follows the conversation without modifying the task or following a new request', async t => {
+  const { alice, bob, bot, pair, submit, list } = await setup(t);
+  const other = await pair('Grok Bot');
+  const requestNote = '今回は英語で。\n3案ほしい';
+  await submit(0, { kind: 'start', botId: bot.id, requestNote: '  ' + requestNote + '\n' });
+  assert.equal((await alice.query(api.agent.detail, target)).requestNote, requestNote);
+  await assert.rejects(bob.query(api.agent.detail, target));
+  assert.equal((await list()).runs[0].requestNote, undefined);
+  assert.equal(await other.claim(), null);
+  const initial = await bot.claim();
+  assert.equal(initial.note, '社内向け');
+  assert.equal(initial.requestNote, requestNote);
+  assert.match(initial.instructions, /requestNote/);
+  await bot.report(1, question);
+  await submit(1, { kind: 'answer', text: '金曜日' });
+  assert.equal((await bot.claim()).requestNote, requestNote);
+  await bot.report(2, result);
+  await submit(2, { kind: 'revise', text: 'もっと短く' });
+  assert.equal((await bot.claim()).requestNote, requestNote);
+  await bot.report(3, { kind: 'failed', headline: '再試行' });
+  await submit(3, { kind: 'retry' });
+  assert.equal((await bot.claim()).requestNote, requestNote);
+  await submit(4, { kind: 'cancel' });
+  await submit(4, { kind: 'start', botId: other.id });
+  assert.equal((await alice.query(api.agent.detail, target)).requestNote, undefined);
+  const fresh = await other.claim();
+  assert.equal(fresh.note, '社内向け');
+  assert.equal(fresh.requestNote, undefined);
+  assert.ok(!JSON.stringify(await alice.query(api.sync.pull, {})).includes('今回は英語で'));
+});
+
+test('request notes omit whitespace and enforce 2000 UTF-16 code units after trimming', async t => {
+  const { bot, submit } = await setup(t);
+  const start = { kind: 'start', botId: bot.id };
+  const limit = '🍵'.repeat(1000);
+  await assert.rejects(submit(0, { ...start, requestNote: limit + 'a' }), /2000/);
+  assert.equal(await bot.claim(), null);
+  await submit(0, { ...start, requestNote: ' ' + limit + ' ' });
+  assert.equal((await bot.claim()).requestNote, limit);
+  await submit(1, { kind: 'cancel' });
+  await submit(1, { ...start, requestNote: '  \n\t' });
+  assert.ok(!('requestNote' in await bot.claim()));
+});
+
 test('only the selected Bot can claim an unsorted row, ask, resume, report and revise', async t => {
   const { db, alice, bob, task, pair, bot, submit, run } = await setup(t);
   const other = await pair('ChatGPT Dots');
@@ -413,7 +457,8 @@ test('renotifying an unclaimed Dot job replaces the pickup ID and keeps one orig
   const { alice, enable, subscribe, submit, start, send, receiver, rpc, run } = await automatic(t);
   await enable(true);
   await subscribe();
-  await submit(0, start);
+  const requestNote = '社外秘の案内文です';
+  await submit(0, { ...start, requestNote });
   await send();
   const first = receiver.messages.at(-1).body;
   const { submittedAt } = (await alice.query(api.agent.detail, target)).times;
@@ -432,6 +477,8 @@ test('renotifying an unclaimed Dot job replaces the pickup ID and keeps one orig
   assert.equal((await alice.query(api.agent.detail, target)).times.submittedAt, submittedAt);
   assert.equal(await claim(first.data), null);
   const job = await claim(next.data);
+  assert.equal(job.requestNote, requestNote);
+  assert.ok(!JSON.stringify([first, next]).includes(requestNote));
   assert.equal(job.taskId, target.taskId);
   assert.equal(job.attempt, 1);
   assert.equal(await claim(next.data), null);
@@ -685,9 +732,11 @@ test('automatic breakdown dispatches each Dot step once, hands off results and r
     const reply = await rpc('tools/call', { name: 'claim_dot_job', arguments: event });
     return JSON.parse(reply.result.content[0].text).job;
   };
-  await submit(0, { ...start, autoPlan: true, sharedIds: ['x'] });
+  const requestNote = '海外の候補限定';
+  await submit(0, { ...start, autoPlan: true, sharedIds: ['x'], requestNote });
   const root = await pickup();
   assert.equal(root.autoPlan, true);
+  assert.equal(root.requestNote, requestNote);
   assert.equal(root.attachments[0].text, 'secret');
   const send = { text: '応募書類を送信する', owner: 'ai', ready: true };
   const report = { taskId: root.taskId, attempt: root.attempt, ...result, steps: [proposal[0], proposal[2], send] };
@@ -711,12 +760,15 @@ test('automatic breakdown dispatches each Dot step once, hands off results and r
   assert.equal(first.parentTitle, root.title);
   assert.equal(first.attachments, undefined);
   assert.equal(first.note, undefined);
+  assert.equal(first.requestNote, requestNote);
   const work = { taskId: first.taskId, attempt: first.attempt, ...result, body: '候補はA社です。' };
   assert.equal((await dot('report', work)).ok, true);
   assert.equal((await dot('report', work)).ok, false);
   const second = await pickup();
   assert.equal(second.taskId, children[1].id);
   assert.equal(second.handoffs[0].draft, work.body);
+  assert.equal(second.requestNote, requestNote);
+  assert.equal(second.handoffs[0].requestNote, undefined);
   assert.equal((await dot('report', { taskId: second.taskId, attempt: second.attempt, ...result })).ok, true);
   t.mock.timers.tick(nextTick);
   await db.finishInProgressScheduledFunctions();
@@ -844,7 +896,7 @@ test('plan approval creates ordered children exactly once and queues only approv
   const { db, dot, alice, bob, submit, list, run, start, enable, subscribe, rpc } = await automatic(t);
   await enable(true);
   await subscribe();
-  await submit(0, { ...start, planOnly: true, sharedIds: ['x'] });
+  await submit(0, { ...start, planOnly: true, sharedIds: ['x'], requestNote: '提案のみ' });
   const claim = async requestId => (await (await dot('claim', { requestId })).json()).job;
   const job = await claim((await run()).requestId);
   assert.equal(job.planOnly, true);
@@ -884,6 +936,7 @@ test('plan approval creates ordered children exactly once and queues only approv
     assert.equal(childJob.note, undefined);
     assert.equal(childJob.attachments, undefined);
     assert.equal(childJob.planOnly, undefined);
+    assert.equal(childJob.requestNote, undefined);
     assert.equal(await claim(row.requestId), null);
   }
 });
