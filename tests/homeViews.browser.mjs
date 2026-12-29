@@ -26,12 +26,18 @@ try {
     await input.press('Escape');
   };
   const settle = () => page.waitForFunction(() => document.getAnimations().every(a => a.effect.getTiming().iterations === Infinity));
-  assert.deepEqual(await nav.locator('button').evaluateAll(buttons => buttons.map(b => b.ariaLabel)), ['ぜんぶ', '自分', 'エージェント']);
-  assert.equal(await nav.evaluate(el => getComputedStyle(el).getPropertyValue('--slide').trim()), '100%');
+  assert.deepEqual(await nav.locator('button').evaluateAll(buttons => buttons.map(b => b.ariaLabel)), ['ぜんぶ', 'エージェント', '自分']);
+  assert.equal(await all.getAttribute('aria-pressed'), 'true');
+  assert.equal(await input.getAttribute('placeholder'), '新しいタスク');
+  const slide = () => nav.evaluate(el => getComputedStyle(el).getPropertyValue('--slide').trim());
+  assert.equal(await slide(), '0%');
+  await mine.tap();
+  assert.equal(await slide(), '200%');
   assert.equal(await mine.getAttribute('aria-pressed'), 'true');
   await create('切符を予約する');
   await input.fill('入力途中');
   await delegated.tap();
+  assert.equal(await slide(), '100%');
   await expectTasks();
   assert.equal(await input.isVisible(), false);
   await all.tap();
@@ -47,11 +53,15 @@ try {
   await detail.getByRole('button', { name: '閉じる（Esc）' }).tap();
   await detail.waitFor({ state: 'hidden' });
   await page.evaluate(() => localStorage.setItem('terminal.swipeBot.v1.alice', 'dot'));
+  await delegated.tap();
   await page.reload();
   await page.evaluate(() => window.setDot({
     id: 'dot', name: 'ChatGPT Dots', viaMcp: true, autoUntil: Date.now() + 86400000,
   }));
   await task('試験勉強').waitFor();
+  assert.equal(await all.getAttribute('aria-pressed'), 'true');
+  await expectTasks('切符を予約する', '試験勉強', '応募文を書く');
+  await mine.tap();
   assert.equal(await mine.getAttribute('aria-pressed'), 'true');
   await expectTasks('切符を予約する', '試験勉強');
   await settle();
@@ -72,8 +82,21 @@ try {
   }, patch);
   await update({ delivery: 'sent' });
   await task('通知済み・受取待ち').waitFor();
+  const ring = page.locator('.todo-row .todo-ring');
+  const motion = () => ring.evaluate(el => {
+    const arc = getComputedStyle(el, '::after');
+    return [arc.animationName, arc.animationIterationCount];
+  });
+  assert.deepEqual(await motion(), ['todo-signal', 'infinite']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal((await motion())[0], 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await update({ state: 'running', headline: '候補を調べています' });
   await task('作業中').waitFor();
+  assert.deepEqual(await motion(), ['todo-spin', 'infinite']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal((await motion())[0], 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await settle();
   await page.screenshot({ path: '/private/tmp/terminal-delegated.png' });
   const timetable = 'https://docs.google.com/spreadsheets/d/example/edit#gid=7';
@@ -165,16 +188,17 @@ try {
     assert.equal(await page.evaluate(() => scrollY), 0);
     await all.tap();
   }
-  const start = await all.boundingBox();
-  const end = await delegated.boundingBox();
-  for (let i = 0; i <= 6; i++) {
-    await touch.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart',
-      touchPoints: [{ x: start.x + start.width / 2 + (end.x - start.x) * i / 6, y: start.y + 24 }] });
+  for (const [from, to] of [[all, delegated], [delegated, mine], [mine, all]]) {
+    const start = await from.boundingBox();
+    const end = await to.boundingBox();
+    for (let i = 0; i <= 6; i++) {
+      await touch.send('Input.dispatchTouchEvent', { type: i ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x: start.x + start.width / 2 + (end.x - start.x) * i / 6, y: start.y + 24 }] });
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await settle();
+    assert.equal(await to.getAttribute('aria-pressed'), 'true');
   }
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await settle();
-  assert.equal(await delegated.getAttribute('aria-pressed'), 'true');
-  await all.tap();
   assert.equal(await input.inputValue(), '下書き');
   assert.deepEqual(errors, []);
   console.log('Passed home views, creation, reload, exclusive Bot handoffs, completion, bottom bar taps, drag and draft retention.');

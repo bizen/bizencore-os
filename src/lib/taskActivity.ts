@@ -30,8 +30,8 @@ export function activitiesByTask(inbox: AgentInbox) {
   return byTask;
 }
 
-export function taskTurn(item: Item, today: string, status?: TaskActivity['state'] | 'result' | 'idle') {
-  if (status === 'queued' || status === 'sent') return 'delegated';
+export function taskTurn(item: Item, today: string, status?: TaskActivity['state'] | 'running' | 'result' | 'idle') {
+  if (status === 'queued' || status === 'sent' || status === 'running') return 'delegated';
   if (status === 'waiting' || status === 'failed' || status === 'result') return 'mine';
   if (isTodayItem(item, today) || (item.dueDate && item.dueDate <= today)) return 'mine';
   return null;

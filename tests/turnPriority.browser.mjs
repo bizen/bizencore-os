@@ -12,6 +12,7 @@ try {
     ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
   await page.goto('https://todo.test/');
   const button = name => page.getByRole('button', { name, exact: true });
+  await button('自分').tap();
   await button('Botへの依頼を試す').tap();
   await button('京都での散歩コースを考える').tap();
   await button('夕暮れに').tap();
@@ -52,6 +53,7 @@ try {
   await page.locator('dialog.result-reader[open]').waitFor();
   await page.goto('https://todo.test/?reply=' + ids[27] + '&keep=1#retained');
   await page.getByRole('dialog', { name: '質問に回答' }).waitFor();
+  assert.equal(await button('自分').getAttribute('aria-pressed'), 'true');
   assert.equal(page.url(), 'https://todo.test/?keep=1#retained');
   assert.deepEqual(await page.evaluate(() => window.draftActions), []);
   const filed = await page.evaluate(() => {

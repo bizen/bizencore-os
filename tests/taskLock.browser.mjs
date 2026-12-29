@@ -29,7 +29,8 @@ try {
   assert.ok(target.width >= 44 && target.height >= 44);
   await expand.tap();
   await child.waitFor();
-  assert.equal(await parent.locator('.todo-check').getAttribute('aria-pressed'), 'false');
+  await parent.getByRole('button', { name: '残りのサブタスクを確認' }).waitFor();
+  assert.equal(await child.locator('.todo-check').getAttribute('aria-pressed'), 'false');
   await child.locator('.todo-text').tap();
   const panel = page.getByRole('dialog', { name: 'タスクの詳細' });
   await panel.getByText('その他', { exact: true }).tap();
@@ -39,6 +40,7 @@ try {
   await panel.getByRole('button', { name: '閉じる（Esc）' }).tap();
   await enterTaskEditing(page);
   await child.locator('.row-title').fill('本を二冊読む');
+  await child.locator('.check').click();
   await parent.locator('.check').click();
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('chrct.tasks.v2')).every(task => task.done && !task.locked));
   await page.reload();

@@ -61,6 +61,7 @@ try {
   const views = page.getByRole('navigation', { name: 'タスクの表示' });
   const all = views.getByRole('button', { name: 'ぜんぶ' });
   const visibleIds = () => page.locator('.todo-row').evaluateAll(rows => rows.map(row => row.dataset.rowId));
+  await views.getByRole('button', { name: '自分', exact: true }).tap();
   assert.deepEqual(await visibleIds(), ['3', '5'], 'review and failed delivery need my input');
   await views.getByRole('button', { name: 'エージェント' }).tap();
   assert.deepEqual(await visibleIds(), ['4'], 'progress notes alone do not indicate a pending request');
@@ -101,20 +102,31 @@ try {
       for (let step = 1; step <= 8; step++) await send('touchMove', dx * step / 8, dy * step / 8);
     }
     if (dx > 120 && end === 'touchEnd') {
-      const reveal = row(2).locator('.todo-reveal');
-      assert.ok((await reveal.boundingBox()).width > 100);
+      assert.ok((await row(id).locator('.todo-front').boundingBox()).x - box.x > 100);
       await page.screenshot({ path: '/private/tmp/bizencore-todo-pull.png' });
     }
     if (dx < -120 && end === 'touchEnd') {
       assert.equal(await row(id).getAttribute('data-ready'), 'true');
-      assert.ok((await row(id).locator('.todo-delete').boundingBox()).width > 100);
+      assert.ok(box.x - (await row(id).locator('.todo-front').boundingBox()).x > 100);
       if (id === 2) await page.screenshot({ path: '/private/tmp/terminal-swipe-delete.png' });
     }
     if (end === 'reverse') {
       await send('touchMove', dx * 0.3, dy * 0.3);
       end = 'touchEnd';
     }
+    if (end === 'touchCancel') {
+      const panel = await row(id).locator(dx > 0 ? '.todo-reveal' : '.todo-delete').boundingBox();
+      const front = await row(id).locator('.todo-front').boundingBox();
+      const edge = dx > 0 ? box.x : box.x + box.width;
+      assert.ok(Math.abs(panel.width - box.width) < 0.01);
+      assert.ok(Math.abs(panel.x + panel.width / 2 - (edge + (front.x - box.x) / 2)) < 1);
+    }
     await send(end);
+    if (end === 'touchCancel') {
+      const motions = await row(id).evaluate(el => Array.from(el.querySelector('.todo-track').children,
+        child => getComputedStyle(child).transitionProperty));
+      assert.deepEqual(motions, ['transform', 'transform', 'transform']);
+    }
   };
   const sheet = page.getByRole('dialog', { name: 'Agent' });
   await drag(44, 2);
@@ -148,8 +160,11 @@ try {
   ]) {
     await drag(dx, dy, 'touchEnd', 2, path);
     assert.equal(await row(2).count(), 0, `left swipe (${dx}, ${dy}) should delete`);
-    await undoDelete.tap();
+    // Undo immediately, while the remaining rows are still moving.
+    await undoDelete.evaluate(el => el.click());
     await row(2).waitFor();
+    assert.ok(await row(2).evaluate(el =>
+      Math.abs(el.nextElementSibling.getBoundingClientRect().top - el.getBoundingClientRect().bottom) < 1));
   }
   for (const id of [2, 0]) {
     await drag(-150, 1, 'touchEnd', id);

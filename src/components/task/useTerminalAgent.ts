@@ -35,7 +35,7 @@ export function useBeforeExpiry(until?: number) {
 
 const presentation = {
   queued: { state: 'queued', label: t('受取待ち', 'Awaiting pickup') },
-  running: { state: 'queued', label: t('作業中', 'Working') },
+  running: { state: 'running', label: t('作業中', 'Working') },
   question: { state: 'waiting', label: t('回答待ち', 'Awaiting answer') },
   result: { state: 'result', label: t('成果が届きました', 'Result ready') },
   failed: { state: 'failed', label: t('要確認', 'Needs review') },

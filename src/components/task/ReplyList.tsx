@@ -1,18 +1,38 @@
 import { t } from '../../lib/i18n';
 import { ArrowUp } from 'lucide-react';
-import { Component, createRef, type ReactNode } from 'react';
+import { Component, createRef, type ReactElement } from 'react';
 
-type Props = { children: ReactNode; unread?: ReadonlyMap<string, number> };
+type Props = { children: ReactElement[]; unread?: ReadonlyMap<string, number> };
 type Anchor = { element?: Element; top: number; target: string };
+type Positions = Map<Element, number>;
 
 // Measure before React moves keyed rows. A layout effect would see only the new order.
 export class ReplyList extends Component<Props, { jump: string | null }> {
   state = { jump: null as string | null };
   private list = createRef<HTMLUListElement>();
+  private shifts: Animation[] = [];
 
-  getSnapshotBeforeUpdate(previous: Props): Anchor | null {
+  getSnapshotBeforeUpdate(previous: Props): Anchor | Positions | null {
     const list = this.list.current;
-    if (!list || !previous.unread || !this.props.unread) return null;
+    if (!list) return null;
+    const anchor = this.replyAnchor(list, previous);
+    if (anchor) return anchor;
+    if (previous.children.length === this.props.children.length) return null;
+    const positions: Positions = new Map();
+    if (previous.children.length === this.props.children.length + 1 && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      for (const row of list.children) {
+        const { top, bottom } = row.getBoundingClientRect();
+        if (top > window.innerHeight) break;
+        if (bottom > 0) positions.set(row, top);
+      }
+      const composer = list.nextElementSibling;
+      if (composer?.matches('.todo-composer:not([hidden])')) positions.set(composer, composer.getBoundingClientRect().top);
+    }
+    return positions;
+  }
+
+  private replyAnchor(list: HTMLUListElement, previous: Props): Anchor | null {
+    if (!previous.unread || !this.props.unread) return null;
     const arrived = new Set<string>();
     for (const [id, attempt] of this.props.unread) {
       if (previous.unread.get(id) !== attempt) arrived.add(id);
@@ -23,10 +43,29 @@ export class ReplyList extends Component<Props, { jump: string | null }> {
     return { element, top: element?.getBoundingClientRect().top ?? 0, target: [...arrived][0] };
   }
 
-  componentDidUpdate(_previous: Props, _state: unknown, anchor: Anchor | null) {
-    if (!anchor) return;
+  componentDidUpdate(_previous: Props, _state: unknown, snapshot: Anchor | Positions | null) {
+    if (!snapshot) return;
+    for (const shift of this.shifts) shift.cancel();
+    this.shifts = [];
+    if (snapshot instanceof Map) {
+      // Retarget from the current visual positions on rapid swipes. Undo cancels any remaining movement.
+      this.shifts = Array.from(snapshot)
+        .filter(([row]) => row.isConnected)
+        .map(([row, top]) => ({ row, dy: top - row.getBoundingClientRect().top }))
+        .filter(({ dy }) => dy > 0)
+        .map(({ row, dy }) => row.animate(
+          { transform: [`translateY(${dy}px)`, 'translateY(0)'] },
+          { duration: 240, easing: 'cubic-bezier(.22,.8,.28,1)' },
+        ));
+      return;
+    }
+    const anchor = snapshot;
     if (anchor.element?.isConnected) window.scrollBy(0, anchor.element.getBoundingClientRect().top - anchor.top);
     this.setState({ jump: anchor.target });
+  }
+
+  componentWillUnmount() {
+    for (const shift of this.shifts) shift.cancel();
   }
 
   render() {

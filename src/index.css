@@ -4242,8 +4242,8 @@ a.context-title:hover {
   user-select: none;
   -webkit-user-select: none;
 }
-.todo-views[data-view=mine] { --slide: 100%; }
-.todo-views[data-view=delegated] { --slide: 200%; }
+.todo-views[data-view=mine] { --slide: 200%; }
+.todo-views[data-view=delegated] { --slide: 100%; }
 .todo-views::before {
   content: '';
   position: absolute;
@@ -4300,8 +4300,10 @@ a.context-title:hover {
   .todo-views:active::before { scale: 1.025 1.065; }
   .todo-views[style*="--drag"]::before { transition: none; }
 }
-.todo-list { background: var(--todo-surface); border-radius: 26px 26px 0 0; list-style: none; overflow: hidden; }
+.todo-list { background: var(--todo-surface); border-radius: 26px 26px 0 0; list-style: none; }
 .todo-row { position: relative; overflow: hidden; scroll-margin: 12px 0 calc(90px + var(--dock-space, 0px)); }
+.todo-row:first-child { border-radius: 26px 26px 0 0; }
+.todo-list:has(+ .todo-composer[hidden]) .todo-row:last-child { border-bottom-left-radius: 26px; border-bottom-right-radius: 26px; }
 .todo-track { position: relative; overflow: hidden; touch-action: pan-y pinch-zoom; }
 .todo-front {
   display: flex;
@@ -4320,7 +4322,9 @@ a.context-title:hover {
 .todo-reveal, .todo-delete {
   position: absolute;
   inset: 0 auto 0 0;
-  width: max(0px, var(--pull));
+  /* Half-speed translation keeps each action centered in the exposed strip. */
+  width: 100%;
+  transform: translateX(calc(-50% + var(--pull) * .5));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4336,15 +4340,23 @@ a.context-title:hover {
   pointer-events: none;
 }
 .todo-delete {
-  inset: 0 0 0 auto;
-  width: max(0px, 0px - var(--pull));
+  transform: translateX(calc(50% + var(--pull) * .5));
   color: #fff;
   background: #bf312d;
   font-size: 13px;
 }
-.todo-row[data-ready='true'] .todo-delete { background: #de352e; }
+.todo-delete::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #de352e;
+  opacity: 0;
+}
+.todo-row[data-pulling='delete'][data-ready='true'] .todo-delete::before { opacity: 1; }
 :is(.todo-reveal, .todo-delete) > * { flex: none; opacity: .66; transform: scale(.9); }
-.todo-row[data-ready='true'] :is(.todo-reveal, .todo-delete) > * { opacity: 1; transform: none; }
+.todo-row[data-pulling='agent'][data-ready='true'] .todo-reveal > *,
+.todo-row[data-pulling='delete'][data-ready='true'] .todo-delete > * { opacity: 1; transform: scale(1); }
 .todo-breakdown { font-size: 11px; letter-spacing: -.35px; }
 :lang(ja).todo-breakdown { max-width: 4em; white-space: normal; text-align: center; line-height: 1.1; }
 .todo-reveal svg circle:last-child { fill: currentColor; stroke-width: 4; }
@@ -4369,15 +4381,15 @@ a.context-title:hover {
 }
 .todo-row[data-state='done'] .todo-ring { background: var(--todo-ink); color: var(--todo-bg); border-color: transparent; }
 .todo-row[data-state='done'] .todo-ring svg { stroke-dasharray: 22; }
-.todo-row:is([data-state='waiting'], [data-state='failed'], [data-state='sent'], [data-state='queued'], [data-state='agent']) .todo-ring { border: 2px solid var(--todo-line); }
-.todo-row:is([data-state='waiting'], [data-state='failed'], [data-state='sent'], [data-state='queued'], [data-state='agent']) .todo-ring::before {
+.todo-row:is([data-state='waiting'], [data-state='failed'], [data-state='sent'], [data-state='queued'], [data-state='running'], [data-state='agent']) .todo-ring { border: 2px solid var(--todo-line); }
+.todo-row:is([data-state='waiting'], [data-state='failed'], [data-state='sent'], [data-state='queued'], [data-state='running'], [data-state='agent']) .todo-ring::before {
   content: '';
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: currentColor;
 }
-.todo-row:is([data-state='queued'], [data-state='agent']) .todo-ring::after {
+.todo-row:is([data-state='queued'], [data-state='running'], [data-state='agent']) .todo-ring::after {
   content: '';
   position: absolute;
   inset: -2px;
@@ -4646,14 +4658,23 @@ a.context-title:hover {
   }
   .todo :is(.todo-round, .todo-finish, .inspector-ai-btn):active,
   .todo-check:active .todo-ring { transform: scale(.88); }
-  .todo-row:not([data-pulling]) .todo-front { transition: transform 265ms cubic-bezier(.21,.85,.19,1); }
-  .todo-row:not([data-pulling]) :is(.todo-reveal, .todo-delete) { transition: width 265ms cubic-bezier(.21,.85,.19,1); }
-  .todo-row[data-pulling] .todo-delete { transition: background-color 120ms; }
+  .todo-row[data-pulling] :is(.todo-front, .todo-reveal, .todo-delete) { will-change: transform; }
+  .todo-row:not([data-pulling]) :is(.todo-front, .todo-reveal, .todo-delete) { transition: transform 235ms cubic-bezier(.26,.7,.32,1); }
+  .todo-delete::before { transition: opacity 120ms; }
   :is(.todo-reveal, .todo-delete) > * { transition: opacity 120ms, transform 210ms cubic-bezier(.15,1,.35,1.7); }
   .todo-agent { transition: opacity 160ms; }
   .todo-row[data-state='done'] .todo-ring { animation: todo-pop 330ms ease-out; }
   .todo-row[data-state='done'] .todo-ring svg { animation: todo-tick 260ms 60ms ease-out backwards; }
   .todo-row[data-state='queued'] .todo-ring::after { animation: todo-spin 1.05s linear infinite; }
+  .todo-row[data-state='sent'] .todo-ring::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    animation: todo-signal 1.65s cubic-bezier(.25,.55,.4,1) infinite;
+  }
+  .todo-row[data-state='running'] .todo-ring::after { animation: todo-spin .9s linear infinite; }
   .todo-row[data-state='agent'] .todo-ring::after { animation: todo-spin 1s ease-out; }
   .todo-row[data-state='waiting'] .todo-ring::before { animation: todo-pop 340ms ease-out; }
   .todo-digits:has(i) { --travel: -100%; animation: todo-roll 340ms cubic-bezier(.2,.78,.25,1); }
@@ -4669,6 +4690,11 @@ a.context-title:hover {
   @media (max-width: 640px) {
     .app-shell--todo .inspector, .todo-sheet[open] { animation: todo-slide 275ms cubic-bezier(.2,.85,.22,1); }
   }
+}
+@keyframes todo-signal {
+  0% { transform: scale(.32); opacity: 0; }
+  12% { opacity: .9; }
+  82%, 100% { transform: scale(1.06); opacity: 0; }
 }
 @keyframes todo-spin { to { transform: rotate(360deg); } }
 @keyframes todo-roll { from { transform: translateY(var(--travel)); } }

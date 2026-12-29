@@ -13,6 +13,7 @@ try {
   await page.addInitScript(() => localStorage.setItem('terminal.swipeBot.v1.alice', 'orca'));
   await page.goto('https://todo.test/');
   const button = name => page.getByRole('button', { name, exact: true });
+  await button('自分').tap();
   const titles = () => page.locator('.todo-title').allTextContents();
   const inspect = page.getByRole('dialog', { name: 'タスクの詳細' });
   const panel = page.getByRole('dialog', { name: 'Agent', exact: true });

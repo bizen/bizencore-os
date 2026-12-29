@@ -26,7 +26,9 @@ try {
     await Promise.all([page.waitForEvent('load'), select.selectOption(value)]);
   };
   await language('en');
-  for (const name of ['All', 'Me', 'Agents']) await button(name).waitFor();
+  const tabs = page.getByRole('navigation', { name: 'Task views' });
+  assert.deepEqual(await tabs.locator('button').evaluateAll(buttons => buttons.map(b => b.ariaLabel)), ['All', 'Agents', 'Me']);
+  assert.equal(await button('All').getAttribute('aria-pressed'), 'true');
   await page.evaluate(() => window.updateDrafts([]));
   const title = 'VCに応募する';
   const input = page.getByRole('textbox', { name: 'New task', exact: true });
@@ -46,7 +48,7 @@ try {
   await change(select, 'ja');
   await language('ja');
   await page.reload();
-  await button('自分').waitFor();
+  assert.equal(await button('ぜんぶ').getAttribute('aria-pressed'), 'true');
   await task.waitFor();
   await change(await settings(false), 'en');
   await language('en');

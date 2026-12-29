@@ -32,8 +32,8 @@ export type ListActions = {
 
 const views = [
   { id: 'all', name: t('ぜんぶ', 'All'), icon: ListChecks },
-  { id: 'mine', name: t('自分', 'Me'), icon: UserRound },
   { id: 'delegated', name: t('エージェント', 'Agents'), icon: Send },
+  { id: 'mine', name: t('自分', 'Me'), icon: UserRound },
 ] as const;
 type Lens = typeof views[number]['id'];
 
@@ -114,7 +114,7 @@ function stepIndex(rows: Row[], items: ItemMap, agent?: TerminalAgent) {
 
 function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, completing, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
   onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox; agent?: TerminalAgent }) {
-  const [lens, setLens] = useState<Lens>('mine');
+  const [lens, setLens] = useState<Lens>('all');
   const [panel, setPanel] = useState<{ taskId: string; workId?: string } | null>(null);
   const closeAgent = useCallback(() => setPanel(current => current === panel ? null : current), [panel]);
   const agentId = panel?.taskId;
@@ -169,7 +169,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       }
     }
   }
-  // A stable sort only changes the home projection. The task tree keeps its original order.
+  // A stable sort only changes the Me tab. The task tree keeps its original order.
   if (priority.size) tasks.sort((a, b) => {
     const first = priority.get(a.item.id) ?? 3;
     const second = priority.get(b.item.id) ?? 3;

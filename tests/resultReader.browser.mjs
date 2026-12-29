@@ -11,7 +11,8 @@ try {
   await page.route('**/*', route => route.request().url() === 'https://todo.test/'
     ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort());
   await page.goto('https://todo.test/');
-  await page.locator('.todo-composer').waitFor();
+  const tabs = page.getByRole('navigation', { name: 'タスクの表示' });
+  await tabs.getByRole('button', { name: '自分' }).tap();
   const title = '京都でゆっくり朝ごはんを食べられるお店を調べる';
   const headline = '京都駅から歩ける朝ごはんの候補';
   const draft = [
@@ -38,7 +39,6 @@ try {
   await page.screenshot({ path: '/private/tmp/terminal-result-entry.png' });
   const preview = entry.getByText(headline, { exact: true });
   assert.ok((await preview.boundingBox()).height > 0);
-  const tabs = page.getByRole('navigation', { name: 'タスクの表示' });
   await tabs.getByRole('button', { name: 'ぜんぶ' }).tap();
   await entry.waitFor();
   assert.equal(await entry.innerText(), title);

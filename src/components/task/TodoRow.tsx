@@ -13,7 +13,7 @@ type RowActions = {
   onSelect?: (id: string) => void;
   onCollapse?: () => void;
   onPull: (origin: HTMLElement) => void;
-  onDelete: () => boolean;
+  onDelete: () => void;
   onToggle: () => void;
   onInspect: (origin: HTMLElement) => void;
   onAgent: (origin: HTMLElement) => void;
@@ -172,7 +172,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     : activity ? t(`${title}のBotとのやりとり`, `Bot messages for ${title}`)
     : native ? t(`${title}の依頼を開く`, `Open request for ${title}`)
     : t(`${title}をAgentに依頼`, `Assign ${title} to an agent`);
-  const needsInput = canPull && (state === 'waiting' || (state === 'failed' && !!(run || activity)) || state === 'result' || ((state === 'queued' || state === 'sent') && !!run));
+  const needsInput = canPull && (state === 'waiting' || (state === 'failed' && !!(run || activity)) || state === 'result' || ((state === 'queued' || state === 'sent' || state === 'running') && !!run));
   const blocked = props.unfinished && !item.done && !needsInput;
   const toggleLabel = blocked ? t('残りのサブタスクを確認', 'Review remaining subtasks')
     : state === 'result' ? t(`${documentName}を開く`, `Open ${documentName.toLowerCase()}`)
@@ -207,16 +207,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
           if (canPull) actions.current.onPull(origin());
           return;
         }
-        const node = row.current!;
-        const next = node.nextElementSibling;
-        const list = node.parentElement!;
-        const height = node.offsetHeight;
-        if (actions.current.onDelete() && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
-          // Commit immediately. Animate only the gap left by the removed row.
-          const timing = { duration: 190, easing: 'cubic-bezier(.2,.8,.24,1)' };
-          if (next) next.animate({ marginTop: [height + 'px', '0px'] }, timing);
-          else list.animate({ paddingBottom: [height + 'px', '0px'] }, timing);
-        }
+        actions.current.onDelete();
       }}
       onPointerCancel={interrupted} onLostPointerCapture={interrupted}
       onKeyDown={event => { if (event.key === 'Escape') cancel(); }}>
