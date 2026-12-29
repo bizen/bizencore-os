@@ -27,6 +27,7 @@ export const FIELD_GROUPS = {
   text: ['text'],
   note: ['note'],
   completionCriteria: ['completionCriteria'],
+  stepOwner: ['stepOwner'],
   done: ['done', 'filed', 'completedBy', 'completedByClient'],
   collapse: ['collapsed'],
   kind: ['kind'],
@@ -55,6 +56,7 @@ function field(item: Stamped, key: string): unknown {
 function stampOf(item: Stamped, group: FieldGroup): number {
   // An older client omitting collapse state must not expand the task.
   if (group === 'collapse') return item.stamps?.collapse ?? (field(item, 'collapsed') === true ? item.updatedAt : 0);
+  if (group === 'stepOwner') return item.stamps?.stepOwner ?? (field(item, 'stepOwner') ? item.updatedAt : 0);
   return item.stamps?.[group] ?? item.updatedAt;
 }
 
@@ -117,12 +119,12 @@ export function mergeItems<T extends Stamped>(a: T, b: T): T {
       else delete merged.attachments;
       continue;
     }
-    // Older palettes strip unknown colors without changing the color stamp.
+    // Older clients may omit display fields without changing their stamps.
     // An explicit reset has a newer stamp, so it still wins normally.
-    const colorOmission = group === 'color' && sa === sb &&
-      (field(a, 'color') === undefined) !== (field(b, 'color') === undefined);
-    const takeB = colorOmission
-      ? field(a, 'color') === undefined
+    const legacyOmission = (group === 'color' || group === 'stepOwner') && sa === sb &&
+      (field(a, group) === undefined) !== (field(b, group) === undefined);
+    const takeB = legacyOmission
+      ? field(a, group) === undefined
       : sb > sa || (sb === sa && groupKey(b, group) > groupKey(a, group));
     if (!takeB) continue;
     for (const key of FIELD_GROUPS[group]) {

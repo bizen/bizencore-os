@@ -4,7 +4,7 @@ import { batchTargets, taskStore, type BatchAction } from '../../lib/taskStore';
 import type { ItemMap, Row } from '../../lib/taskModel';
 import { DeletionStack, type DeletionNotice } from './DeletionStack';
 
-type Confirmation = { action: 'delete' | 'complete'; targets: string[]; snapshot: ItemMap; extra: number; botWork: boolean };
+type Confirmation = { targets: string[]; snapshot: ItemMap; extra: number; botWork: boolean };
 type Receipt = { text: string; rev: number };
 
 export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string, hasBotWork: (id: string) => boolean) {
@@ -74,6 +74,10 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string, ha
 
   function request(action: BatchAction, ids = selected, confirmed = false) {
     const targets = batchTargets(items, ids, action);
+    if (!targets && action === 'complete' && items === taskStore.getState().items) {
+      setError('未完了のサブタスクも選択するか、先に完了してください。');
+      return false;
+    }
     if (!targets || items !== taskStore.getState().items) {
       setError('一覧が更新されました。対象を確認してもう一度操作してください。');
       return false;
@@ -81,8 +85,8 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string, ha
     if (confirmed) return apply(action, targets);
     const extra = targets.length - ids.length;
     const botWork = action === 'delete' && targets.some(hasBotWork);
-    if ((action === 'delete' && (active || extra || botWork)) || (action === 'complete' && extra)) {
-      setConfirmation({ action, targets, extra, snapshot: items, botWork });
+    if (action === 'delete' && (active || extra || botWork)) {
+      setConfirmation({ targets, extra, snapshot: items, botWork });
       return false;
     }
     return apply(action, targets);
@@ -125,16 +129,16 @@ export function useBatchEdit(tasks: Row[], items: ItemMap, todayDate: string, ha
       {confirmation && <dialog className="todo-sheet batch-confirm" ref={confirm} aria-labelledby="batch-confirm-title"
         onCancel={() => setConfirmation(null)} onClick={event => { if (event.target === event.currentTarget) setConfirmation(null); }}>
         <div>
-          <h2 id="batch-confirm-title">{confirmation.targets.length}件を{confirmation.action === 'delete' ? '削除' : '完了'}しますか？</h2>
+          <h2 id="batch-confirm-title">{confirmation.targets.length}件を削除しますか？</h2>
           {confirmation.extra > 0 && <p>選択したタスクのほかに、子タスク{confirmation.extra}件も含まれます。</p>}
           {confirmation.botWork && <p>Botに依頼中のタスクがあります。削除してもBot側の作業が続く場合があります。</p>}
           <button type="button" autoFocus onClick={() => setConfirmation(null)}>キャンセル</button>
-          <button type="button" className={confirmation.action === 'delete' ? 'batch-danger' : ''} onClick={() => {
+          <button type="button" className="batch-danger" onClick={() => {
             if (confirmation.snapshot !== taskStore.getState().items) {
               setConfirmation(null);
               setError('一覧が更新されました。対象を確認してもう一度操作してください。');
-            } else apply(confirmation.action, confirmation.targets);
-          }}>{confirmation.targets.length}件を{confirmation.action === 'delete' ? '削除' : '完了'}</button>
+            } else apply('delete', confirmation.targets);
+          }}>{confirmation.targets.length}件を削除</button>
         </div>
       </dialog>}
       {!active && error && <div className="batch-receipt" role="alert">{error}</div>}

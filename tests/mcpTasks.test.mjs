@@ -84,6 +84,8 @@ test('MCP treats legacy locked tasks as ordinary tasks and omits the retired pro
   await recordProgress._handler(ctx, { userId: 'user-1', taskId: container.id, completedSubtaskIds: [child.id], remainingSubtasks: [] });
   assert.equal(JSON.parse(rows.syncItems.find((row) => row.itemId === child.id).payload).done, true);
   assert.equal(JSON.parse(row.payload).done, false);
+  await assert.rejects(complete._handler(ctx, { userId: 'user-1', taskId: ancestor.id }), /unfinished descendants/);
+  await complete._handler(ctx, { userId: 'user-1', taskId: container.id });
   await complete._handler(ctx, { userId: 'user-1', taskId: ancestor.id });
   assert.equal(JSON.parse(row.payload).done, true);
   assert.equal(JSON.parse(row.payload).locked, undefined);
@@ -323,9 +325,13 @@ test('MCP completion marks changed tasks as AI-completed and clears the mark on 
   const { ctx, rows } = memoryContext();
   const parent = await add._handler(ctx, { userId: 'user-1', text: 'Ship release', clientName: 'Codex' });
   const child = await add._handler(ctx, { userId: 'user-1', text: 'Run checks', parentId: parent.id });
-  await add._handler(ctx, { userId: 'user-1', text: 'Check migration', parentId: child.id });
-
-  await complete._handler(ctx, { userId: 'user-1', taskId: parent.id, clientName: 'Claude Code' });
+  const leaf = await add._handler(ctx, { userId: 'user-1', text: 'Check migration', parentId: child.id });
+  const snapshot = JSON.stringify(rows.syncItems);
+  await assert.rejects(complete._handler(ctx, { userId: 'user-1', taskId: parent.id }), /unfinished descendants/);
+  assert.equal(JSON.stringify(rows.syncItems), snapshot);
+  for (const taskId of [leaf.id, child.id, parent.id]) {
+    await complete._handler(ctx, { userId: 'user-1', taskId, clientName: 'Claude Code' });
+  }
   for (const row of rows.syncItems) {
     const item = JSON.parse(row.payload);
     assert.equal(item.done, true);
@@ -345,6 +351,7 @@ test('MCP completion marks changed tasks as AI-completed and clears the mark on 
   assert.equal(reopened.done, false);
   assert.equal(reopened.completedBy, undefined);
   assert.equal(reopened.completedByClient, undefined);
+  assert.equal(JSON.parse(rows.syncItems.find((row) => row.itemId === leaf.id).payload).completedBy, 'ai');
   assert.equal(JSON.parse(rows.syncItems.find((row) => row.itemId === parent.id).payload).completedBy, 'ai');
 });
 
@@ -467,4 +474,17 @@ test('MCP counts four task levels independently of labels across add, plan, prog
     await assert.rejects(move._handler(ctx, { userId: 'user-1', taskId: root.id, parentTaskId: newParent.id }), /too deep/);
     if (labeled) await labelToTask._handler(ctx, { userId: 'user-1', label: '分類' });
   }
+});
+
+test('MCP preserves a planned owner on write while ignoring invalid assignments', async () => {
+  const { ctx, rows } = memoryContext();
+  const task = await add._handler(ctx, { userId: 'user-1', text: 'Write application' });
+  const row = rows.syncItems[0];
+  row.payload = JSON.stringify({ ...JSON.parse(row.payload), stepOwner: 'human' });
+  await complete._handler(ctx, { userId: 'user-1', taskId: task.id });
+  assert.equal(JSON.parse(row.payload).stepOwner, 'human');
+  assert.equal((await taskView._handler(ctx, { userId: 'user-1' })).items[0].stepOwner, 'human');
+  row.payload = JSON.stringify({ ...JSON.parse(row.payload), stepOwner: 'other' });
+  await complete._handler(ctx, { userId: 'user-1', taskId: task.id, done: false });
+  assert.equal(JSON.parse(row.payload).stepOwner, undefined);
 });

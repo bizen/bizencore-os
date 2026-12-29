@@ -12,6 +12,7 @@ import {
   childrenOf,
   depthOf,
   flattenAll,
+  hasOpenSubtasks,
   isLabelColor,
   isLive,
   isTodayItem,
@@ -69,6 +70,7 @@ function coerceItem(raw: unknown): Item | null {
     note: typeof r.note === 'string' && r.note ? r.note : undefined,
     completionCriteria: typeof r.completionCriteria === 'string' && r.completionCriteria ? r.completionCriteria : undefined,
     done: r.done === true,
+    stepOwner: type === 'task' && (r.stepOwner === 'ai' || r.stepOwner === 'human') ? r.stepOwner : undefined,
     collapsed: type === 'task' && r.collapsed === true ? true : undefined,
     createdBy: r.createdBy === 'user' || r.createdBy === 'ai' ? r.createdBy : undefined,
     createdByClient: r.createdBy === 'ai' && typeof r.createdByClient === 'string' ? r.createdByClient : undefined,
@@ -239,6 +241,7 @@ function sameContent(a: Item, b: Item): boolean {
     a.note === b.note &&
     a.completionCriteria === b.completionCriteria &&
     a.done === b.done &&
+    a.stepOwner === b.stepOwner &&
     a.collapsed === b.collapsed &&
     a.createdBy === b.createdBy &&
     a.createdByClient === b.createdByClient &&
@@ -333,7 +336,7 @@ function deletionStatus(deletion?: Deletion): 'ready' | 'blocked' | 'stale' {
   return blocked ? 'blocked' : 'ready';
 }
 
-/** 子タスクを含む確認用の対象一覧。削除済みの選択があれば全体を中止する。 */
+/** 削除だけは子孫も確認対象にする。完了には未完了の子孫の明示的な選択が必要。 */
 export function batchTargets(items: ItemMap, ids: readonly string[], action: BatchAction): string[] | null {
   const selected = new Set(ids);
   const children = new Map<string, string[]>();
@@ -351,7 +354,8 @@ export function batchTargets(items: ItemMap, ids: readonly string[], action: Bat
   for (const id of pending) {
     const item = items[id];
     if (!isLive(item) || item.type !== 'task') return null;
-    if (selected.has(id) || action !== 'complete' || !item.done) targets.push(id);
+    if (action === 'complete' && !selected.has(id) && !item.done) return null;
+    if (action === 'delete' || selected.has(id)) targets.push(id);
     for (const child of children.get(id) ?? []) pending.add(child);
   }
   return targets;
@@ -437,7 +441,7 @@ export const taskStore = {
    */
   insertAfter(
     anchorId: string | null,
-    options?: { type?: 'task' | 'section'; asChild?: boolean; assignedDate?: string; text?: string; note?: string }
+    options?: { type?: 'task' | 'section'; asChild?: boolean; appendChild?: boolean; assignedDate?: string; text?: string; note?: string }
   ): string {
     const type = options?.type ?? 'task';
     const items = state.items;
@@ -452,9 +456,9 @@ export const taskStore = {
         const rootId = rootAncestorId(items, anchor.id);
         const rootList = siblings(items, null);
         index = rootList.findIndex((i) => i.id === rootId) + 1;
-      } else if (options?.asChild || siblings(items, anchor.id).length > 0) {
+      } else if (options?.asChild || options?.appendChild || siblings(items, anchor.id).length > 0) {
         parentId = anchor.id;
-        index = 0;
+        index = options?.appendChild ? siblings(items, anchor.id).length : 0;
       } else {
         parentId = anchor.parentId;
         const list = siblings(items, parentId);
@@ -503,6 +507,7 @@ export const taskStore = {
   update(id: string, patch: Partial<Omit<Item, 'id' | 'createdAt'>>, undoable = true): void {
     const current = state.items[id];
     if (!isLive(current)) return;
+    if (patch.done && !current.done && hasOpenSubtasks(state.items, id)) return;
     const merged: Item = { ...current, ...patch };
     commit(withPatches([merged]), { undoable });
   },
@@ -575,14 +580,9 @@ export const taskStore = {
     const current = state.items[id];
     if (!isLive(current) || current.type !== 'task') return false;
     const done = !current.done;
-    const subtree = subtreeIds(state.items, id).map((childId) => state.items[childId]).filter(isLive);
-    const patches = subtree
-      .filter((item) => item.type === 'task' && (item.done !== done || (!done && item.filed)))
-      // 完了を取り消したら棚から出す
-      .map((item) => ({ ...item, done, filed: done ? item.filed : undefined,
-        completedBy: done ? 'user' as const : undefined, completedByClient: undefined }));
-    if (patches.length === 0) return false;
-    commit(withPatches(patches));
+    if (done && hasOpenSubtasks(state.items, id)) return false;
+    commit(withPatches([{ ...current, done, filed: done ? current.filed : undefined,
+      completedBy: done ? 'user' : undefined, completedByClient: undefined }]));
     return true;
   },
 

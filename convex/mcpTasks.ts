@@ -37,7 +37,7 @@ import {
 
 type SyncRow = Doc<"syncItems">;
 
-interface StoredItem {
+export interface StoredItem {
     id: string;
     type: "task" | "section";
     parentId: string | null;
@@ -46,6 +46,7 @@ interface StoredItem {
     note?: string;
     completionCriteria?: string;
     done: boolean;
+    stepOwner?: Item['stepOwner'];
     collapsed?: boolean;
     createdBy?: "user" | "ai";
     createdByClient?: string;
@@ -88,6 +89,7 @@ function parsePayload(row: SyncRow): StoredItem | null {
             dueDate: typeof raw.dueDate === "string" && isDateString(raw.dueDate) ? raw.dueDate : undefined,
             dueTime: typeof raw.dueDate === "string" && isDateString(raw.dueDate) && typeof raw.dueTime === "string" && isTimeString(raw.dueTime) ? raw.dueTime : undefined,
             done: raw.done === true,
+            stepOwner: raw.type !== "section" && (raw.stepOwner === "human" || raw.stepOwner === "ai") ? raw.stepOwner : undefined,
             collapsed: raw.type !== "section" && raw.collapsed === true ? true : undefined,
             filed: raw.filed === true ? true : undefined,
             createdBy: raw.createdBy === "user" || raw.createdBy === "ai" ? raw.createdBy : undefined,
@@ -453,6 +455,7 @@ export const taskView = internalQuery({
             id: item.id, type: item.type, parentId: item.parentId, order: item.order,
             text: item.text, done: item.done, createdAt: item.createdAt, updatedAt: item.updatedAt,
             ...(typeof item.note === "string" && item.note ? { note: item.note } : {}),
+            ...(item.stepOwner ? { stepOwner: item.stepOwner } : {}),
             ...(item.completionCriteria ? { completionCriteria: item.completionCriteria } : {}),
             ...(isLabelColor(item.color) ? { color: item.color } : {}),
             ...(item.kind === "main" || item.kind === "tanomi" ? { kind: item.kind } : {}),
@@ -709,29 +712,22 @@ export const complete = internalMutation({
         if (!target || target.type !== "task") throw new ConvexError("task not found");
 
         const next = done ?? true;
-        let stamp = stampAfter(items);
-
-        // 子タスクも一緒に。クライアントの toggleDone と揃える
-        const subtree = subtreeOf(items, target.id);
         // Scoped desktop completion must validate the live tree in this transaction.
         if (allowedTaskIds !== undefined) {
             const allowed = new Set(allowedTaskIds);
-            if (!next || !allowed.size || allowedTaskIds.length > 500 || subtree.some(item => !allowed.has(item.id))) {
+            if (!next || !allowed.size || allowedTaskIds.length > 500 || subtreeOf(items, taskId).some(item => !allowed.has(item.id))) {
                 throw new ConvexError("task subtree is outside the approved completion scope");
             }
-            if (subtree.some(item => item.id !== taskId && item.type === "task" && !item.done)) {
-                throw new ConvexError("complete unfinished descendants first");
-            }
         }
-        for (const item of subtree) {
-            if (item.type !== "task" || item.done === next) continue;
+        if (next && hasOpenDescendants(items, taskId)) throw new ConvexError("complete unfinished descendants first");
+        if (target.done !== next) {
             await writeItem(ctx, userId, {
-                ...item,
+                ...target,
                 done: next,
-                filed: next ? item.filed : undefined,
+                filed: next ? target.filed : undefined,
                 completedBy: next ? "ai" : undefined,
                 completedByClient: next ? clientLabel(clientName) : undefined,
-                updatedAt: stamp++,
+                updatedAt: stampAfter(items),
             });
         }
         return { id: target.id, text: target.text, done: next };
@@ -892,7 +888,7 @@ function findLabel(items: StoredItem[], name: string): StoredItem | undefined {
     return items.find((i) => i.type === "section" && i.text.trim().toLowerCase() === wanted);
 }
 
-function depthOf(byId: Map<string, StoredItem>, id: string): number {
+export function depthOf(byId: Map<string, StoredItem>, id: string): number {
     let current = byId.get(id);
     let depth = current?.type === "section" ? -1 : 0;
     const seen = new Set<string>();
@@ -1129,6 +1125,11 @@ export const addMany = internalMutation({
         return { added };
     },
 });
+
+export function hasOpenDescendants(items: StoredItem[], id: string): boolean {
+    const byId = new Map(items.map(item => [item.id, item]));
+    return items.some(item => item.id !== id && item.type === "task" && !item.done && isInside(byId, item.id, id));
+}
 
 /** 自分と、その下にあるものすべて */
 export function subtreeOf(items: StoredItem[], id: string): StoredItem[] {

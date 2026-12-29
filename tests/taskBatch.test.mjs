@@ -96,12 +96,16 @@ test('a remote deletion winning an equal-stamp tie cannot be undone by the local
 test('one completion and undo cover overlapping selections, preserving completed work and other tasks', () => {
   const parent = add();
   const done = add(parent);
+  taskStore.update(done, { done: true, completedBy: 'ai', completedByClient: 'Assistant', filed: true });
   const leaf = add(done);
   const sibling = add(parent);
   const other = add();
-  taskStore.update(done, { done: true, completedBy: 'ai', completedByClient: 'Assistant', filed: true });
   const before = taskStore.getState();
-  const targets = batchTargets(before.items, [parent, sibling, parent], 'complete');
+  assert.equal(batchTargets(before.items, [parent, sibling, parent], 'complete'), null);
+  assert.equal(taskStore.toggleDone(parent), false);
+  taskStore.update(parent, { done: true });
+  assert.equal(taskStore.getState(), before);
+  const targets = batchTargets(before.items, [parent, sibling, parent, leaf], 'complete');
   assert.deepEqual(targets.sort(), [parent, sibling, leaf].sort());
   assert.equal(taskStore.batch([parent, sibling], 'complete', today), 0);
   assert.equal(taskStore.getState(), before);
@@ -177,4 +181,29 @@ test('scheduling touches only selected rows and skips invalid dates and no-op ch
   taskStore.undo();
   assert.equal(items()[parent].assignedDate, undefined);
   assert.equal(items()[other].assignedDate, today);
+});
+
+test('parent completion and reopening preserve completed and filed children', () => {
+  const parent = add();
+  const child = add(parent);
+  const grandchild = add(child);
+  assert.equal(taskStore.toggleDone(parent), false);
+  assert.equal(taskStore.toggleDone(grandchild), true);
+  assert.equal(taskStore.toggleDone(child), true);
+  taskStore.fileCompleted();
+  const before = items();
+  assert.equal(taskStore.toggleDone(parent), true);
+  assert.equal(taskStore.toggleDone(parent), true);
+  assert.equal(items()[parent].done, false);
+  assert.deepEqual(items()[child], before[child]);
+  assert.deepEqual(items()[grandchild], before[grandchild]);
+});
+
+test('subtasks added in the inspector append after existing children while legacy inserts still prepend', () => {
+  const parent = add();
+  const first = add(parent);
+  const last = taskStore.insertAfter(parent, { asChild: true, appendChild: true, text: 'Submit' });
+  const prepended = add(parent);
+  assert.equal(items()[last].parentId, parent);
+  assert.ok(items()[prepended].order < items()[first].order && items()[first].order < items()[last].order);
 });

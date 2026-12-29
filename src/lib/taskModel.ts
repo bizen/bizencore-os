@@ -65,6 +65,8 @@ export interface Item {
   note?: string;
   /** このタスクが終わったと判断する条件 */
   completionCriteria?: string;
+  /** 分担案で選んだ担当。質問や返信の宛先は依頼の状態で決まる。 */
+  stepOwner?: 'ai' | 'human';
   done: boolean;
   collapsed?: boolean;
   /** 古いタスクは出所を推測せず未設定のままにする */
@@ -207,6 +209,10 @@ export function subtreeIds(items: ItemMap, rootId: string): string[] {
   }
 
   return ids;
+}
+
+export function hasOpenSubtasks(items: ItemMap, id: string): boolean {
+  return subtreeIds(items, id).some(child => child !== id && items[child].type === 'task' && !items[child].done);
 }
 
 /** Task depth for limits, separate from the display indentation in Row.depth. */

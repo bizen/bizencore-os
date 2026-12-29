@@ -84,6 +84,9 @@ test('retired locks do not block parent completion, undo or syncing folded subtr
   assert.equal(current().legacy.locked, undefined);
   assert.equal(current().legacy.stamps.lock, undefined);
   assert.equal(current().legacy.collapsed, true);
+  assert.equal(taskStore.toggleDone(parent.id), false);
+  assert.equal(current().nested.done, false);
+  assert.equal(taskStore.toggleDone(child.id), true);
   assert.equal(taskStore.toggleDone(parent.id), true);
   assert.equal(current().nested.done, true);
   const old = row(parent);
@@ -98,7 +101,36 @@ test('retired locks do not block parent completion, undo or syncing folded subtr
   }
   taskStore.undo();
   assert.equal(current().legacy.done, false);
+  assert.equal(current().nested.done, true);
+  taskStore.undo();
   assert.equal(current().nested.done, false);
   assert.equal(taskStore.batch([parent.id, child.id], 'complete', '2026-12-29'), 2);
+  flushPersist();
+});
+
+test('the assigned owner survives sync, a legacy client edit, local undo, and a later reassignment', async () => {
+  const { taskStore, flushPersist } = await load('src/lib/taskStore.ts');
+  const base = restamp(undefined, { id: 'planned-step', type: 'task', done: false, text: 'Research', updatedAt: 1 }, 1);
+  const planned = restamp(base, { ...base, stepOwner: 'ai' }, 2);
+  const old = { ...base, text: 'Legacy edit', updatedAt: 9, stamps: { text: 9 } };
+  const row = item => ({ itemId: item.id, updatedAt: item.updatedAt, payload: JSON.stringify(item) });
+  for (const [a, b] of [[planned, old], [old, planned]]) {
+    const merged = JSON.parse(mergeRows(row(a), row(b)).payload);
+    assert.equal(merged.stepOwner, 'ai');
+    assert.equal(merged.stamps.stepOwner, 2);
+    assert.equal(merged.text, old.text);
+  }
+  taskStore.mergeRemote([row(planned)]);
+  const current = () => taskStore.getState().items[base.id];
+  assert.equal(current().stepOwner, 'ai');
+  taskStore.update(base.id, { stepOwner: 'human' });
+  assert.equal(current().stepOwner, 'human');
+  taskStore.undo();
+  assert.equal(current().stepOwner, 'ai');
+  const reset = restamp(planned, { ...planned, stepOwner: undefined }, 12);
+  assert.equal(mergeItems(reset, planned).stepOwner, undefined);
+  const invalid = { ...planned, id: 'invalid', stepOwner: 'anyone' };
+  taskStore.mergeRemote([row(invalid)]);
+  assert.equal(taskStore.getState().items.invalid.stepOwner, undefined);
   flushPersist();
 });

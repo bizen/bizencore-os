@@ -86,17 +86,18 @@ export function applyWorkPlan(items: ItemMap, taskId: string, expectedUpdatedAt:
   let order = children.length ? Math.max(...children.map(child => child.order)) + 1 : 0;
   const updatedIds = new Set<string>();
   for (const step of steps) {
+    const stepOwner = step.owner === 'joint' ? undefined : step.owner;
     const existing = step.existingTaskId ? next[step.existingTaskId] : children.find(child => child.text.trim() === step.text);
     if (existing) {
       if (existing.done || updatedIds.has(existing.id)) throw Error('完了済み・重複したサブタスクの分担案を確認してください');
       updatedIds.add(existing.id);
-      next[existing.id] = { ...existing, text: step.text, note: `担当: ${owners[step.owner]}${step.note ? `\n${step.note}` : ''}`, completionCriteria: step.completionCriteria || undefined, updatedAt: now };
+      next[existing.id] = { ...existing, stepOwner, text: step.text, note: `担当: ${owners[step.owner]}${step.note ? `\n${step.note}` : ''}`, completionCriteria: step.completionCriteria || undefined, updatedAt: now };
       continue;
     }
     if (Object.values(next).some(child => isLive(child) && child.parentId === taskId && child.text.trim() === step.text)) throw Error('分担案のタスク名が重複しています');
     if (depthOf(items, taskId) + 1 > MAX_DEPTH) throw Error('これ以上深いサブタスクは作成できません');
     const id = newId();
-    next[id] = { id, type: 'task', parentId: taskId, order: order++, text: step.text,
+    next[id] = { id, type: 'task', parentId: taskId, stepOwner, order: order++, text: step.text,
       note: `担当: ${owners[step.owner]}${step.note ? `\n${step.note}` : ''}`, completionCriteria: step.completionCriteria || undefined,
       done: false, createdBy: 'ai', createdByClient: agent === 'claude' ? 'Claude Code' : 'Codex', createdAt: now, updatedAt: now };
   }

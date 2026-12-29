@@ -59,6 +59,8 @@ test('approved decomposition is atomic, preserves collapse state and reuses exis
   assert.equal(next.a.collapsed, true); assert.equal(next.a.done, false);
   assert.equal(next.b.text, 'Existing improved'); assert.match(next.b.note, /担当: 人間/);
   const created = Object.values(next).find(value => value.text === '新しい成果物');
+  assert.equal(next.b.stepOwner, 'human');
+  assert.equal(created.stepOwner, 'ai');
   assert.equal(created.createdBy, 'ai'); assert.equal(created.createdByClient, 'Codex');
   const document = next.a.attachments[0];
   const again = applyWorkPlan(next, 'a', 2, plan, 'claude', 3);
