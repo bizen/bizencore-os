@@ -36,6 +36,10 @@ try {
   const progress = agent.locator('.request-progress');
   const resend = agent.getByRole('button', { name: 'Notify again', exact: true });
   const manual = agent.getByText('Send manually', { exact: true });
+  const loadingSteps = tracker => tracker.locator('li').evaluateAll(steps =>
+    steps.flatMap((step, index) => step.getAnimations({ subtree: true })
+      .filter(animation => animation.effect.getTiming().iterations === Infinity)
+      .map(() => index)));
   const checkSteps = async (tracker, timestamps, elapsed) => {
     const steps = tracker.locator('li');
     assert.equal(await steps.count(), 4);
@@ -55,6 +59,19 @@ try {
   await page.locator('.todo-text').tap();
   await agent.waitFor();
   await checkSteps(progress, ['18:59', '20:11'], '1h 26m');
+  assert.deepEqual(await loadingSteps(progress), [1]);
+  const travel = await progress.locator('[aria-current=step]').evaluate(step => {
+    const animation = step.getAnimations({ subtree: true }).find(a => a.effect.getTiming().iterations === Infinity);
+    const position = fraction => {
+      animation.currentTime = animation.effect.getTiming().duration * fraction;
+      return new DOMMatrix(getComputedStyle(step, '::after').transform).m41;
+    };
+    return (position(.65) - position(.05)) / step.clientWidth;
+  });
+  assert.ok(travel > .65, 'The active segment should fill from left to right');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.deepEqual(await loadingSteps(progress), []);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert.equal(await progress.getByRole('status').innerText(), 'Waiting for Dot');
   assert.doesNotMatch(await progress.innerText(), /18:59|20:11|Working|Reply/);
   const historyToggle = agent.getByText('Request history', { exact: true });
@@ -83,6 +100,7 @@ try {
   await resumeAt(2);
   await change({ state: 'running', updatedAt: now + 120000 }, { claimedAt: now + 120000 });
   await checkSteps(progress, ['18:59', '20:26', '20:27'], '1h 28m');
+  assert.deepEqual(await loadingSteps(progress), [2]);
   assert.equal(await progress.getByRole('status').innerText(), 'Working');
   assert.equal(await manual.count(), 0);
   await resumeAt(3);
@@ -94,6 +112,7 @@ try {
   await reply.waitFor();
   await resumeAt(5);
   await checkSteps(reply, ['18:59', '20:26', '20:27', '20:29'], '1h 30m');
+  assert.deepEqual(await loadingSteps(reply), []);
   await page.keyboard.press('Escape');
   await reply.waitFor({ state: 'detached' });
   await change({ state: 'failed', headline: 'No reply', delivery: undefined }, { claimedAt: undefined, repliedAt: now + 240000 });
@@ -101,6 +120,7 @@ try {
   await progress.waitFor();
   assert.equal(await progress.locator('li[data-reached]').count(), 1);
   assert.equal(await progress.locator('li[aria-current=step]').count(), 0);
+  assert.deepEqual(await loadingSteps(progress), []);
   await agent.getByText('Request history').click();
   const history = await agent.locator('.agent-timeline').innerText();
   assert.match(history, /Failed/);
