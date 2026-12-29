@@ -599,3 +599,144 @@ test('deletion immediately hides a reply, undo restores it and only the active d
   assert.equal(await stored(), null);
   assert.equal(await db.run(ctx => ctx.db.query('agentContent').unique()), null);
 });
+
+const proposal = [
+  { text: '候補を調べる', owner: 'ai', ready: true },
+  { text: '応募先を決める', owner: 'human', ready: false },
+  { text: '文案を作る', owner: 'ai', ready: false },
+];
+
+test('plan approval creates ordered children exactly once and queues only approved work via Dot events', async t => {
+  const { db, dot, alice, bob, submit, list, run, start, enable, subscribe, rpc } = await automatic(t);
+  await enable(true);
+  await subscribe();
+  await submit(0, { ...start, planOnly: true, sharedIds: ['x'] });
+  const claim = async requestId => (await (await dot('claim', { requestId })).json()).job;
+  const job = await claim((await run()).requestId);
+  assert.equal(job.planOnly, true);
+  assert.equal(job.attachments[0].text, 'secret');
+  const report = { taskId: 'a', attempt: 1, ...result, steps: proposal };
+  const reply = await rpc('tools/call', { name: 'report_dot_job', arguments: report });
+  assert.equal(JSON.parse(reply.result.content[0].text).accepted, true);
+  assert.deepEqual((await alice.query(api.agent.detail, target)).steps, proposal);
+  assert.equal((await run()).hasPlan, true);
+  assert.equal((await list()).runs.length, 1);
+  assert.equal(await alice.mutation(api.agent.receive, { ...target, attempt: 1, action: 'complete' }), false);
+  const steps = [proposal[0], { ...proposal[0], text: '締切を調べる' }, proposal[1], proposal[2]];
+  const approval = { ...target, steps, attempt: 1 };
+  const approve = args => alice.mutation(api.agent.approvePlan, args);
+  await assert.rejects(bob.mutation(api.agent.approvePlan, approval));
+  await assert.rejects(approve({ ...approval, attempt: 2 }));
+  await assert.rejects(approve({ ...approval, steps: [steps[0], steps[0]] }));
+  await assert.rejects(approve({ ...approval, steps: [{ ...steps[2], ready: true }] }));
+  assert.equal((await db.run(ctx => ctx.db.query('syncItems').collect())).length, 2);
+  const ids = await approve(approval);
+  assert.deepEqual(await approve(approval), ids);
+  await assert.rejects(approve({ ...approval, steps: proposal }));
+  assert.equal(ids.length, 4);
+  const children = (await db.run(ctx => ctx.db.query('syncItems').collect()))
+    .map(row => JSON.parse(row.payload)).filter(row => row.parentId === 'a').sort((a, b) => a.order - b.order);
+  assert.deepEqual(children.map(c => [c.id, c.text, c.stepOwner, c.done]), steps.map((s, i) => [ids[i], s.text, s.owner, false]));
+  const { runs } = await list();
+  assert.equal(runs.find(r => r.taskId === 'a').planApplied, true);
+  const queued = runs.filter(r => r.state === 'queued');
+  assert.deepEqual(new Set(queued.map(r => r.taskId)), new Set(ids.slice(0, 2)));
+  assert.equal(new Set(queued.map(r => r.requestId)).size, 2);
+  for (const row of queued) {
+    assert.equal(row.delivery, 'pending');
+    const childJob = await claim(row.requestId);
+    assert.equal(childJob.taskId, row.taskId);
+    assert.equal(childJob.parentTitle, job.title);
+    assert.equal(childJob.note, undefined);
+    assert.equal(childJob.attachments, undefined);
+    assert.equal(childJob.planOnly, undefined);
+    assert.equal(await claim(row.requestId), null);
+  }
+});
+
+test('selected sibling answer and result travel together, never notes, and stale references fail closed', async t => {
+  const { db, alice, bob, submit, bot, post } = await setup(t);
+  await submit(0, { kind: 'start', botId: bot.id, planOnly: true });
+  await bot.claim();
+  await bot.report(1, { ...result, body: '[AI] 候補を調べる\n[自分] 応募先を決める\n[AI・後で] 文案を作る' });
+  assert.deepEqual((await alice.query(api.agent.detail, target)).steps, proposal);
+  const [first, human, last] = await alice.mutation(api.agent.approvePlan, { ...target, attempt: 1, steps: proposal });
+  const task = id => db.run(ctx => ctx.db.query('syncItems').withIndex('by_user_item', q => q.eq('userId','alice').eq('itemId',id)).unique());
+  const send = async (id, expectedAttempt, command) => alice.mutation(api.agent.submit, { ...owner, taskId: id,
+    taskVersion: (await task(id)).updatedAt, expectedAttempt, command });
+  const report = async (attempt, data) => assert.equal((await post('report', bot.token, { taskId: first, attempt, ...data })).status, 200);
+  assert.equal((await bot.claim()).taskId, first);
+  await report(1, question);
+  await send(first, 1, { kind: 'answer', text: '金曜日' });
+  await bot.claim();
+  const resources = [{ title: '候補一覧', url: 'https://example.org/list' }];
+  await report(2, { ...result, resources });
+  const source = await task(first);
+  await db.run(ctx => ctx.db.patch(source._id, { payload: JSON.stringify({ ...JSON.parse(source.payload), note: 'PRIVATE' }) }));
+  const request = { ...owner, taskId: last };
+  await assert.rejects(bob.query(api.agent.handoffs, request));
+  const options = await alice.query(api.agent.handoffs, request);
+  assert.deepEqual(options.map(r => [r.taskId, r.answerCount, r.hasResult]), [[first, 1, true]]);
+  const ref = { taskId: first, attempt: 2, version: source.updatedAt };
+  const start = { kind: 'start', botId: bot.id, handoffs: [ref] };
+  await assert.rejects(send('b', 0, start));
+  await assert.rejects(send(last, 0, { ...start, handoffs: [{ ...ref, version: 0 }] }));
+  await assert.rejects(send(last, 0, { ...start, handoffs: [ref, ref] }));
+  await send(last, 0, start);
+  const job = await bot.claim();
+  assert.deepEqual(job.handoffs, [{ title: proposal[0].text, answers: [{ question: question.headline, answer: '金曜日' }],
+    headline: result.headline, draft: result.body, resources }]);
+  assert.ok(!JSON.stringify(job).includes('PRIVATE'));
+  await send(human, 0, start);
+  await db.run(ctx => ctx.db.patch(source._id, { deletedAt: Date.now() }));
+  assert.equal(await bot.claim(), null);
+  assert.equal((await alice.query(api.agent.list, owner)).runs.find(r => r.taskId === human).state, 'failed');
+});
+
+test('only a reviewed result may create steps, stale plans cannot be applied', async t => {
+  const { alice, task, db, bot, submit } = await setup(t);
+  await submit(0);
+  await bot.claim();
+  for (const invalid of [{ ...question, steps: proposal }, { ...result, steps: Array(11).fill(proposal[0]) },
+    { ...result, steps: [{ text: '送信', owner: 'human', ready: true }] }]) {
+    assert.equal((await bot.report(1, invalid)).status, 400);
+  }
+  assert.equal((await bot.report(1, { ...result, steps: proposal })).status, 200);
+  await db.run(ctx => ctx.db.patch(task, { updatedAt: 2 }));
+  await assert.rejects(alice.mutation(api.agent.approvePlan, { ...target, attempt: 1, steps: proposal }));
+  assert.equal(await bot.claim(), null);
+});
+
+test('manual decisions are opt-in, versioned, and never grant access to other attachments', async t => {
+  const { db, alice, bot, submit } = await setup(t);
+  await submit(0);
+  await bot.claim();
+  await bot.report(1, { ...result, steps: proposal });
+  const [, second, last] = await alice.mutation(api.agent.approvePlan, { ...target, attempt: 1, steps: proposal.map(s => ({ ...s, ready: false })) });
+  const get = id => db.run(ctx => ctx.db.query('syncItems').withIndex('by_user_item', q => q.eq('userId','alice').eq('itemId',id)).unique());
+  const row = await get(second);
+  const patch = { ...JSON.parse(row.payload), completedBy: 'user', done: true, note: 'A社とB社',
+    attachments: [{ kind: 'text', id: 'x', text: 'PRIVATE', createdAt: 3 }] };
+  await db.run(ctx => ctx.db.patch(row._id, { payload: JSON.stringify(patch), updatedAt: row.updatedAt + 2 }));
+  const options = await alice.query(api.agent.handoffs, { ...owner, taskId: last });
+  assert.equal(options.length, 1);
+  assert.equal(options[0].decision, true);
+  const { taskId, attempt, version } = options[0];
+  await alice.mutation(api.agent.submit, { ...owner, taskId: last, taskVersion: (await get(last)).updatedAt, expectedAttempt: 0,
+    command: { kind: 'start', botId: bot.id, handoffs: [{ taskId, attempt, version }] } });
+  const job = await bot.claim();
+  assert.deepEqual(job.handoffs, [{ title: proposal[1].text, decision: 'A社とB社' }]);
+  assert.ok(!JSON.stringify(job).includes('PRIVATE'));
+});
+
+test('dismissed plans cannot enqueue work and the single original task is reusable', async t => {
+  const { alice, bot, submit, run } = await setup(t);
+  await submit(0);
+  await bot.claim();
+  await bot.report(1, { ...result, steps: proposal });
+  await submit(1, { kind: 'cancel' });
+  assert.equal((await run()).state, 'cancelled');
+  await assert.rejects(alice.mutation(api.agent.approvePlan, { ...target, attempt: 1, steps: proposal }));
+  assert.equal(await bot.claim(), null);
+  assert.equal(await submit(1), 'ok');
+});

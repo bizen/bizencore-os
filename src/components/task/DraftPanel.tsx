@@ -1,11 +1,12 @@
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, ListTree } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { liveAttachments, attachmentLabel } from '../../lib/attachments';
 import { taskStore } from '../../lib/taskStore';
 import { api } from '../../../convex/_generated/api';
-import type { Item } from '../../lib/taskModel';
+import { childrenOf, depthOf, hasOpenSubtasks, MAX_DEPTH, type Item, type ItemMap } from '../../lib/taskModel';
+import type { Plan } from './PlanReview';
 import { ResultReader } from './ResultReader';
 import { BotConnections, CopyDotPrompt, DotSetup } from './BotConnections';
 import { runStatus, useBeforeExpiry, type Command, type Run, type TerminalAgent } from './useTerminalAgent';
@@ -42,7 +43,13 @@ function DotPickup({ run, account, agent }: { run: Run; account: string; agent: 
   </>;
 }
 
-export function DraftPanel({ agent, item, run, close, reader, todayDate }: {
+type Source = { taskId: string; attempt: number; version: number };
+function sameSource(a: Source, b: Source) {
+  return a.taskId === b.taskId && a.attempt === b.attempt && a.version === b.version;
+}
+
+export function DraftPanel({ agent, item, items, run, close, reader, todayDate }: {
+  items: ItemMap;
   todayDate?: string;
   reader?: { inspect: (origin: HTMLElement) => void; complete: () => void; inspectNew: (id: string) => void };
   agent: TerminalAgent; item: Item; run?: Run; close: () => void;
@@ -68,9 +75,19 @@ export function DraftPanel({ agent, item, run, close, reader, todayDate }: {
   const [accepting, setAccepting] = useState(false);
   const [receiptError, setReceiptError] = useState('');
   const materials = liveAttachments(item.attachments);
-  const [selection, setSelection] = useState<{ version: number; ids: string[] }>();
-  const sharedIds = selection?.version === item.updatedAt ? selection.ids : [];
   const account = agent.account;
+  const canSplit = depthOf(items, item.id) < MAX_DEPTH;
+  const subtasks = childrenOf(items, item.id).filter(child => child.type === 'task');
+  const sources = useQuery(api.agent.handoffs, start && account && item.parentId && items[item.parentId]?.type === 'task'
+    ? { expectedUserId: account, taskId: item.id } : 'skip');
+  const scope = JSON.stringify([account, bot?.id, item.id, item.updatedAt]);
+  const [selection, setSelection] = useState<{ scope: string; ids: string[]; sources: Source[] }>();
+  const sharedIds = selection?.scope === scope ? selection.ids : [];
+  const handoffs = selection?.scope === scope ? selection.sources.filter(source =>
+    sources?.some(option => sameSource(option, source))) : [];
+  const approvePlan = useMutation(api.agent.approvePlan);
+  const [approving, setApproving] = useState(false);
+  const applying = useRef(false);
   const unreadAttempt = content && !run?.viewedAt && (question || result || run?.state === 'failed')
     ? content.attempt : undefined;
   const viewed = useRef<string | null>(null);
@@ -118,8 +135,12 @@ export function DraftPanel({ agent, item, run, close, reader, todayDate }: {
       close();
     }
   };
+  const begin = (planOnly = false) => bot && send({ kind: 'start', botId: bot.id,
+    ...(sharedIds.length ? { sharedIds } : {}), ...(planOnly ? { planOnly } : {}),
+    ...(handoffs.length ? { handoffs } : {}) });
   const times = content?.times;
   const history = <>
+    {!!content?.handoffs?.length && <p>この依頼にほかのタスクから{content.handoffs.length}件引き継ぎました。</p>}
     {!!content?.sharedIds?.length && <p>この依頼の続きにも選択済みの資料{content.sharedIds.length}件を共有します。</p>}
     {times && <details className="agent-timeline"><summary>依頼の記録</summary>
       {([['依頼', times.submittedAt], ['通知送信', times.deliveredAt], ['Botが受取', times.claimedAt],
@@ -128,20 +149,39 @@ export function DraftPanel({ agent, item, run, close, reader, todayDate }: {
       <p>タスクを削除すると、同期から24時間後に返信と記録が消去されます。</p>
     </details>}
     {!!content?.answers.length && <details>
-    <summary>これまでの回答</summary>
-    {content.answers.map(({ question, answer }, i) => <p key={i}>{question}<br />{answer}</p>)}
-  </details>}</>;
+      <summary>これまでの回答</summary>
+      {content.answers.map(({ question, answer }, i) => <p key={i}>{question}<br />{answer}</p>)}
+    </details>}
+  </>;
   const startOptions = !bot ? <BotConnections agent={agent} /> : <>
     {agent.bots.length > 1 && <div className="bot-choices" role="group" aria-label="依頼先">{agent.bots.map(option => <button type="button" key={option.id}
-      aria-pressed={option.id === bot.id} onClick={() => { setSelected(option.id); setSelection(undefined); }}>
+      aria-pressed={option.id === bot.id} disabled={request?.pending} onClick={() => { setSelected(option.id); setSelection(undefined); }}>
       {option.id === bot.id && <Check size={16} />}{option.name}</button>)}</div>}
-    <p>タイトル、メモ、ゴールと依頼後のやりとりを共有します。ほかのタスクは含みません。</p>
+    <p>タイトル、メモ、ゴールと依頼後のやりとりを共有します。</p>
+    {!!sources?.length && <fieldset className="agent-materials plan-handoffs">
+      <legend>回答・成果を引き継ぐ · {handoffs.length}件</legend>
+      <p>選んだタスクの名前、質問と回答、成果の本文と資料リンクを{bot.name}に共有します。最大5件です。</p>
+      {sources.some(source => source.decision) && <p>「自分のメモ」を選ぶと、そのメモの全文も送ります。</p>}
+      {sources.map(source => {
+        const checked = handoffs.some(value => sameSource(value, source));
+        const { taskId, attempt, version } = source;
+        return <label key={taskId}>
+          <input type="checkbox" checked={checked} disabled={request?.pending || (!checked && handoffs.length >= 5)}
+            onChange={event => setSelection({ scope, ids: sharedIds, sources: event.target.checked
+              ? [...handoffs, { taskId, attempt, version }] : handoffs.filter(value => !sameSource(value, source)) })} />
+          <span>{source.title}<small>
+            {[source.decision && '自分のメモ · ' + source.headline, source.hasResult && (source.headline || '成果'), source.answerCount > 0 && `回答${source.answerCount}件`]
+              .filter(Boolean).join(' · ')}
+          </small></span>
+        </label>;
+      })}
+    </fieldset>}
     {materials.length > 0 && <fieldset className="agent-materials">
       <legend>共有する参考資料 · {sharedIds.length}件</legend>
       <p>{bot.name}に選んだ資料だけを共有します。回答・修正時も引き継ぎます。ファイルの取得用リンクは作業中のみ有効です。</p>
       {materials.map(att => <label key={att.id}>
-        <input type="checkbox" checked={sharedIds.includes(att.id)} disabled={!sharedIds.includes(att.id) && sharedIds.length >= 10}
-          onChange={event => setSelection({ version: item.updatedAt, ids: event.target.checked
+        <input type="checkbox" checked={sharedIds.includes(att.id)} disabled={request?.pending || (!sharedIds.includes(att.id) && sharedIds.length >= 10)}
+          onChange={event => setSelection({ scope, sources: handoffs, ids: event.target.checked
             ? [...sharedIds, att.id] : sharedIds.filter(id => id !== att.id) })} />
         <span>{attachmentLabel(att)}</span></label>)}
       {sharedIds.length >= 10 && <p>一度に共有できるのは10件までです。</p>}
@@ -149,15 +189,41 @@ export function DraftPanel({ agent, item, run, close, reader, todayDate }: {
     {bot.viaMcp && !agent.automatic && <p>{needsSetup ? '依頼を保存したら、Dotの自動受取を設定できます。' : '自動受取の設定が完了するとDotに通知します。'}</p>}
     {!needsSetup && <label><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
       次回から右スワイプだけで依頼{materials.length > 0 && '（資料があるときは毎回確認）'}</label>}
-    <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => send({ kind: 'start', botId: bot.id, ...(sharedIds.length ? { sharedIds } : {}) })}>
+    <button className="agent-primary" type="button" disabled={request?.pending} onClick={() => begin()}>
       {request?.pending ? '依頼中…' : needsSetup ? '依頼を保存して設定へ' : bot.name + 'に依頼'}</button>
+    {canSplit && !subtasks.length && <button type="button" className="bot-secondary" disabled={request?.pending}
+      onClick={() => begin(true)}><ListTree size={18} aria-hidden />分担案を依頼</button>}
   </>;
   if ((result || question) && reader) {
+    const applied = run.planApplied || content?.planApplied;
+    const blocked = changed || item.done ? 'タスクが更新されました。最新の内容で依頼してください。'
+      : !canSplit ? 'これ以上深いサブタスクは作成できません。'
+      : !account ? 'サインインしてください。' : undefined;
+    const plan: Plan | undefined = result && content && (run.hasPlan || run.planOnly || content.steps?.length) ? {
+      steps: content.steps ?? [], existing: subtasks.map(child => child.text), applied, blocked, approving, disconnected: !connected,
+      approve: async steps => {
+        if (!account || applying.current || blocked || applied || request?.pending) return;
+        applying.current = true;
+        setApproving(true);
+        setReceiptError('');
+        try {
+          await approvePlan({ expectedUserId: account, taskId: item.id, attempt: run.attempt, steps });
+          close();
+        } catch (error) {
+          setReceiptError(error instanceof ConvexError && typeof error.data === 'string'
+            ? error.data : '確定できませんでした。接続を確認してもう一度お試しください。');
+        } finally {
+          applying.current = false;
+          setApproving(false);
+        }
+      },
+    } : undefined;
     return <ResultReader item={item} run={run} loading={detail === undefined} draft={draft}
+      plan={plan} unfinishedChildren={hasOpenSubtasks(items, item.id)}
       close={close} inspect={reader.inspect} accept={accept} reuse={reuse} history={history}
       resources={content?.resources} choices={content?.choices}
       initialAnswer={agent.answerFor(run)} saveAnswer={message => agent.saveAnswer(run, message)}
-      changed={changed} pending={accepting || request?.pending} error={receiptError || request?.error} needsSetup={needsSetup}
+      changed={changed} pending={approving || accepting || request?.pending} error={receiptError || request?.error} needsSetup={needsSetup}
       restart={start ? startOptions : undefined}
       context={content?.context} cancel={() => send({ kind: 'cancel' })}
       reply={text => send({ kind: question ? 'answer' : 'revise', text })} />;

@@ -3,6 +3,10 @@ import { v } from "convex/values";
 
 import { notificationPreferences, pushSubscription, noticeFields } from './notificationFields';
 
+export const planSteps = v.array(v.object({
+    text: v.string(), owner: v.union(v.literal('human'), v.literal('ai')), ready: v.boolean(),
+}));
+export const handoffRefs = v.array(v.object({ taskId: v.string(), attempt: v.number(), version: v.number() }));
 export const replyResources = v.array(v.object({ title: v.string(), url: v.string() }));
 const attemptTimes = v.object({
     attempt: v.number(), submittedAt: v.number(), eventAt: v.optional(v.number()),
@@ -96,6 +100,8 @@ export default defineSchema({
             v.literal('failed'), v.literal('cancelled')),
         headline: v.string(),
         requestId: v.optional(v.string()),
+        planOnly: v.optional(v.boolean()), hasPlan: v.optional(v.boolean()), planApplied: v.optional(v.boolean()),
+        canShare: v.optional(v.boolean()),
         fileKey: v.optional(v.string()), purgeAt: v.optional(v.number()),
         resourceTitles: v.optional(v.array(v.string())),
         acceptedAt: v.optional(v.number()), viewedAt: v.optional(v.number()),
@@ -111,6 +117,8 @@ export default defineSchema({
         userId: v.string(), answers: v.array(v.object({ question: v.string(), answer: v.string() })),
         context: v.optional(v.string()), draft: v.optional(v.string()), revision: v.optional(v.string()),
         choices: v.optional(v.array(v.string())), resources: v.optional(replyResources),
+        steps: v.optional(planSteps), childIds: v.optional(v.array(v.string())),
+        parentTitle: v.optional(v.string()), handoffs: v.optional(handoffRefs),
         sharedIds: v.optional(v.array(v.string())), previousTimes: v.optional(v.array(attemptTimes)),
     }).index('by_user', ['userId']),
     taskWork: defineTable({

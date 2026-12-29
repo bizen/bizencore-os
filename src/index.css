@@ -1,3 +1,4 @@
+@import './components/task/subtasks.css';
 @import './components/task/bot.css';
 @import './components/task/intent.css';
 @import './components/task/result.css';

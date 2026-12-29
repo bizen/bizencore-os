@@ -33,6 +33,8 @@ const { outputFiles } = await build({
       };
       window.draftActions = [];
       window.receipts = [];
+      window.approvals = [];
+      window.handoffOptions = [];
       const submit = async args => {
         window.draftActions.push(args);
         if (window.notSynced) { window.notSynced = false; return 'sync'; }
@@ -46,6 +48,7 @@ const { outputFiles } = await build({
           window.setDot({ ...window.dot, autoRequestIds: [...window.dot.autoRequestIds, bot.requestId] });
         }
         window.updateDrafts([...runs, { ...bot, taskId: args.taskId, taskVersion: args.taskVersion,
+          planOnly: args.command.planOnly, handoffs: args.command.handoffs,
           state: args.command.kind === 'cancel' ? 'cancelled' : 'queued', attempt: args.expectedAttempt + 1, headline: '', answers: [] }]);
         return 'ok';
       };
@@ -56,7 +59,24 @@ const { outputFiles } = await build({
         window.dot = state;
         window.dispatchEvent(new Event('draftChanged'));
       };
-      export const useMutation = ref => getFunctionName(ref) === 'agent:receive' ? async args => {
+      export const useMutation = ref => getFunctionName(ref) === 'agent:approvePlan' ? async args => {
+        window.approvals.push(args);
+        if (window.approvalError) throw new Error('approval failed');
+        const runs = JSON.parse(drafts());
+        const parent = runs.find(r => r.taskId === args.taskId);
+        if (!parent || parent.attempt !== args.attempt || parent.planApplied) throw Error('old plan');
+        const ids = args.steps.map(step => {
+          const taskId = window.store.insertAfter(parent.taskId, { text: step.text, asChild: true, appendChild: true });
+          const item = window.store.getState().items[taskId];
+          item.stepOwner = step.owner;
+          if (step.owner === 'ai' && step.ready) runs.push({ taskId, taskVersion: item.updatedAt, botId: parent.botId,
+            botName: parent.botName, state: 'queued', attempt: 1, answers: [], headline: '' });
+          return taskId;
+        });
+        Object.assign(parent, { planApplied: true, acceptedAt: Date.now() });
+        window.updateDrafts(runs);
+        return ids;
+      } : getFunctionName(ref) === 'agent:receive' ? async args => {
         window.receipts.push(args);
         window.updateDrafts(JSON.parse(drafts()).map(run => run.taskId === args.taskId && run.attempt === args.attempt
           ? { ...run, viewedAt: run.viewedAt || Date.now(), acceptedAt: args.action === 'view' ? run.acceptedAt : Date.now() } : run));
@@ -86,6 +106,7 @@ const { outputFiles } = await build({
         switch (getFunctionName(query)) {
           case 'agent:list': return { dotPending: dot?.expiresAt ? dot : null,
             bots: data ? [dot ?? { id: 'dot', name: 'ChatGPT Dots' }, { id: 'orca', name: 'OrcaBot' }] : dot?.viaMcp ? [dot] : [], runs: JSON.parse(data || '[]') };
+          case 'agent:handoffs': return window.handoffOptions;
           case 'agent:detail': return JSON.parse(data).find(run => run.taskId === args.taskId);
           case 'accountDeletion:status': return { userId: 'alice', phase: 'active' };
           case 'grokBot:inbox': return {
@@ -105,6 +126,7 @@ const { outputFiles } = await build({
   } }],
 });
 const css = (await readFile('src/index.css', 'utf8')).replace("@import './components/task/bot.css';", await readFile('src/components/task/bot.css', 'utf8'))
+  .replace("@import './components/task/subtasks.css';", await readFile('src/components/task/subtasks.css', 'utf8'))
   .replace("@import './components/task/resource.css';", await readFile('src/components/task/resource.css', 'utf8'))
   .replace("@import './components/task/result.css';", await readFile('src/components/task/result.css', 'utf8'))
   .replace("@import './components/task/intent.css';", await readFile('src/components/task/intent.css', 'utf8'));

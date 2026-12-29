@@ -25,6 +25,7 @@ import { TaskHandoff } from './TaskInspector';
 export type ListActions = {
   getReplies: () => Array<{ taskId: string; state: string; headline?: string; resourceTitles?: string[] }>;
   openAgent: (taskId: string) => boolean;
+  resume: (taskId: string) => boolean;
   deleteConfirmed: (taskId: string) => void;
 };
 
@@ -73,6 +74,43 @@ function AccountList(props: Props & { account: string | null; inbox: AgentInbox 
   return <List {...props} agent={agent} />;
 }
 
+// Read the full tree before filtering. A reopened descendant keeps its branch unfinished.
+function stepIndex(rows: Row[], items: ItemMap, agent?: TerminalAgent) {
+  const groups = new Map<string, { total: number; finished: number; shareable: boolean }>();
+  const depths = new Map<string, number>();
+  const nextSteps = new Map<string, string>();
+  const canShare = (id: string) => {
+    const run = agent?.runs.get(id);
+    return run?.canShare || (run?.state === 'result' && !run.hasPlan);
+  };
+  for (const { item } of rows) {
+    if (item.type === 'task' && item.parentId && items[item.parentId]?.type === 'task') {
+      depths.set(item.id, (depths.get(item.parentId) ?? 0) + 1);
+    }
+  }
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const { item } = rows[i];
+    if (!item.parentId || !depths.has(item.id)) continue;
+    const group = groups.get(item.parentId) ?? { total: 0, finished: 0, shareable: false };
+    group.total++;
+    const branch = groups.get(item.id);
+    if (item.done && (!branch || branch.finished === branch.total)) group.finished++;
+    else if (item.stepOwner) nextSteps.set(item.parentId, item.id);
+    if (canShare(item.id) || (item.stepOwner === 'human' && item.done && item.note)) group.shareable = true;
+    groups.set(item.parentId, group);
+  }
+  function turnFor(item: Item, today: string, status: Parameters<typeof taskTurn>[2]) {
+    // A parent returns to the owner for final sign-off once the last step is done.
+    const group = groups.get(item.id);
+    if (!status && group) return group.total === group.finished ? 'mine' : null;
+    const scheduled = taskTurn(item, today, status);
+    if (scheduled || !depths.has(item.id) || item.assignedDate || item.dueDate) return scheduled;
+    if (item.stepOwner && item.parentId && nextSteps.get(item.parentId) !== item.id) return null;
+    return 'mine';
+  }
+  return { groups, depths, turnFor, canShare };
+}
+
 function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, completing, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
   onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox; agent?: TerminalAgent }) {
   const [lens, setLens] = useState<Lens>('mine');
@@ -100,15 +138,20 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
   const priority = new Map<string, number>();
   const unread = new Map<string, number>();
   const pairing = useBeforeExpiry(agent?.dotPending?.expiresAt);
+  const { groups, depths, turnFor, canShare } = stepIndex(allRows, items, agent);
+  const activeRun = (id: string) => {
+    const run = agent?.runs.get(id);
+    return run?.planApplied ? undefined : run;
+  };
   const tasks = filtered ? [] : rows.filter(row => row.item.type === 'task');
   for (const row of allRows) {
     const { item } = row;
     if (item.type !== 'task' || (item.done && !completing.has(item.id))) continue;
-    const run = agent?.runs.get(item.id);
+    const run = activeRun(item.id);
     const request = agent?.requests.get(item.id);
     const status = activity.get(item.id)?.state ?? (request?.error ? 'failed' :
       run && run.state !== 'cancelled' ? runStatus(run, agent?.dotMode(run)).state : undefined);
-    const turn = taskTurn(item, todayDate, status);
+    const turn = turnFor(item, todayDate, status);
     if (!item.done) {
       counts.all++;
       if (turn) counts[turn]++;
@@ -145,13 +188,18 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
     return true;
   };
   useImperativeHandle(listRef, () => ({
-    getReplies: () => Array.from(agent?.runs.values() ?? []),
+    getReplies: () => Array.from(agent?.runs.values() ?? []).filter(run => !run.planApplied),
+    resume: id => {
+      const run = activeRun(id);
+      const needsAgent = activity.has(id) || (run && run.state !== 'cancelled' && !run.acceptedAt);
+      return !!needsAgent && openAgent(id);
+    },
     openAgent,
     deleteConfirmed: batch.deleteConfirmed,
   }));
 
   const incomingId = new URLSearchParams(window.location.search).get('reply');
-  const incoming = incomingId && agent?.runs.get(incomingId);
+  const incoming = incomingId && activeRun(incomingId);
   const target = incoming && account && agent?.ready && !editing && !batch.active &&
     !activity.has(incoming.taskId) && isLive(items[incoming.taskId]) && items[incoming.taskId].type === 'task' &&
     (incoming.state === 'result' || incoming.state === 'question' || incoming.state === 'failed') ? incoming.taskId : null;
@@ -258,19 +306,25 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
       {tasks.length > 0 && <ReplyList key={current} unread={current === 'mine' && !batch.active ? unread : undefined}>
         {tasks.map(({ item }, index) => {
           const parent = item.parentId ? items[item.parentId] : undefined;
-          const context = isLive(parent) && parent.id !== label?.id ? parent.text : undefined;
+          const depth = depths.get(item.id) ?? 0;
+          const inTree = depth > 0 && !filtered && !today && !batch.active;
+          const context = isLive(parent) && parent.id !== label?.id && !inTree ? parent.text : undefined;
+          const group = groups.get(item.id);
+          const handoff = depth && item.parentId && (groups.get(item.parentId)?.shareable || canShare(item.parentId));
           const hidden = filtered ? undefined : hiddenCounts.get(item.id);
           const canCollapse = !filtered && (!!hidden || tasks[index + 1]?.item.parentId === item.id);
           const work = activity.get(item.id);
-          const run = agent?.runs.get(item.id);
+          const run = activeRun(item.id);
           const request = agent?.requests.get(item.id);
           const showDraft = !work && agent?.ready && (agent.bots.length > 0 || run);
           const open = () => setPanel({ taskId: item.id, workId: work?.work.id });
-          const quickStart = showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error &&
+          const inspect = (origin: HTMLElement) => onInspect(item.id, origin);
+          const chooseStep = !!group && !work && (!run || run.state === 'cancelled');
+          const quickStart = !group && !handoff && item.stepOwner !== 'ai' && showDraft && (!run || run.state === 'cancelled') && !item.done && !request?.error &&
             !liveAttachments(item.attachments).length && agent.quick;
           const reader = !work && (run?.state === 'result' || run?.state === 'question');
           const draft = task?.id === item.id && agent && (showDraft || run) &&
-            <DraftPanel key={run?.attempt ?? 0} todayDate={todayDate} agent={agent} item={item} run={run} close={closeAgent}
+            <DraftPanel key={run?.attempt ?? 0} items={items} todayDate={todayDate} agent={agent} item={item} run={run} close={closeAgent}
               reader={reader ? {
                 inspect: origin => { closeAgent(); onInspect(item.id, origin); },
                 inspectNew: (id: string) => {
@@ -281,16 +335,18 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
                 complete: () => { closeAgent(); onToggle(item.id); },
               } : undefined} />;
           return <TodoRow key={item.id} selected={batch.selection?.has(item.id)} onSelect={batch.active ? batch.toggle : undefined}
+            depth={inTree ? depth : 0} progress={group && `${group.finished}/${group.total}`}
+            unfinished={!!group && group.finished !== group.total} chooseStep={chooseStep}
             run={showDraft ? run : undefined} showReplyPreview={current === 'mine'}
             onDelete={() => batch.swipeDelete(item.id)} dotAuto={agent?.dotMode(run)} submitting={!work && request?.pending}
-            submitError={!work ? request?.error : undefined} onPull={quickStart ? () => {
+            submitError={!work ? request?.error : undefined} onPull={chooseStep ? inspect : quickStart ? () => {
               if (agent.dot?.id === quickStart && !agent.automatic && !agent.pendingIds) open();
               else setPanel(null);
               void agent.send(item, { kind: 'start', botId: quickStart });
             } : open} item={item} context={context} todayDate={todayDate}
             hidden={hidden} onCollapse={canCollapse ? () => onCollapse(item.id) : undefined}
             activity={work} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
-            onInspect={origin => onInspect(item.id, origin)} onAgent={open}
+            onInspect={inspect} onAgent={chooseStep ? inspect : open}
             agent={reader ? draft : task?.id === item.id && <AgentPanel item={task} onClose={closeAgent}>
               {selected && account && <WorkCard key={selected.work.id} row={selected.work} canReply userId={account}
                 botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />}

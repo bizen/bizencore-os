@@ -11,13 +11,13 @@ const digest = async (value: string) => hex(new Uint8Array(await crypto.subtle.d
 
 export function parseAgentReport(value: unknown) {
     if (!value || typeof value !== 'object') return null;
-    const { taskId, attempt, kind, headline, body = '', choices, resources } = value as Record<string, unknown>;
+    const { taskId, attempt, kind, headline, body = '', choices, resources, steps } = value as Record<string, unknown>;
     if (typeof taskId !== 'string' || !taskId || taskId.length > 512 ||
         typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt < 1 ||
         (kind !== 'progress' && kind !== 'question' && kind !== 'result' && kind !== 'failed') ||
         typeof headline !== 'string' || !headline.trim() || headline.length > 120 ||
         typeof body !== 'string' || body.length > 16000 || (kind === 'result' && !body.trim())) return null;
-    const extras = parseReplyExtras(kind, choices, resources);
+    const extras = parseReplyExtras(kind, choices, resources, steps);
     if (!extras) return null;
     return { taskId, attempt, kind, headline: headline.trim(), body: body.trim(), ...extras } as const;
 }
@@ -41,7 +41,7 @@ export const agentHttp = httpAction(async (ctx, request) => {
     if (Number(request.headers.get('Content-Length')) > 100_000) return json({ error: 'Request too large' }, 413);
     const report = parseAgentReport(await request.json().catch(() => null));
     if (!report) {
-        return json({ error: 'Provide taskId, attempt, kind, headline (1-120 chars), body (up to 16000 chars, required for result), optional question choices and HTTP(S) resources' }, 400);
+        return json({ error: 'Provide taskId, attempt, kind, headline (1-120 chars), body (up to 16000 chars, required for result), optional question choices and HTTP(S) resources, optional steps on result' }, 400);
     }
     const accepted = await ctx.runMutation(internal.agent.report, { credential: { tokenHash }, ...report });
     if (accepted === null) return unauthorized();

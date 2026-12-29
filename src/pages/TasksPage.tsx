@@ -26,6 +26,7 @@ import {
   LABEL_COLORS,
   flattenAll,
   flattenToday,
+  hasOpenSubtasks,
   isLive,
   rowsForLabel,
 } from '../lib/taskModel';
@@ -68,9 +69,6 @@ function toBoardColumns(rows: Row[]): BoardColumn[] {
 
 /** 完了の演出が終わるまでの時間。CSS のアニメーションと合わせている */
 const BURST_MS = 620;
-/** 子タスクを点けていくときのずらし幅。増えすぎないよう頭打ちにする */
-const BURST_STAGGER_MS = 50;
-const BURST_STAGGER_MAX = 6;
 const EMPTY_BURST: ReadonlyMap<string, number> = new Map();
 
 /** 完了済みの棚を畳んでいたかどうかを覚えておく */
@@ -699,34 +697,12 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
 
   const burstTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /**
-   * 完了にしたときだけ、その行に一度きりの演出を出す。戻すときは静かに。
-   * 子タスクも一緒に完了するので、上から順にわずかにずらして点ける。
-   */
   const toggleDone = useCallback((id: string) => {
-    const items = taskStore.getState().items;
-    // ラベルは done を持たないので、演出も出さない
-    const becomesDone = items[id]?.type === 'task' && items[id]?.done === false;
-    if (!taskStore.toggleDone(id)) return;
-    if (!becomesDone) return;
-
-    const visual = flattenAll(items);
-    const start = visual.findIndex((row) => row.item.id === id);
-    const order = new Map<string, number>([[id, 0]]);
-    if (start >= 0) {
-      const baseDepth = visual[start].depth;
-      for (let i = start + 1; i < visual.length && visual[i].depth > baseDepth; i++) {
-        const { item } = visual[i];
-        if (item.type === 'task' && !item.done) order.set(item.id, order.size);
-      }
-    }
-
+    const becomesDone = !taskStore.getState().items[id]?.done;
+    if (!taskStore.toggleDone(id) || !becomesDone) return;
     if (burstTimer.current) clearTimeout(burstTimer.current);
-    setBurstOrder(order);
-    burstTimer.current = setTimeout(
-      () => setBurstOrder(EMPTY_BURST),
-      BURST_MS + Math.min(order.size, BURST_STAGGER_MAX) * BURST_STAGGER_MS
-    );
+    setBurstOrder(new Map([[id, 0]]));
+    burstTimer.current = setTimeout(() => setBurstOrder(EMPTY_BURST), BURST_MS);
   }, []);
 
   useEffect(() => () => {
@@ -1463,8 +1439,17 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
           key={inspected.id}
           intent={listMode ? {
             complete: () => { toggleDone(inspected.id); closeInspector(); },
-            delegate: !inspected.done && activeRows.some(row => row.item.id === inspected.id)
-              ? () => { closeInspector(); listRef.current?.openAgent(inspected.id); } : undefined,
+            delegate: !inspected.done ? () => { closeInspector(); listRef.current?.openAgent(inspected.id); } : undefined,
+            inspect: id => openInspector({ id, focus: 'title', returnFocus: inspector?.returnFocus }),
+            step: (id, action) => {
+              if (action === 'delegate' && !hasOpenSubtasks(items, id) && listRef.current?.openAgent(id)) {
+                closeInspector();
+                return;
+              }
+              if (listRef.current?.resume(id)) { closeInspector(); return; }
+              if (action === 'complete' && !hasOpenSubtasks(items, id)) toggleDone(id);
+              else openInspector({ id, focus: 'title', returnFocus: inspector?.returnFocus });
+            },
           } : undefined}
           item={inspected}
           items={items}

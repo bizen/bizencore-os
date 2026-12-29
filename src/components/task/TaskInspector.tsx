@@ -8,10 +8,11 @@ import { isCloudConfigured } from '../../lib/cloudConfig';
 import { showDatePicker } from '../../lib/nativeDatePicker';
 import { QUEST_IMG, QUEST_KINDS, QUEST_LABEL } from '../../lib/quests';
 import { estimateInputValue, parseEstimate } from '../../lib/taskEstimate';
-import { isTodayItem, todayCarryDays, type Item, type ItemMap, type TaskKind } from '../../lib/taskModel';
+import { childrenOf, hasOpenSubtasks, isTodayItem, todayCarryDays, type Item, type ItemMap, type TaskKind } from '../../lib/taskModel';
 import { TaskFileInput, TaskFileLink } from './TaskFileContext';
 import { HandoffIntentControl } from './HandoffIntentControl';
 import { ContextDocument } from './ContextDocument';
+import { StepEditor, type StepActions } from './StepEditor';
 import { InspectorDialog } from './InspectorDialog';
 import { TaskWorkSection } from './TaskWork';
 import { useDesktopHandoff } from '../../lib/desktopHandoff';
@@ -19,7 +20,7 @@ import { useAutoGrow } from '../../lib/useAutoGrow';
 import { DesktopInspectorContext } from '../../lib/desktopInspector';
 
 export interface TaskInspectorProps {
-  intent?: { complete: () => void; delegate?: () => void };
+  intent?: StepActions & { complete: () => void; delegate?: () => void };
   item: Item;
   items: ItemMap;
   initialFocus: 'title' | 'estimate';
@@ -301,7 +302,7 @@ export function TaskInspector(props: TaskInspectorProps) {
       rows={intent ? 1 : 2}
       className="inspector-note"
       value={item.note ?? ''}
-      placeholder={intent ? 'メモを追加' : '補足や、渡したい文脈'}
+      placeholder={intent ? item.stepOwner === 'human' ? '決めたことをメモ。完了後、次の依頼に引き継げます' : 'メモを追加' : '補足や、渡したい文脈'}
       spellCheck={false}
       onChange={(e) => onNoteChange(item.id, e.target.value)}
       aria-label="メモ"
@@ -475,12 +476,14 @@ export function TaskInspector(props: TaskInspectorProps) {
   </>);
 
   if (intent) {
+    const steps = childrenOf(items, item.id).filter(child => child.type === 'task');
+    const blocked = !item.done && steps.length > 0 && hasOpenSubtasks(items, item.id);
     const parent = item.parentId ? items[item.parentId]?.text.trim() : '';
     return <InspectorDialog label="タスクの詳細" heading={parent || 'タスク'} onClose={onClose}>
       <div className="intent-main">
         <div className="intent-heading">
           <button type="button" className="intent-complete" aria-pressed={item.done}
-            aria-label={item.done ? '未完了に戻す' : '完了にする'}
+            disabled={blocked} aria-label={blocked ? 'サブタスク完了後に完了できます' : item.done ? '未完了に戻す' : '完了にする'}
             onClick={intent.complete}>
             <span>{item.done && <Check size={17} />}</span>
           </button>
@@ -499,6 +502,7 @@ export function TaskInspector(props: TaskInspectorProps) {
       {showDate && <div className="intent-date">{deadline}
         {item.dueDate && <button type="button" onClick={() => { onSetDeadline(item.id, undefined, undefined); setShowDate(false); }}>期限を外す</button>}
       </div>}
+      <StepEditor item={item} items={items} steps={steps} actions={intent} />
       <div className="intent-tools">
         <button type="button" aria-expanded={showGoal} onClick={() => setShowGoal(!showGoal)}>
           <Flag />ゴール<span>{item.completionCriteria ? '' : '任意'}</span><ChevronRight />
@@ -529,7 +533,7 @@ export function TaskInspector(props: TaskInspectorProps) {
           </div>
         </details>
       </div>
-      {intent.delegate && <div className="intent-foot">
+      {!steps.length && intent.delegate && <div className="intent-foot">
         <button type="button" onClick={intent.delegate}><CircleDot />Botに依頼</button>
       </div>}
     </InspectorDialog>;

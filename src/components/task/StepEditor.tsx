@@ -1,0 +1,64 @@
+import { ArrowUp, Check, ChevronRight, CircleDot, CornerLeftUp, ListTree } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { depthOf, isLive, MAX_DEPTH, type Item, type ItemMap } from '../../lib/taskModel';
+import { taskStore } from '../../lib/taskStore';
+
+export type StepActions = {
+  inspect: (id: string) => void;
+  step: (id: string, action: 'open' | 'complete' | 'delegate') => void;
+};
+
+export function StepEditor({ item, items, steps, actions }: {
+  item: Item; items: ItemMap; steps: Item[]; actions: StepActions;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+  const parent = item.parentId ? items[item.parentId] : undefined;
+  const canAdd = !item.done && depthOf(items, item.id) < MAX_DEPTH;
+  const finished = steps.filter(step => step.done).length;
+  return <section className="step-editor" aria-label="サブタスク">
+    {isLive(parent) && parent.type === 'task' && <button type="button" className="step-parent"
+      onClick={() => actions.inspect(parent.id)}><CornerLeftUp size={16} />親タスクを開く</button>}
+    {!!steps.length && <>
+      <header>サブタスク<span aria-live="polite">{finished} / {steps.length} 完了</span></header>
+      <ul>
+        {steps.map(step => <li key={step.id}>
+          <button type="button" className="step-check" aria-pressed={step.done}
+            aria-label={`${step.text}を${step.done ? '未完了に戻す' : '完了にする'}`}
+            onClick={() => actions.step(step.id, 'complete')}>
+            <span>{step.done && <Check size={14} />}</span>
+          </button>
+          <button type="button" className="step-name" onClick={() => actions.step(step.id, 'open')}>
+            <span>{step.text || '無題'}</span><ChevronRight size={15} />
+          </button>
+          {!step.done && <button type="button" className="step-delegate" aria-label={`${step.text}の依頼を開く`}
+            onClick={() => actions.step(step.id, 'delegate')}><CircleDot size={20} /></button>}
+        </li>)}
+      </ul>
+    </>}
+    {canAdd && (adding ? <form onSubmit={event => {
+      event.preventDefault();
+      const title = text.trim();
+      if (!title) return;
+      taskStore.insertAfter(item.id, { asChild: true, appendChild: true, text: title });
+      setText('');
+      input.current?.focus();
+    }}>
+      <span className="step-circle" />
+      <input ref={input} autoFocus aria-label="新しいサブタスク" placeholder="新しいサブタスク" value={text}
+        onChange={event => setText(event.target.value)} enterKeyHint="done"
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) {
+            if (event.key === 'Enter') event.preventDefault();
+          } else if (event.key === 'Escape' || (event.key === 'Enter' && !text.trim())) {
+            event.preventDefault();
+            setAdding(false);
+          }
+        }} />
+      <button disabled={!text.trim()} aria-label="追加"><ArrowUp size={19} /></button>
+    </form> : <button type="button" className="step-add" onClick={() => setAdding(true)}>
+      {steps.length ? <span className="step-circle" /> : <ListTree size={19} />}サブタスクを追加
+    </button>)}
+  </section>;
+}
