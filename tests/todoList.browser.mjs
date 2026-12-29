@@ -409,11 +409,11 @@ try {
   await changeRun({ delivery: 'failed' });
   await sheet.getByText(/通知を送れませんでした/).waitFor();
   await resend.tap();
-  await sheet.getByText(/通知しています/).waitFor();
+  await sheet.getByText('通知中', { exact: true }).waitFor();
   assert.deepEqual(await page.evaluate(() => window.renotifyArgs), { expectedUserId: 'alice', taskId: '2', expectedAttempt: 3 });
   assert.equal(await resend.count(), 0);
   await changeRun({ delivery: 'sent', renotifyAt: Date.now() + 300 });
-  await sheet.getByText(/通知を送りました/).waitFor();
+  await sheet.getByText('Dotの受取待ち', { exact: true }).waitFor();
   await row(2).getByText('通知済み・受取待ち', { exact: true }).waitFor();
   await resend.waitFor();
   await manual.waitFor();

@@ -42,7 +42,10 @@ try {
     assert.equal(await tracker.locator('li[data-reached]').count(), timestamps.length);
     assert.equal(await tracker.locator('li[aria-current=step]').count(), 1);
     assert.equal(await steps.nth(timestamps.length - 1).getAttribute('aria-current'), 'step');
-    assert.deepEqual(await steps.locator('time').allTextContents(), timestamps);
+    for (const [index, time] of timestamps.entries()) {
+      assert.match(await steps.nth(index).getAttribute('aria-label') ?? '', new RegExp(time));
+      assert.ok(await steps.nth(index).evaluate(el => el.getBoundingClientRect().height <= 6));
+    }
     assert.equal(await tracker.locator('.request-elapsed').textContent(), elapsed);
   };
   const resumeAt = async minutes => {
@@ -52,6 +55,12 @@ try {
   await page.locator('.todo-text').tap();
   await agent.waitFor();
   await checkSteps(progress, ['18:59', '20:11'], '1h 26m');
+  assert.equal(await progress.getByRole('status').innerText(), 'Waiting for Dot');
+  assert.doesNotMatch(await progress.innerText(), /18:59|20:11|Working|Reply/);
+  const historyToggle = agent.getByText('Request history', { exact: true });
+  await historyToggle.tap();
+  assert.match(await agent.locator('.agent-timeline').innerText(), /Requested[\s\S]*6:59:[\s\S]*Last notified[\s\S]*8:11:/);
+  await historyToggle.tap();
   await resend.waitFor();
   await manual.waitFor();
   assert.equal(await page.evaluate(() => window.renotifyArgs), undefined);
@@ -74,6 +83,7 @@ try {
   await resumeAt(2);
   await change({ state: 'running', updatedAt: now + 120000 }, { claimedAt: now + 120000 });
   await checkSteps(progress, ['18:59', '20:26', '20:27'], '1h 28m');
+  assert.equal(await progress.getByRole('status').innerText(), 'Working');
   assert.equal(await manual.count(), 0);
   await resumeAt(3);
   await change({ headline: 'Checking the application requirements', updatedAt: now + 180000 }, {});
