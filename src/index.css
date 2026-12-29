@@ -5169,9 +5169,22 @@ a.context-title:hover {
 .result-scroll .request-progress { margin: 16px 0; }
 @media (prefers-reduced-motion: no-preference) {
   .request-progress li { transition: background-color 240ms ease-out; }
-  .request-progress[data-active] [aria-current] { animation: request-pulse 2.2s ease-in-out infinite; }
+  .request-progress[data-active] [aria-current="step"] {
+    position: relative;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--todo-ink) 30%, var(--todo-ring));
+  }
+  .request-progress[data-active] [aria-current="step"]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--todo-ink);
+    animation: request-fill 1.85s infinite;
+  }
 }
-@keyframes request-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: .72; }
+@keyframes request-fill {
+  0% { transform: translateX(-100%); animation-timing-function: cubic-bezier(.32, 0, .24, 1); }
+  68%, 76% { transform: translateX(0); opacity: 1; }
+  96%, 100% { transform: translateX(0); opacity: 0; }
 }
