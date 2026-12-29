@@ -220,12 +220,13 @@ export const push = mutation({
             checkNotifications ||= notificationStateChanged(existing, merged);
             await ctx.db.patch(existing._id, merged);
             const raw = JSON.parse(merged.payload) as PayloadItem & { stamps?: Stamps };
-            // Folding a subtree advances sync time without changing the Bot's input.
-            if (raw.stamps?.collapse === merged.updatedAt && merged.updatedAt > existing.updatedAt) {
+            // Folding and self-start advance sync time without changing the Bot's input.
+            if (merged.updatedAt > existing.updatedAt &&
+                (raw.stamps?.collapse === merged.updatedAt || raw.stamps?.started === merged.updatedAt)) {
                 const previous = readPayload(existing);
                 if (previous) previous.attachments = coerceAttachments(previous.attachments);
                 const changes = previous && changedGroups(previous, raw);
-                if (changes?.length === 1 && changes[0] === "collapse") {
+                if (changes?.length && changes.every(group => group === "collapse" || group === "started")) {
                     const run = await ctx.db.query("agentRuns").withIndex("by_user_task", q =>
                         q.eq("userId", identity.subject).eq("taskId", item.itemId)).unique();
                     if (run && run.taskVersion === existing.updatedAt) {

@@ -1,11 +1,11 @@
 import { useAuth } from '@clerk/clerk-react';
 import { useConvexAuth, useQuery } from 'convex/react';
-import { activitiesByTask, type AgentInbox } from '../../lib/taskActivity';
+import { activitiesByTask, taskViews, type AgentInbox } from '../../lib/taskActivity';
 import { BotConnections, CopyBotTask } from './BotConnections';
 import { DraftPanel } from './DraftPanel';
-import { useTerminalAgent, type TerminalAgent } from './useTerminalAgent';
+import { runStatus, useTerminalAgent, type TerminalAgent } from './useTerminalAgent';
 import { WorkCard } from './TaskWork';
-import { ArrowUp, CalendarDays, Check, ChevronLeft, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, Search, Settings2, Tag, X } from 'lucide-react';
+import { ArrowUp, CalendarDays, Check, ChevronLeft, ListFilter, ListTree, CircleDot, Ellipsis, Inbox as InboxIcon, ListChecks, Search, Settings2, Tag, X } from 'lucide-react';
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../../convex/_generated/api';
@@ -25,6 +25,13 @@ export type ListActions = {
   deleteConfirmed: (taskId: string) => void;
 };
 
+const views = [
+  { id: 'mine', name: '自分の番' },
+  { id: 'all', name: 'すべて' },
+  { id: 'ongoing', name: '進行中' },
+] as const;
+type Lens = typeof views[number]['id'];
+
 type Props = {
   listRef: Ref<ListActions>;
   openSettings: () => void;
@@ -35,6 +42,8 @@ type Props = {
   onView: (view: ViewMode) => void;
   items: ItemMap;
   rows: Row[];
+  allRows: Row[];
+  completing: ReadonlyMap<string, number>;
   remaining: number;
   todayDate: string;
   hiddenCounts: ReadonlyMap<string, number>;
@@ -61,8 +70,9 @@ function AccountList(props: Props & { account: string | null; inbox: AgentInbox 
   return <List {...props} agent={agent} />;
 }
 
-function List({ listRef, openSettings, editing, onEdit, items, rows, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
+function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, completing, remaining, view, labels, todayDate, hiddenCounts, onCollapse,
   onView, onSearch, onToggle, onInspect, account, inbox, agent }: Props & { account: string | null; inbox: AgentInbox; agent?: TerminalAgent }) {
+  const [lens, setLens] = useState<Lens>('mine');
   const [panel, setPanel] = useState<{ taskId: string; workId?: string } | null>(null);
   const closeAgent = useCallback(() => setPanel(current => current === panel ? null : current), [panel]);
   const agentId = panel?.taskId;
@@ -72,11 +82,34 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, remaining, 
   const picker = useRef<HTMLDialogElement>(null);
   const label = view.startsWith('label:') ? items[view.slice(6)] : undefined;
   const today = view === 'today';
-  const heading = label ? label.text.trim() || '無題のラベル' : today ? 'Today' : 'To do';
+  const current = view === 'all' ? lens : view;
+  const filtered = current === 'mine' || current === 'ongoing';
+  const switchTo = (next: Lens) => {
+    setPanel(null);
+    setLens(next);
+    onView('all');
+    window.scrollTo(0, 0);
+  };
   const activity = activitiesByTask(inbox);
   const selected = agentId ? activity.get(agentId) : undefined;
   const completions = new Map(inbox?.recentCompletions?.map(row => [row.taskId, row.headline || row.summary]));
-  const tasks = rows.filter(row => row.item.type === 'task');
+  const counts = { mine: 0, all: 0, ongoing: 0 };
+  const tasks = filtered ? [] : rows.filter(row => row.item.type === 'task');
+  for (const row of allRows) {
+    const { item } = row;
+    if (item.type !== 'task' || (item.done && !completing.has(item.id))) continue;
+    const run = agent?.runs.get(item.id);
+    const request = agent?.requests.get(item.id);
+    const status = activity.get(item.id)?.state ?? (request?.error ? 'failed' :
+      run && run.state !== 'cancelled' ? runStatus(run, agent?.dotMode(run)).state : undefined);
+    const matches = taskViews(item, todayDate, status);
+    if (!item.done) {
+      counts.all++;
+      if (matches.mine) counts.mine++;
+      if (matches.ongoing) counts.ongoing++;
+    }
+    if (filtered && (matches[current] || item.id === agentId)) tasks.push(row);
+  }
   const batch = useBatchEdit(tasks, items, todayDate, id => {
     const state = agent?.runs.get(id)?.state;
     return activity.has(id) || !!agent?.requests.get(id)?.pending ||
@@ -102,9 +135,9 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, remaining, 
   return <div className="todo" data-editing={editing || undefined} data-batch={batch.active || undefined}>
     {batch.active ? batch.header : <header className="todo-header">
       {editing ? <button className="todo-finish" type="button" onClick={onEdit}><Check size={18} />編集を終了</button> :
-        <button type="button" className="todo-round" aria-label={view === 'all' ? 'リストを選択' : 'To do に戻る'}
+        <button type="button" className="todo-round" aria-label={view === 'all' ? 'リストを選択' : '一覧に戻る'}
           onClick={() => view === 'all' ? picker.current?.showModal() : onView('all')}>
-          <ChevronLeft size={26} strokeWidth={2.3} />
+          {view === 'all' ? <ListFilter size={23} /> : <ChevronLeft size={26} strokeWidth={2.3} />}
         </button>}
       {editing && <button className="edit-lists" aria-label="リストを選択" type="button" onClick={() => picker.current?.showModal()}>
         <Tag size={18} /><span>{label?.text.trim() || 'リスト'}</span>
@@ -123,7 +156,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, remaining, 
         }}>
           {!editing && <>
             <button type="button" onClick={onSearch}><Search />検索</button>
-            <button type="button" onClick={() => onView(today ? 'all' : 'today')}><CalendarDays />{today ? 'すべてのタスク' : '今日のタスク'}</button>
+            <button type="button" onClick={() => today ? switchTo('all') : onView('today')}><CalendarDays />{today ? 'すべてのタスク' : '今日のタスク'}</button>
             <button type="button" onClick={() => { setPanel(null); batch.start(); }}><ListChecks />一括編集</button>
             <button type="button" onClick={onEdit}><ListTree />階層・ボード編集</button>
           </>}
@@ -149,8 +182,8 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, remaining, 
       <div>
         <header>リスト<button type="button" className="todo-round" aria-label="閉じる" onClick={() => picker.current?.close()}><X size={19} /></button></header>
         <form method="dialog">
-          <button type="submit" onClick={() => onView('all')}><ListChecks />To do{view === 'all' && <Check />}</button>
-          <button type="submit" onClick={() => onView('today')}><CalendarDays />Today{today && <Check />}</button>
+          <button type="submit" onClick={() => switchTo('all')}><ListChecks />すべて{current === 'all' && <Check />}</button>
+          <button type="submit" onClick={() => onView('today')}><CalendarDays />今日{today && <Check />}</button>
           {labels.map(item => <button key={item.id} type="submit" onClick={() => onView(`label:${item.id}`)}>
             <Tag />{item.text.trim() || '無題のラベル'}{label?.id === item.id && <Check />}
           </button>)}
@@ -158,14 +191,24 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, remaining, 
       </div>
     </dialog>
     {!editing && <>
-      <h1><b key={view}>{heading}</b>{!batch.active && <Remaining value={remaining} />}</h1>
+      {!batch.active && <nav className="todo-views" aria-label="タスクの表示">
+        {views.map(({ id, name }) => <button type="button" key={id} aria-pressed={current === id}
+          aria-label={name} aria-description={`残り${counts[id]}件`} onClick={() => switchTo(id)}>
+          {name}<Remaining value={counts[id]} />
+        </button>)}
+      </nav>}
+      {(batch.active || view !== 'all') && <h1><b key={view}>
+        {label ? label.text.trim() || '無題のラベル' : today ? '今日' : views.find(v => v.id === lens)?.name}
+      </b>{!batch.active && <Remaining value={remaining} />}</h1>}
+      {!batch.active && current === 'ongoing' && !!tasks.length &&
+        <p className="todo-guide">自分で着手したタスクと、Botに任せたタスク</p>}
       {batch.active && !tasks.length && <p className="todo-empty">選択できるタスクがありません。</p>}
-      {tasks.length > 0 && <ul key={view} className="todo-list">
+      {tasks.length > 0 && <ul key={current} className="todo-list">
         {tasks.map(({ item }, index) => {
           const parent = item.parentId ? items[item.parentId] : undefined;
           const context = isLive(parent) && parent.id !== label?.id ? parent.text : undefined;
-          const hidden = hiddenCounts.get(item.id);
-          const canCollapse = !!hidden || tasks[index + 1]?.item.parentId === item.id;
+          const hidden = filtered ? undefined : hiddenCounts.get(item.id);
+          const canCollapse = !filtered && (!!hidden || tasks[index + 1]?.item.parentId === item.id);
           const work = activity.get(item.id);
           const run = agent?.runs.get(item.id);
           const request = agent?.requests.get(item.id);
@@ -196,9 +239,13 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, remaining, 
         })}
       </ul>}
     </>}
-    <Composer today={today} todayDate={todayDate} parentId={label?.id ?? null} hidden={editing || batch.active} />
+    <Composer today={today || current === 'mine'} started={current === 'ongoing'} todayDate={todayDate} parentId={label?.id ?? null} hidden={editing || batch.active} />
     {batch.controls}
-    {!editing && !batch.active && !tasks.length && <p className="todo-empty">右スワイプでAIに依頼、左スワイプで削除できます。</p>}
+    {!editing && !batch.active && !tasks.length && <p className="todo-empty">
+      {current === 'mine' ? '今日やることをここに書くか、「すべて」からタスクを開いて「着手」を押してください。'
+        : current === 'ongoing' ? 'タスクの詳細で「着手」を押すか、右スワイプでBotに任せると、ここに表示されます。'
+        : '右スワイプでBotに依頼、左スワイプで削除できます。'}
+    </p>}
   </div>;
 }
 
@@ -213,7 +260,7 @@ function Remaining({ value }: { value: number }) {
   </span>;
 }
 
-function Composer({ today, todayDate, parentId, hidden }: { today: boolean; todayDate: string; parentId: string | null; hidden: boolean }) {
+function Composer({ today, started, todayDate, parentId, hidden }: { today: boolean; started: boolean; todayDate: string; parentId: string | null; hidden: boolean }) {
   const [title, setTitle] = useState('');
   const [note, setNote] = useState('');
   const input = useAutoGrow(title, hidden);
@@ -234,7 +281,7 @@ function Composer({ today, todayDate, parentId, hidden }: { today: boolean; toda
         return;
       }
       const id = taskStore.insertAfter(parentId, {
-        asChild: !!parentId, text: title.trim(), note: note.trim(), assignedDate: today ? todayDate : undefined,
+        asChild: !!parentId, started, text: title.trim(), note: note.trim(), assignedDate: today ? todayDate : undefined,
       });
       setTitle('');
       setNote('');
@@ -251,7 +298,7 @@ function Composer({ today, todayDate, parentId, hidden }: { today: boolean; toda
     }}>
     <label className="todo-compose-title">
       <span className="todo-ring" aria-hidden />
-      <textarea ref={input} rows={1} placeholder="新しいタスク" aria-label="新しいタスク" enterKeyHint="done"
+      <textarea ref={input} rows={1} placeholder={started ? '今から始めるタスク' : today ? '今日やること' : '新しいタスク'} aria-label="新しいタスク" enterKeyHint="done"
         value={title} onChange={event => setTitle(event.target.value)} />
     </label>
     <input className="todo-compose-note" placeholder="メモを追加" aria-label="新しいタスクのメモ"

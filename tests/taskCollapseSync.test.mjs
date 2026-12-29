@@ -9,6 +9,47 @@ async function load(entryPoint) {
 const { restamp, mergeItems } = await load('src/lib/itemMerge.ts');
 const { mergeRows } = await load('convex/sync.ts');
 
+test('explicit start is independent of scheduling, syncs across clients and can be undone', async () => {
+  const { taskStore, flushPersist } = await load('src/lib/taskStore.ts');
+  const id = taskStore.insertAfter(null, { text: 'Read', started: true });
+  const current = () => taskStore.getState().items[id];
+  const first = current();
+  assert.equal(first.started, true);
+  assert.equal(first.assignedDate, undefined);
+  taskStore.setStarted(id, true);
+  assert.equal(current(), first);
+  const row = item => ({ itemId: item.id, updatedAt: item.updatedAt, payload: JSON.stringify(item) });
+  const oldEdit = structuredClone(first);
+  delete oldEdit.started;
+  delete oldEdit.stamps.started;
+  oldEdit.text = 'Review';
+  oldEdit.updatedAt = oldEdit.stamps.text = first.updatedAt + 50;
+  for (const [a, b] of [[first, oldEdit], [oldEdit, first]]) {
+    const synced = JSON.parse(mergeRows(row(a), row(b)).payload);
+    assert.equal(synced.started, true);
+    assert.equal(synced.text, 'Review');
+  }
+  taskStore.setStarted(id, false);
+  const stopped = current();
+  assert.equal(stopped.started, undefined);
+  taskStore.mergeRemote([row(oldEdit)]);
+  assert.equal(current().text, 'Review');
+  assert.equal(current().started, undefined);
+  taskStore.undo();
+  assert.equal(current().started, true);
+  assert.equal(current().text, 'Review');
+  assert.ok(current().stamps.started > stopped.stamps.started);
+  const remote = restamp(current(), { ...current(), started: undefined }, current().updatedAt + 1);
+  taskStore.mergeRemote([row(remote)]);
+  assert.equal(current().started, undefined);
+  taskStore.update(id, { started: false });
+  assert.equal(current().started, undefined);
+  const section = taskStore.insertAfter(null, { type: 'section', started: true });
+  taskStore.setStarted(section, true);
+  assert.equal(taskStore.getState().items[section].started, undefined);
+  flushPersist();
+});
+
 test('collapse sync is independent of content, survives older clients and accepts a later expand', () => {
   const base = restamp(undefined, { id: 'parent', type: 'task', done: false, text: 'Container', updatedAt: 1 }, 1);
   const folded = restamp(base, { ...base, collapsed: true }, 2);
@@ -27,7 +68,7 @@ test('collapse sync is independent of content, survives older clients and accept
   assert.equal(mergeItems(expanded, legacy).collapsed, undefined);
 });
 
-test('task store saves and restores collapse and expansion, including remote coercion', async () => {
+test('task store saves and restores collapse and self-start, including remote coercion', async () => {
   const saved = new Map();
   globalThis.localStorage = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) };
   try {
@@ -36,14 +77,20 @@ test('task store saves and restores collapse and expansion, including remote coe
     taskStore.setText(id, 'Container');
     taskStore.insertAfter(id, { asChild: true, text: 'Child' });
     taskStore.setCollapsed(id, true);
+    taskStore.setStarted(id, true);
     flushPersist();
     const persisted = JSON.parse(saved.get('chrct.tasks.v2')).find(item => item.id === id);
     assert.equal(persisted.collapsed, true);
+    assert.equal(persisted.started, true);
     taskStore.mergeRemote([{ itemId: 'second-device', updatedAt: persisted.updatedAt, payload: JSON.stringify({ ...persisted, id: 'second-device' }) }]);
     assert.equal(taskStore.getState().items['second-device'].collapsed, true);
+    assert.equal(taskStore.getState().items['second-device'].started, true);
     taskStore.setCollapsed(id, false);
+    taskStore.setStarted(id, false);
     flushPersist();
-    assert.equal(JSON.parse(saved.get('chrct.tasks.v2')).find(item => item.id === id).collapsed, undefined);
+    const cleared = JSON.parse(saved.get('chrct.tasks.v2')).find(item => item.id === id);
+    assert.equal(cleared.collapsed, undefined);
+    assert.equal(cleared.started, undefined);
     const label = taskStore.addSection();
     taskStore.setCollapsed(label, true);
     assert.equal(taskStore.getState().items[label].collapsed, undefined);

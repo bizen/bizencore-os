@@ -46,6 +46,7 @@ interface StoredItem {
     note?: string;
     completionCriteria?: string;
     done: boolean;
+    started?: boolean;
     collapsed?: boolean;
     createdBy?: "user" | "ai";
     createdByClient?: string;
@@ -87,6 +88,7 @@ function parsePayload(row: SyncRow): StoredItem | null {
             dueDate: typeof raw.dueDate === "string" && isDateString(raw.dueDate) ? raw.dueDate : undefined,
             dueTime: typeof raw.dueDate === "string" && isDateString(raw.dueDate) && typeof raw.dueTime === "string" && isTimeString(raw.dueTime) ? raw.dueTime : undefined,
             done: raw.done === true,
+            started: raw.type !== "section" && raw.started === true ? true : undefined,
             collapsed: raw.type !== "section" && raw.collapsed === true ? true : undefined,
             filed: raw.filed === true ? true : undefined,
             createdBy: raw.createdBy === "user" || raw.createdBy === "ai" ? raw.createdBy : undefined,

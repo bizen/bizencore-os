@@ -318,7 +318,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
   );
   const { activeRows, doneRows, hiddenCounts, unfoldedActiveRows } = useMemo(() => {
     const source = view === 'today' ? todayRows : focusedLabelId ? focusRows : allRows;
-    const split = partitionCompleted(source, items, burstOrder);
+    const split = listMode && view === 'all' ? { active: source, done: [] } : partitionCompleted(source, items, burstOrder);
     const unfoldedActiveRows = filterRows(split.active, query);
     const folded = collapseRows(unfoldedActiveRows,
       row => !query.trim() && collapsedIds.has(row.item.id), row => row.item.id, row => row.item.type === 'task');
@@ -328,7 +328,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
       hiddenCounts: folded.hiddenCounts,
       unfoldedActiveRows,
     };
-  }, [view, focusedLabelId, focusRows, todayRows, allRows, items, burstOrder, query, collapsedIds]);
+  }, [listMode, view, focusedLabelId, focusRows, todayRows, allRows, items, burstOrder, query, collapsedIds]);
 
   const doneCount = doneRows.filter(row => row.item.type === 'task').length;
   const fileCompleted = useCallback(() => { taskStore.fileCompleted(); }, []);
@@ -1086,7 +1086,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
   return (
     <section ref={pageRef} className={`page${view === 'board' ? ' page--board' : ''}${indexLabels.length > 0 ? ' page--indexed' : ''}`}>
       {openSettings && (
-        <TodoList listRef={listRef} openSettings={openSettings} items={items} rows={activeRows} todayDate={todayDate}
+        <TodoList listRef={listRef} openSettings={openSettings} items={items} rows={activeRows} allRows={allRows} completing={burstOrder} todayDate={todayDate}
           view={view} labels={allRows.filter(row => row.item.type === 'section').map(row => row.item)}
           editing={editing} onEdit={() => {
             if (view === 'board') setViewMode('all');
@@ -1437,6 +1437,7 @@ function TasksPageContent({ openSettings }: TasksPageProps) {
         <TaskInspector
           key={inspected.id}
           intent={listMode ? {
+            toggleStarted: () => taskStore.setStarted(inspected.id, !inspected.started),
             complete: () => { toggleDone(inspected.id); closeInspector(); },
             delegate: !inspected.done && activeRows.some(row => row.item.id === inspected.id)
               ? () => { closeInspector(); listRef.current?.openAgent(inspected.id); } : undefined,

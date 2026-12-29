@@ -4018,7 +4018,7 @@ a.context-title:hover {
   letter-spacing: -0.65px;
 }
 .todo h1 b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.todo h1 > span {
+.todo h1 > span, .todo-views button > span {
   flex: none;
   display: grid;
   place-items: center;
@@ -4034,8 +4034,61 @@ a.context-title:hover {
   padding: 0 7px;
   overflow: hidden;
 }
+.todo-views {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--todo-bg);
+  margin: 8px 0 12px;
+  padding: 6px 0;
+}
+.todo-views button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 3px;
+  gap: clamp(4px, 1.4vw, 9px);
+  font-size: clamp(15px, 4.6vw, 21px);
+  font-weight: 650;
+  letter-spacing: -.04em;
+  white-space: nowrap;
+  color: var(--todo-muted);
+}
+.todo-views button > span {
+  font-size: 13px;
+  line-height: 22px;
+  min-width: 22px;
+  padding: 0 5px;
+}
+.todo-views [aria-pressed=true], .todo-views [aria-pressed=true] > span { color: var(--todo-ink); }
+.todo-views button::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  height: 2px;
+  inset-inline: 3px;
+  border-radius: 2px;
+  background: var(--action-stroke);
+  transform: scaleX(0);
+}
+.todo-views [aria-pressed=true]::after { transform: scaleX(1); }
+.todo-guide { color: var(--todo-muted); margin: 0 4px 14px; font-size: 13px; }
+@media (max-width: 359px) {
+  .todo-views button { font-size: 14px; gap: 3px; padding: 0; }
+  .todo-views button > span { font-size: 12px; padding: 0 3px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .todo-views button { transition: color 160ms, transform 180ms; }
+  .todo-views button:active { transform: scale(.96); }
+  .todo-views button::after { transition: transform 220ms cubic-bezier(.2,.85,.22,1); }
+}
 .todo-list { background: var(--todo-surface); border-radius: 26px 26px 0 0; list-style: none; overflow: hidden; }
-.todo-row { position: relative; overflow: hidden; scroll-margin-bottom: 100px; }
+.todo-row { position: relative; overflow: hidden; scroll-margin: 64px 0 100px; }
 .todo-track { position: relative; overflow: hidden; touch-action: pan-y pinch-zoom; }
 .todo-front {
   display: flex;

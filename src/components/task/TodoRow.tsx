@@ -3,7 +3,7 @@ import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, t
 import { taskProgressDocument } from '../../lib/attachments';
 import type { TaskActivity } from '../../lib/taskActivity';
 import { formatEstimate } from '../../lib/taskEstimate';
-import type { Item } from '../../lib/taskModel';
+import { isTodayItem, type Item } from '../../lib/taskModel';
 import { TaskFold } from './TaskFold';
 import { runStatus, type Run } from './useTerminalAgent';
 
@@ -48,7 +48,10 @@ function subtitle({ item, todayDate, context, hidden, selected }: RowContent) {
     : (due.slice(0, 4) === todayDate.slice(0, 4) ? due.slice(5) : due).replaceAll('-', '/'));
   const deadline = date && [date, item.dueTime].filter(Boolean).join(' ');
   const note = item.note?.trim().split('\n')[0];
-  return [selected !== undefined && hidden ? `${hidden}件` : undefined, deadline, context, note || (item.estimate && formatEstimate(item.estimate))].filter(Boolean).join(' · ');
+  const plan = item.started && !item.done ? '着手中'
+    : !item.done && due !== todayDate && isTodayItem(item, todayDate) ? '今日' : undefined;
+  return [selected !== undefined && hidden ? `${hidden}件` : undefined, plan, deadline, context,
+    note || (item.estimate && formatEstimate(item.estimate))].filter(Boolean).join(' · ');
 }
 
 const touchThresholds = { agent: 60, delete: 72 };

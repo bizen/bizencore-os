@@ -100,7 +100,7 @@ test('only the selected Bot can claim an unsorted row, ask, resume, report and r
   assert.equal((await db.run(ctx => ctx.db.get(task))).updatedAt, 1);
 });
 
-test('folding alone preserves queued and running requests, folding with an edit invalidates them', async t => {
+test('folding and self-start preserve requests until a task input changes', async t => {
   const { db, alice, task, bot, submit, run } = await setup(t);
   const push = async (updatedAt, patch) => {
     const row = await db.run(ctx => ctx.db.get(task));
@@ -112,10 +112,12 @@ test('folding alone preserves queued and running requests, folding with an edit 
   await push(2, { collapsed: true });
   assert.equal((await run()).taskVersion, 2);
   assert.equal((await bot.claim()).attempt, 1);
-  await push(3, { collapsed: undefined });
+  await push(3, { started: true });
+  assert.equal((await run()).taskVersion, 3);
+  await push(4, { collapsed: undefined, started: undefined });
   assert.equal((await bot.report(1, question)).status, 200);
-  await submit(1, { kind: 'answer', text: '明日' }, 3);
-  await push(4, { collapsed: true, text: 'Changed' });
+  await submit(1, { kind: 'answer', text: '明日' }, 4);
+  await push(5, { collapsed: true, started: true, text: 'Changed' });
   assert.equal(await bot.claim(), null);
   assert.equal((await run()).state, 'failed');
 });

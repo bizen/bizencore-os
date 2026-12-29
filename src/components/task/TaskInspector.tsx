@@ -1,4 +1,4 @@
-import { CalendarDays, CalendarClock, ChevronRight, CircleDot, Flag, SlidersHorizontal, AppWindow, Check, Copy, ExternalLink, FileText, Globe, Link2, ListChecks, Paperclip, Settings, TerminalSquare, Trash2, Workflow, X } from 'lucide-react';
+import { Play, CalendarDays, CalendarClock, ChevronRight, CircleDot, Flag, SlidersHorizontal, AppWindow, Check, Copy, ExternalLink, FileText, Globe, Link2, ListChecks, Paperclip, Settings, TerminalSquare, Trash2, Workflow, X } from 'lucide-react';
 import { SignedIn, SignedOut } from '@clerk/clerk-react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { AI_TARGETS, aiConversationLink, buildTaskHandoff, readHandoffPreferences, saveHandoffPreferences, type HandoffPreferences } from '../../lib/aiHandoff';
@@ -19,7 +19,7 @@ import { useAutoGrow } from '../../lib/useAutoGrow';
 import { DesktopInspectorContext } from '../../lib/desktopInspector';
 
 export interface TaskInspectorProps {
-  intent?: { complete: () => void; delegate?: () => void };
+  intent?: { toggleStarted: () => void; complete: () => void; delegate?: () => void };
   item: Item;
   items: ItemMap;
   initialFocus: 'title' | 'estimate';
@@ -476,7 +476,7 @@ export function TaskInspector(props: TaskInspectorProps) {
 
   if (intent) {
     const parent = item.parentId ? items[item.parentId]?.text.trim() : '';
-    return <InspectorDialog label="タスクの詳細" heading={parent || 'To do'} onClose={onClose}>
+    return <InspectorDialog label="タスクの詳細" heading={parent || 'タスク'} onClose={onClose}>
       <div className="intent-main">
         <div className="intent-heading">
           <button type="button" className="intent-complete" aria-pressed={item.done}
@@ -489,6 +489,10 @@ export function TaskInspector(props: TaskInspectorProps) {
         {note}
       </div>
       <div className="intent-plan">
+        {!item.done && <button type="button" aria-pressed={!!item.started} onClick={intent.toggleStarted}
+          aria-label={item.started ? '着手を取り消す' : '着手'}>
+          {item.started ? <Check /> : <Play />}{item.started ? '着手中' : '着手'}
+        </button>}
         <button type="button" aria-pressed={isToday} onClick={() => onToggleToday(item.id)}>
           {isToday ? <Check /> : <CalendarDays />}今日
         </button>

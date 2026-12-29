@@ -21,6 +21,8 @@ try {
         locked: order === 5, createdAt: 1, updatedAt: 1 }) };
     }));
   });
+  const all = page.getByRole('navigation', { name: 'タスクの表示' }).getByRole('button', { name: 'すべて' });
+  await all.tap();
   const check = page.locator('[data-row-id="demo0"] .todo-check');
   await check.waitFor();
   assert.equal(await page.locator('.todo-row').count(), 250);
@@ -227,6 +229,7 @@ try {
   assert.equal(await page.evaluate(() => window.draftActions.length), 3);
   await page.keyboard.press('Escape');
   await page.reload();
+  await all.tap();
   await page.evaluate(() => window.setDot({ id: 'dot', name: 'ChatGPT Dots', viaMcp: true, autoUntil: Date.now() + 86400000 }));
   await check.waitFor();
   const reloaded = await swipe(0);

@@ -58,7 +58,9 @@ try {
       payload: JSON.stringify({ id: String(order), order, type: 'task', parentId: null, createdAt: 1, updatedAt: 1, ...item }) })));
   });
   const row = id => page.locator('[data-row-id="' + id + '"]');
-  const count = async n => assert.equal(await page.locator('h1').innerText().then(text => text.replace(/\s/g, '')), 'Todo' + n);
+  const all = page.getByRole('navigation', { name: 'タスクの表示' }).getByRole('button', { name: 'すべて' });
+  await all.tap();
+  const count = async n => assert.equal(await all.locator('.todo-digits').innerText(), String(n));
   await row(0).waitFor();
   await count(5);
   assert.match(await row(0).innerText(), /土曜 19:30/);
@@ -196,7 +198,7 @@ try {
   await count(4);
   assert.match(await row(2).innerText(), /完了/);
   await page.waitForFunction(() => ['todo-expand', 'todo-collapse', 'todo-roll', 'todo-tick'].every(name => window.transitions.includes(name)));
-  assert.equal(await page.locator('.todo-digits i').getAttribute('data-value'), '5');
+  assert.equal(await all.locator('.todo-digits i').getAttribute('data-value'), '5');
   await row(2).getByRole('button', { name: '未完了に戻す' }).tap();
   await count(5);
   await row(2).getByText('ランニングシューズを返品する').tap();
@@ -219,9 +221,10 @@ try {
   assert.equal(await input.inputValue(), draft);
   assert.equal((await input.boundingBox()).height, draftHeight);
   await input.fill('');
-  await page.getByRole('button', { name: 'To do に戻る' }).tap();
+  await all.tap();
   await count(6);
   await page.reload();
+  await all.tap();
   await page.getByText('店舗で返品する', { exact: true }).waitFor();
   await count(6);
   await menu.tap();
@@ -241,7 +244,7 @@ try {
   await input.press('Enter');
   await page.getByText('航空券を検索', { exact: true }).waitFor();
   assert.equal(await page.locator('.todo-row').count(), 1);
-  await page.getByRole('button', { name: 'To do に戻る' }).tap();
+  await all.tap();
   await count(7);
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
@@ -285,10 +288,11 @@ try {
   await note.fill('連続入力');
   await note.press('Enter');
   await page.getByText('次のタスク', { exact: true }).waitFor();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
+  await all.tap();
   await last.waitFor();
   await page.getByText('連続入力', { exact: true }).waitFor();
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await row(2).getByRole('button', { name: /Agentに依頼/ }).press('Enter');
   await sheet.waitFor();
   assert.equal(await page.locator('.todo').evaluate(el => el.getAnimations({ subtree: true }).length), 0);
@@ -296,6 +300,7 @@ try {
   await sheet.waitFor({ state: 'detached' });
   await enterTaskEditing(page);
   await page.reload();
+  await all.tap();
   await input.waitFor();
   assert.equal(await page.locator('.tasks-toolbar').count(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -414,6 +419,7 @@ try {
   await page.evaluate(() => window.updateDrafts([{ ...JSON.parse(localStorage.drafts)[0], state: 'question',
     headline: '注文日はいつですか？', context: '返品の連絡に必要です。', answers: [] }]));
   await page.reload();
+  await all.tap();
   await row(2).getByRole('button', { name: '回答待ちの内容を開く' }).tap();
   await sheet.getByRole('textbox', { name: '回答' }).fill('12月15日');
   await sheet.getByRole('button', { name: '回答して続ける' }).tap();
