@@ -6,7 +6,7 @@ import { notificationPreferences, pushSubscription, noticeFields } from './notif
 export const planSteps = v.array(v.object({
     text: v.string(), owner: v.union(v.literal('human'), v.literal('ai')), ready: v.boolean(),
 }));
-export const handoffRefs = v.array(v.object({ taskId: v.string(), attempt: v.number(), version: v.number() }));
+export const handoffRefs = v.array(v.object({ taskId: v.string(), attempt: v.number(), version: v.number(), listId: v.optional(v.string()) }));
 export const replyResources = v.array(v.object({ title: v.string(), url: v.string() }));
 export const listBatch = v.object({
     taskIds: v.array(v.string()), titles: v.array(v.string()),
@@ -112,6 +112,8 @@ export default defineSchema({
         resourceTitles: v.optional(v.array(v.string())),
         acceptedAt: v.optional(v.number()), viewedAt: v.optional(v.number()),
         times: v.optional(attemptTimes),
+        watch: v.optional(v.union(v.literal('pickup'), v.literal('work'))),
+        remindedAt: v.optional(v.number()), stalledAt: v.optional(v.number()),
         event: v.optional(v.object({
             id: v.string(), subscriptionId: v.string(), at: v.number(), tries: v.number(),
             state: v.union(v.literal('pending'), v.literal('sent'), v.literal('failed')),

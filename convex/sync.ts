@@ -175,10 +175,10 @@ export const fileUrl = query({
 
 /** ローカルで更新された分を送る。既にある行とは欄ごとに新しい方を採る */
 export const push = mutation({
-    args: { items: v.array(syncItemValidator) },
-    handler: async (ctx, { items }) => {
+    args: { items: v.array(syncItemValidator), expectedUserId: v.optional(v.string()) },
+    handler: async (ctx, { items, expectedUserId }) => {
         const identity = await ctx.auth.getUserIdentity();
-        if (!identity) throw new Error("Unauthorized");
+        if (!identity || (expectedUserId !== undefined && identity.subject !== expectedUserId)) throw new Error("Unauthorized");
         await requireActiveAccount(ctx, identity.subject);
 
         let checkNotifications = false;

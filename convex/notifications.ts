@@ -33,6 +33,14 @@ async function enqueue(ctx: MutationCtx, device: Device, notice: TaskNotice) {
 function replyNotice(run: Doc<'agentRuns'>, en: boolean): TaskNotice | undefined {
   if (run.purgeAt !== undefined || run.viewedAt !== undefined || run.acceptedAt !== undefined) return;
   const { state } = run;
+  if ((state === 'running' || state === 'queued') && run.stalledAt !== undefined) return {
+    key: `quiet:${run._id}:${run.attempt}:${state}`, kind: 'botAction', taskId: run.taskId,
+    expiresAt: (run.times?.submittedAt ?? run.updatedAt) + 86_400_000,
+    title: state === 'queued'
+      ? (en ? 'Your agent hasn’t picked up the request' : '再通知後も依頼が受け取られていません')
+      : (en ? 'No update from your agent for 15 minutes' : 'Botから15分以上進捗が届いていません'),
+    body: en ? 'Open Terminal to check the request.' : 'Terminalで依頼の状況を確認できます。',
+  };
   if (state !== 'question' && state !== 'result' && state !== 'failed') return;
   return {
     key: `reply:${run._id}:${run.attempt}:${state}`, taskId: run.taskId, expiresAt: run.updatedAt + 86_400_000,

@@ -14,6 +14,7 @@ const { outputFiles } = await build({
     export * as dotDelivery from './convex/dotDelivery';
     export { createBizencoreMcp } from './api/_lib/mcpServer';
     export { registerDotEvents } from './api/_lib/dotEvents';
+    export * as notifications from './convex/notifications';
     export * as agent from './convex/agent';
     export * as fileCleanup from './convex/fileCleanup';
     export * as sync from './convex/sync';
@@ -22,7 +23,7 @@ const { outputFiles } = await build({
     export {default as schema} from './convex/schema';` },
   bundle: true, write: false, platform: 'node', format: 'esm',
 });
-const { agent, http, schema, fileCleanup, sync, restamp, createBizencoreMcp, registerDotEvents, dotDelivery } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
+const { notifications, agent, http, schema, fileCleanup, sync, restamp, createBizencoreMcp, registerDotEvents, dotDelivery } = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 const owner = { expectedUserId: 'alice' };
 const target = { ...owner, taskId: 'a' };
 const question = { kind: 'question', headline: '開催日はいつですか？', body: '案内文に記載します。' };
@@ -30,7 +31,7 @@ const result = { kind: 'result', headline: '案内文', body: '金曜日にお�
 
 async function setup(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const db = convexTest(schema, { './_generated/api.js': () => ({}), './agent.ts': () => agent, './dotDelivery.ts': () => dotDelivery, './sync.ts': () => sync, './fileCleanup.ts': () => fileCleanup, './http.ts': () => ({ default: http }) });
+  const db = convexTest(schema, { './_generated/api.js': () => ({}), './agent.ts': () => agent, './notifications.ts': () => notifications, './dotDelivery.ts': () => dotDelivery, './sync.ts': () => sync, './fileCleanup.ts': () => fileCleanup, './http.ts': () => ({ default: http }) });
   const alice = db.withIdentity({ subject: 'alice' });
   const bob = db.withIdentity({ subject: 'bob' });
   const task = await db.run(async ctx => {
@@ -231,7 +232,8 @@ test('Dot activation requires a live, owner-approved window and the authenticate
   await alice.mutation(api.agent.prepareDot, owner);
   assert.equal((await post('pair', code)).status, 401);
   const { dotPending } = await list();
-  assert.ok(dotPending.expiresAt <= Date.now() + 600_000 && dotPending.expiresAt > Date.now());
+  const serverTime = await db.run(() => Date.now());
+  assert.ok(dotPending.expiresAt <= serverTime + 600_000 && dotPending.expiresAt > serverTime);
   await assert.rejects(submit(0, { kind: 'start', botId: dotPending.id }));
   assert.equal((await dot('connect', {}, 'invalid')).status, 401);
   assert.equal((await dot('connect', { userId: 'bob' })).status, 400);
@@ -490,6 +492,123 @@ test('renotifying an unclaimed Dot job replaces the pickup ID and keeps one orig
 // convex-test rounds the previous commit up to milliseconds. A runAfter(0)
 // in the next transaction can be due one tick ahead of the timer clock.
 const nextTick = 1;
+
+function advanceClock(t, db) {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  return async ms => {
+    now += ms;
+    t.mock.timers.tick(ms);
+    await db.finishInProgressScheduledFunctions();
+  };
+}
+
+test('three minutes after delivery a queued Dot attempt gets one new pickup ID and can be claimed once', async t => {
+  const { db, enable, subscribe, submit, start, run, receiver, dot, alice } = await automatic(t);
+  const advance = advanceClock(t, db);
+  await enable(true);
+  await subscribe();
+  await submit(0, start);
+  await advance(10);
+  const original = await run();
+  assert.equal(original.delivery, 'sent');
+  const { submittedAt, deliveredAt } = (await alice.query(api.agent.detail, target)).times;
+  assert.equal(original.reminderDueAt, deliveredAt + 180_000);
+  await advance(179_990);
+  assert.equal((await run()).requestId, original.requestId);
+  await advance(20);
+  await advance(10);
+  const reminder = await run();
+  assert.ok(reminder.remindedAt >= submittedAt + 180_000);
+  assert.equal(reminder.delivery, 'sent');
+  assert.equal(reminder.reminderDueAt, undefined);
+  assert.notEqual(reminder.requestId, original.requestId);
+  assert.equal(reminder.attempt, original.attempt);
+  assert.equal((await alice.query(api.agent.detail, target)).times.submittedAt, submittedAt);
+  await advance(181_000);
+  assert.equal(receiver.messages.length, 3);
+  assert.deepEqual(receiver.messages.at(-1).body.data, { request_id: reminder.requestId });
+  const claim = async requestId => (await (await dot('claim', { requestId })).json()).job;
+  assert.equal(await claim(original.requestId), null);
+  assert.equal((await claim(reminder.requestId)).taskId, 'a');
+  assert.equal(await claim(reminder.requestId), null);
+  await advance(901_000);
+  assert.ok((await run()).stalledAt);
+  assert.equal(receiver.messages.length, 3);
+});
+
+for (const action of ['claim', 'manual', 'cancel', 'revoke', 'edit', 'legacy', 'setup']) {
+  test('automatic reminder skips ' + action, async t => {
+    const { db, enable, subscribe, submit, start, alice, run, dot, receiver, task } = await automatic(t);
+    const advance = advanceClock(t, db);
+    if (action === 'setup') {
+      await submit(0, start);
+      await enable(true, [(await run()).requestId]);
+      await subscribe();
+    } else {
+      await enable(true);
+      await subscribe();
+      await submit(0, start);
+    }
+    if (action === 'legacy') await db.run(async ctx => {
+      const row = await ctx.db.query('agentRuns').unique();
+      await ctx.db.patch(row._id, { watch: undefined });
+    });
+    await advance(10);
+    const { requestId } = await run();
+    assert.equal((await run()).delivery, 'sent');
+    await advance(31_000);
+    if (action === 'claim') assert.ok((await (await dot('claim', { requestId })).json()).job);
+    if (action === 'manual') await alice.mutation(api.agent.renotify, { ...target, expectedAttempt: 1 });
+    if (action === 'cancel') await submit(1, { kind: 'cancel' });
+    if (action === 'revoke') await enable(false);
+    if (action === 'edit') await db.run(ctx => ctx.db.patch(task, { updatedAt: 2 }));
+    await advance(10);
+    await advance(181_000);
+    await advance(10);
+    assert.equal((await run()).remindedAt, undefined);
+    assert.equal((await run()).reminderDueAt, undefined);
+    assert.equal(receiver.messages.length, action === 'manual' ? 3 : 2);
+  });
+}
+
+test('quiet work follows latest progress, notifies once by preference and stops warning after progress or a reply', async t => {
+  const { db, alice, submit, run, bot } = await setup(t);
+  const advance = advanceClock(t, db);
+  const deviceId = crypto.randomUUID();
+  for (const botAction of [true, false]) {
+    await alice.mutation(api.notifications.save, { deviceId: botAction ? deviceId : crypto.randomUUID(), platform: 'desktop',
+      preferences: { language: 'en', deadline: false, morning: false, completion: false, morningTime: '09:00', botAction } });
+  }
+  const pending = () => alice.query(api.notifications.pending, { deviceId });
+  const notices = () => db.run(ctx => ctx.db.query('notificationDeliveries').collect());
+  await submit(0);
+  await bot.claim();
+  const progress = async () => assert.equal((await bot.report(1, { kind: 'progress', headline: '秘密' })).status, 200);
+  await advance(600_000);
+  await progress();
+  await advance(301_000);
+  assert.equal((await run()).stalledAt, undefined);
+  assert.deepEqual(await pending(), []);
+  await advance(600_000);
+  assert.equal((await run()).state, 'running');
+  assert.ok((await run()).stalledAt);
+  assert.equal((await notices()).length, 1);
+  const [notice] = await pending();
+  assert.match(notice.title, /15 minutes/);
+  assert.doesNotMatch(JSON.stringify(notice), /秘密|案内文|社内向け/);
+  await progress();
+  assert.deepEqual(await pending(), []);
+  assert.equal((await run()).stalledAt, undefined);
+  await advance(901_000);
+  assert.ok((await run()).stalledAt);
+  assert.equal((await notices()).length, 1);
+  assert.equal((await bot.report(1, result)).status, 200);
+  assert.equal((await run()).stalledAt, undefined);
+  assert.deepEqual(await pending(), []);
+  await advance(901_000);
+  assert.equal((await run()).state, 'result');
+});
 
 test('initial subscription delivers exactly the opted-in request once, then Dot can claim and report over MCP', async t => {
   const { db, alice, list, submit, run, start, enable, subscribe, receiver, delivery, rpc } = await automatic(t);
@@ -1214,4 +1333,96 @@ test('a queued list batch gives priority to new task requests on the same bot', 
   assert.deepEqual(job.classification.titles, ['別件']);
   await bot.report(job.attempt, { ...result, taskId: job.taskId, body: '[0]' });
   assert.equal((await list()).classification.count, 1);
+});
+
+async function relatedTasks(t) {
+  const fixture = await setup(t);
+  const { alice, bot, submit } = fixture;
+  const tasks = await syncedTasks(alice);
+  await editTask(alice, tasks.find(item => item.id === 'a'), { text: 'Antifundの条件', note: 'source-private', done: false });
+  await editTask(alice, tasks.find(item => item.id === 'b'), { text: 'Sequoiaに応募', done: false });
+  await submit(0, { kind: 'start', botId: bot.id, requestNote: 'one-time-private' }, 2);
+  await bot.claim();
+  await bot.report(1, question);
+  await submit(1, { kind: 'answer', text: '木曜日' }, 2);
+  await bot.claim();
+  await bot.report(2, { ...result, resources: [{ title: 'Memo', url: 'https://example.org/memo' }] });
+  const b = { ...owner, taskId: 'b' };
+  const options = () => alice.query(api.agent.handoffs, b);
+  assert.deepEqual(await options(), []);
+  assert.ok(await alice.mutation(api.agent.receive, { ...target, attempt: 2, action: 'continue' }));
+  await assert.rejects(submit(2, { kind: 'revise', text: 'stale revision' }, 2));
+  const start = handoffs => alice.mutation(api.agent.submit, {
+    ...b, taskVersion: 2, expectedAttempt: 0, command: { kind: 'start', botId: bot.id, handoffs },
+  });
+  return { ...fixture, options, start };
+}
+
+test('only explicitly selected accepted results from the same list travel between tasks', async t => {
+  const { bot, start, options, bob } = await relatedTasks(t);
+  await assert.rejects(bob.query(api.agent.handoffs, { ...owner, taskId: 'b' }));
+  const [option] = await options();
+  assert.equal(option.listId, 'smart:funding');
+  assert.equal(option.answerCount, 1);
+  const { taskId, attempt, version, listId } = option;
+  await assert.rejects(start([{ taskId, attempt, version }]));
+  await assert.rejects(start([{ taskId, attempt, version, listId: 'smart:personal' }]));
+  await start([{ taskId, attempt, version, listId }]);
+  const job = await bot.claim();
+  assert.deepEqual(job.handoffs, [{ title: option.title, headline: result.headline, draft: result.body,
+    resources: [{ title: 'Memo', url: 'https://example.org/memo' }], answers: [{ question: question.headline, answer: '木曜日' }] }]);
+  assert.doesNotMatch(JSON.stringify(job.handoffs), /private|secret/);
+  assert.match(job.instructions, /handoffs/);
+});
+
+test('context recommendations never add themselves to a quick request', async t => {
+  const { bot, start, options } = await relatedTasks(t);
+  assert.equal((await options()).length, 1);
+  await start(undefined);
+  assert.equal((await bot.claim()).handoffs, undefined);
+});
+
+test('moving the source out of the list before claim revokes access', async t => {
+  const { bot, start, options, alice, list } = await relatedTasks(t);
+  const [{ taskId, attempt, version, listId }] = await options();
+  await start([{ taskId, attempt, version, listId }]);
+  await editTask(alice, (await syncedTasks(alice)).find(item => item.id === 'a'), { listChoice: 'smart:none' });
+  assert.deepEqual(await options(), []);
+  assert.equal(await bot.claim(), null);
+  assert.equal((await list()).runs.find(run => run.taskId === 'b').state, 'failed');
+});
+
+test('an unanswered reminder surfaces in Me, clears on late pickup and never starts a second attempt', async t => {
+  const { db, alice, enable, subscribe, submit, start, run, receiver, dot } = await automatic(t);
+  const advance = advanceClock(t, db);
+  const deviceId = crypto.randomUUID();
+  await alice.mutation(api.notifications.save, { deviceId, platform: 'desktop',
+    preferences: { language: 'en', deadline: false, morning: false, completion: false, morningTime: '09:00', botAction: true } });
+  const pending = () => alice.query(api.notifications.pending, { deviceId });
+  await enable(true);
+  await subscribe();
+  await submit(0, start);
+  await advance(10);
+  await advance(181000);
+  await advance(20);
+  assert.ok((await run()).remindedAt);
+  assert.equal((await run()).stalledAt, undefined);
+  await advance(901000);
+  const waiting = await run();
+  assert.ok(waiting.stalledAt);
+  assert.match((await pending())[0].title, /picked up/);
+  assert.equal(receiver.messages.length, 3);
+  const job = (await (await dot('claim', { requestId: waiting.requestId })).json()).job;
+  assert.equal(job.attempt, 1);
+  assert.equal((await run()).stalledAt, undefined);
+  assert.deepEqual(await pending(), []);
+});
+
+test('a delayed sync batch cannot be applied to another signed-in account', async t => {
+  const { alice, bob } = await setup(t);
+  const batch = { expectedUserId: 'alice', items: [{ itemId: 'new', updatedAt: 5, payload: '{"text":"local"}' }] };
+  await assert.rejects(bob.mutation(api.sync.push, batch));
+  await alice.mutation(api.sync.push, batch);
+  assert.ok((await syncedTasks(alice)).find(item => item.id === 'new'));
+  assert.deepEqual(await syncedTasks(bob), []);
 });
