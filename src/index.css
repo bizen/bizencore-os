@@ -1,3 +1,4 @@
+@import './components/task/me-actions.css';
 @import './components/task/subtasks.css';
 @import './components/task/bot.css';
 @import './components/task/intent.css';
@@ -4346,7 +4347,7 @@ a.context-title:hover {
   position: relative;
   min-height: 72px;
   background: var(--todo-surface);
-  transform: translateX(var(--pull));
+  transform: translateX(0);
 }
 .todo-row:not(:first-child) .todo-front::before {
   content: '';
@@ -4358,9 +4359,8 @@ a.context-title:hover {
 .todo-reveal, .todo-delete {
   position: absolute;
   inset: 0 auto 0 0;
-  /* Half-speed translation keeps each action centered in the exposed strip. */
   width: 100%;
-  transform: translateX(calc(-50% + var(--pull) * .5));
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4376,11 +4376,12 @@ a.context-title:hover {
   pointer-events: none;
 }
 .todo-delete {
-  transform: translateX(calc(50% + var(--pull) * .5));
+  transform: translateX(50%);
   color: #fff;
   background: #bf312d;
   font-size: 13px;
 }
+.todo-row[data-pulling='agent'] .todo-delete { transform: translateX(100%); }
 .todo-delete::before {
   content: '';
   position: absolute;
@@ -4732,7 +4733,9 @@ a.context-title:hover {
   }
   .todo :is(.todo-round, .todo-finish, .inspector-ai-btn):active,
   .todo-check:active .todo-ring { transform: scale(.88); }
-  .todo-row[data-pulling] :is(.todo-front, .todo-reveal, .todo-delete) { will-change: transform; }
+  .todo-row[data-pulling] .todo-front,
+  .todo-row[data-pulling='agent'] .todo-reveal,
+  .todo-row[data-pulling='delete'] .todo-delete { will-change: transform; }
   .todo-row:not([data-pulling]) :is(.todo-front, .todo-reveal, .todo-delete) { transition: transform 235ms cubic-bezier(.26,.7,.32,1); }
   .todo-delete::before { transition: opacity 120ms; }
   :is(.todo-reveal, .todo-delete) > * { transition: opacity 120ms, transform 210ms cubic-bezier(.15,1,.35,1.7); }

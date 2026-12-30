@@ -20,3 +20,9 @@ createRoot(document.getElementById('root')!).render(
     </ErrorBoundary>
   </StrictMode>,
 )
+
+// The mobile list uses system fonts. Don't block its first paint on the editor fonts.
+requestAnimationFrame(() => {
+  const fonts = document.querySelector<HTMLLinkElement>('#secondary-fonts')
+  if (fonts) fonts.media = 'all'
+})

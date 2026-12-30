@@ -36,7 +36,7 @@ export function ResultReader({ item, run, draft, plan, unfinishedChildren, histo
   const dialog = useRef<HTMLDialogElement>(null);
   const [copy, setCopy] = useState<'ready' | 'copied' | 'failed'>('ready');
   const [raw, setRaw] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(run.state === 'result' && !!initialAnswer);
   const [message, setMessage] = useState(initialAnswer ?? '');
   const editMessage = (text: string) => {
     setMessage(text);

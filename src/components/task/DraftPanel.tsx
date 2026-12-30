@@ -43,9 +43,24 @@ function DotPickup({ run, account, agent }: { run: Run; account: string; agent: 
   </>;
 }
 
-type Source = { taskId: string; attempt: number; version: number };
+type Source = { taskId: string; attempt: number; version: number; listId?: string };
 function sameSource(a: Source, b: Source) {
-  return a.taskId === b.taskId && a.attempt === b.attempt && a.version === b.version;
+  return a.taskId === b.taskId && a.attempt === b.attempt && a.version === b.version && a.listId === b.listId;
+}
+
+function SharedResult({ account, source }: { account: string; source: Source }) {
+  const [open, setOpen] = useState(false);
+  const detail = useQuery(api.agent.detail, open ? { expectedUserId: account, taskId: source.taskId } : 'skip');
+  return <details className="shared-result" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>{t('共有内容を確認', 'Preview shared content')}</summary>
+    {open && (detail === undefined ? t('読み込み中…', 'Loading…') : detail?.attempt === source.attempt
+      ? <>
+          {detail.answers.map(({ question, answer }, i) => <p key={i}>{question}<br />{answer}</p>)}
+          {detail.draft && <p>{detail.draft}</p>}
+          {detail.resources?.map(resource => <p key={resource.url}>{resource.title}<br />{resource.url}</p>)}
+        </>
+      : t('成果が更新されました。', 'This result has changed.'))}
+  </details>;
 }
 
 export function DraftPanel({ agent, item, items, run, close, reader, todayDate, autoPlan, composing }: {
@@ -83,8 +98,9 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
   const account = agent.account;
   const canSplit = depthOf(items, item.id) < MAX_DEPTH;
   const subtasks = childrenOf(items, item.id).filter(child => child.type === 'task');
-  const sources = useQuery(api.agent.handoffs, start && account && item.parentId && items[item.parentId]?.type === 'task'
+  const sources = useQuery(api.agent.handoffs, start && account && agent.bots.length > 0
     ? { expectedUserId: account, taskId: item.id } : 'skip');
+  const related = sources?.filter(source => source.listId).length ?? 0;
   const scope = JSON.stringify([account, bot?.id, item.id, item.updatedAt]);
   const [selection, setSelection] = useState<{ scope: string; ids: string[]; sources: Source[] }>();
   const sharedIds = selection?.scope === scope ? selection.ids : [];
@@ -120,8 +136,11 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
       const latest = taskStore.getState().items[item.id];
       if (!ok || !latest || latest.deletedAt || latest.updatedAt !== item.updatedAt) {
         setReceiptError(t('タスクが更新されました。開き直して確認してください。', 'This task has changed. Reopen it to see the latest version.'));
-      } else if (complete && !latest.done) reader.complete();
-      else close();
+      } else {
+        agent.saveAnswer(run, '');
+        if (complete && !latest.done) reader.complete();
+        else close();
+      }
     } catch {
       setReceiptError(t('受け取れませんでした。接続を確認してもう一度お試しください。', 'Couldn’t accept the result. Check your connection and try again.'));
     } finally { setAccepting(false); }
@@ -151,7 +170,7 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
     {!!content?.sharedIds?.length && <p>{t(`この依頼の続きにも選択済みの資料${content.sharedIds.length}件を共有します。`, `Follow-ups will include the selected materials (${content.sharedIds.length}).`)}</p>}
     {times && <details className="agent-timeline"><summary>{t('依頼の記録', 'Request history')}</summary>
       {content?.requestNote && <p>{t('依頼メモ', 'Request note')}<br />{content.requestNote}</p>}
-      {([[t('依頼', 'Requested'), times.submittedAt], [t('最終通知', 'Last notified'), run?.delivery === 'sent' ? times.deliveredAt : undefined], [t('Botが受取', 'Picked up'), times.claimedAt],
+      {([[t('依頼', 'Requested'), times.submittedAt], [t('自動再通知', 'Auto reminder'), run?.remindedAt], [t('最終通知', 'Last notified'), run?.delivery === 'sent' ? times.deliveredAt : undefined], [t('Botが受取', 'Picked up'), times.claimedAt],
         [run?.state === 'failed' ? t('失敗', 'Failed') : t('返信', 'Replied'), times.repliedAt], [t('閲覧', 'Viewed'), times.viewedAt], [t('受領', 'Accepted'), times.acceptedAt]] as const)
         .map(([label, at]) => !!at && <div key={label}>{label}<time>{new Date(at).toLocaleString(locale)}</time></div>)}
       <p>{t('タスクを削除すると、同期から24時間後に返信と記録が消去されます。', 'When you delete a task, replies and history are erased 24 hours after the deletion syncs.')}</p>
@@ -170,19 +189,22 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
     {!!sources?.length && <fieldset className="agent-materials plan-handoffs">
       <legend>{t('回答・成果を引き継ぐ ·', 'Include answers and results ·')} {handoffs.length}{t('件', '')}</legend>
       <p>{t(`選んだタスクの名前、質問と回答、成果の本文と資料リンクを${bot.name}に共有します。最大5件です。`, `Share titles, questions and answers, full results and links from up to 5 tasks with ${bot.name}.`)}</p>
+      {related > 0 && <p>{t('同じリストで受け取った成果を提案しています。選んだものだけを今回の依頼とその続きに使います。', 'Suggestions include accepted results from this list. Only checked items are used for this request and its follow-ups.')}</p>}
       {sources.some(source => source.decision) && <p>{t('「自分のメモ」を選ぶと、そのメモの全文も送ります。', 'Selecting “My notes” also shares the full text of those notes.')}</p>}
       {sources.map(source => {
         const checked = handoffs.some(value => sameSource(value, source));
-        const { taskId, attempt, version } = source;
-        return <label key={taskId}>
+        const { taskId, attempt, version, listId } = source;
+        return <div key={taskId}><label>
           <input type="checkbox" checked={checked} disabled={request?.pending || (!checked && handoffs.length >= 5)}
             onChange={event => setSelection({ scope, ids: sharedIds, sources: event.target.checked
-              ? [...handoffs, { taskId, attempt, version }] : handoffs.filter(value => !sameSource(value, source)) })} />
+              ? [...handoffs, { taskId, attempt, version, ...(listId ? { listId } : {}) }] : handoffs.filter(value => !sameSource(value, source)) })} />
           <span>{source.title}<small>
-            {[source.decision && t('自分のメモ · ', 'My notes · ') + source.headline, source.hasResult && (source.headline || t('成果', 'Result')), source.answerCount > 0 && t(`回答${source.answerCount}件`, `${source.answerCount} ${source.answerCount === 1 ? 'answer' : 'answers'}`)]
+            {[listId && t('同じリスト', 'Same list'), source.decision && t('自分のメモ · ', 'My notes · ') + source.headline, source.hasResult && (source.headline || t('成果', 'Result')), source.answerCount > 0 && t(`回答${source.answerCount}件`, `${source.answerCount} ${source.answerCount === 1 ? 'answer' : 'answers'}`)]
               .filter(Boolean).join(' · ')}
           </small></span>
-        </label>;
+        </label>
+        {listId && account && <SharedResult account={account} source={source} />}
+        </div>;
       })}
     </fieldset>}
     {materials.length > 0 && <fieldset className="agent-materials">
@@ -220,6 +242,9 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
       </button>
       {submit}
     </div>
+    {!showOptions && related > 0 && <button className="related-toggle" type="button" onClick={() => setShowOptions(true)}>
+      {t(`同じリストの成果を選ぶ · ${related}件`, `Choose past results · ${related}`)}<ChevronRight size={16} />
+    </button>}
     {showOptions && preferences}
   </>;
   if ((result || question) && reader) {
@@ -265,7 +290,12 @@ export function DraftPanel({ agent, item, items, run, close, reader, todayDate, 
         : connected.viaMcp && agent.account
         ? <DotPickup agent={agent} key={run.requestId} run={run} account={agent.account} />
         : <p>{t('Botが次に確認したときに受け取ります。画面は閉じて大丈夫です。', 'Your bot will pick this up at its next check. You can close this screen.')}</p>)}
-      {run.state === 'running' && <p>{t('返信が届くと「自分」に表示されます。取り消してもBot側の作業が続く場合があります。', 'Replies appear in Me. Your bot may keep working if you cancel.')}</p>}
+      {run.state === 'queued' && run.stalledAt && <p>{t('再通知から15分以上、Dotが受け取っていません。Dotの接続を確認するか、手動で渡せます。', 'Dot hasn’t picked this up 15 minutes after the reminder. Check the connection or send manually.')}</p>}
+      {run.state === 'queued' && run.delivery === 'sent' && run.reminderDueAt && agent.dotMode(run) === true && <p>
+        {t('受取がなければ1回だけ自動で再通知します。', 'We’ll send one reminder if this stays unclaimed.')} {new Date(run.reminderDueAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+      </p>}
+      {run.state === 'running' && run.stalledAt && <p>{t('15分以上、進捗の報告がありません。作業が続いている可能性があるため、再依頼はしていません。', 'No update for at least 15 minutes. Your agent may still be working, so this request hasn’t been restarted.')}</p>}
+      {run.state === 'running' && !run.stalledAt && <p>{t('返信が届くと「自分」に表示されます。取り消してもBot側の作業が続く場合があります。', 'Replies appear in Me. Your bot may keep working if you cancel.')}</p>}
       {content?.context && <p>{content.context}</p>}
       {history}
       {draft && !result && <p>{t('前回の成果', 'Previous result')}</p>}

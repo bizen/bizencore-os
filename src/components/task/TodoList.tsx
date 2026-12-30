@@ -15,6 +15,7 @@ import { useBatchEdit } from './BatchEdit';
 import { isCloudConfigured } from '../../lib/cloudConfig';
 import type { ViewMode } from '../../pages/TasksPage';
 import { liveAttachments } from '../../lib/attachments';
+import { MeActions } from './MeActions';
 import { ReplyList } from './ReplyList';
 import { TodoRow } from './TodoRow';
 import { isLive, MAX_DEPTH, type Item, type ItemMap, type Row } from '../../lib/taskModel';
@@ -244,7 +245,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
   const incoming = incomingId && activeRun(incomingId);
   const target = incoming && account && agent?.ready && !editing && !batch.active &&
     !activity.has(incoming.taskId) && isLive(items[incoming.taskId]) && items[incoming.taskId].type === 'task' &&
-    (incoming.state === 'result' || incoming.state === 'question' || incoming.state === 'failed') ? incoming.taskId : null;
+    (incoming.state === 'result' || incoming.state === 'question' || incoming.state === 'failed' || incoming.stalledAt) ? incoming.taskId : null;
   const destination = target && items[target].done ? 'all' : 'mine';
   useEffect(() => {
     if (!target) return;
@@ -399,6 +400,10 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
           const quickStart = canStart && !composing && !handoff && !item.stepOwner && !request?.error && !request?.pending &&
             !liveAttachments(item.attachments).length && agent.quick;
           const reader = !work && (run?.state === 'result' || run?.state === 'question');
+          const inline = current === 'mine' && !batch.active && task?.id !== item.id && reader && agent && !item.done &&
+            item.updatedAt === run.taskVersion && !run.acceptedAt && !run.hasPlan && !run.planOnly &&
+            (run.state === 'result' ? run.viewedAt : agent.bots.some(bot => bot.id === run.botId && (!bot.viaMcp || agent.automatic))) &&
+            <MeActions key={JSON.stringify([run.attempt, run.botId, run.state, run.headline])} agent={agent} item={item} run={run} open={open} />;
           const draft = task?.id === item.id && agent && (showDraft || run) &&
             <DraftPanel key={run?.attempt ?? 0} items={items} autoPlan={autoPlan} composing={!!composing} todayDate={todayDate} agent={agent} item={item} run={run} close={closeAgent}
               reader={reader ? {
@@ -415,7 +420,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
             unfinished={!!group && group.finished !== group.total} chooseStep={chooseStep}
             run={showDraft ? run : undefined} showReplyPreview={current === 'mine'}
             onDelete={() => batch.swipeDelete(item.id)} dotAuto={agent?.dotMode(run)} submitting={!work && request?.pending}
-            submitError={!work ? request?.error : undefined} onNote={openNote}
+            submitError={!work && !inline ? request?.error : undefined} onNote={openNote}
             onPull={chooseStep ? inspect : quickStart ? () => {
               if (agent.dot?.id === quickStart && !agent.automatic && !agent.pendingIds) open();
               else setPanel(null);
@@ -425,7 +430,7 @@ function List({ listRef, openSettings, editing, onEdit, items, rows, allRows, co
             activity={work} result={completions.get(item.id)} onToggle={() => onToggle(item.id)}
             onInspect={inspect} onAgent={chooseStep ? inspect : open}
             onQuestion={question ? () => openAgent(question.id) : undefined}
-            agent={reader ? draft : task?.id === item.id && <AgentPanel item={task} composing={!!composing} onNote={openNote} botName={!work && run?.state !== 'cancelled' ? run?.botName : undefined} onClose={closeAgent}>
+            agent={reader ? inline || draft : task?.id === item.id && <AgentPanel item={task} composing={!!composing} onNote={openNote} botName={!work && run?.state !== 'cancelled' ? run?.botName : undefined} onClose={closeAgent}>
               {selected && account && <WorkCard key={selected.work.id} row={selected.work} canReply userId={account}
                 botMode={selected.state === 'waiting' ? selected.work.botMode : undefined} />}
               {draft}
@@ -577,8 +582,8 @@ function Composer({ today, todayDate, parentId, listChoice, hidden }: { today: b
         if (!row) return;
         row.scrollIntoView({ block: 'nearest' });
         if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
-          row.animate([{ clipPath: 'inset(0 0 80%)', opacity: 0 }, { clipPath: 'inset(0)', opacity: 1 }],
-            { duration: 300, easing: 'cubic-bezier(.2,.85,.22,1)' });
+          row.querySelector('.todo-track')?.animate([{ transform: 'translateY(8px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }],
+            { duration: 220, easing: 'cubic-bezier(.2,.85,.22,1)' });
         }
       });
     }}>

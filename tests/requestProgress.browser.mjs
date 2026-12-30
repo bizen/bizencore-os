@@ -87,6 +87,14 @@ try {
       document.documentElement.scrollWidth <= innerWidth &&
       [...panel.querySelectorAll('.request-progress, .request-progress li')].every(el => el.scrollWidth <= el.clientWidth + 1)));
   }
+  await change({ reminderDueAt: now + 60000 }, {});
+  await agent.getByText(/send one reminder/).waitFor();
+  await change({ reminderDueAt: null, remindedAt: now }, {});
+  assert.equal(await progress.getByRole('status').innerText(), 'Reminded · Awaiting pickup');
+  await change({ stalledAt: now }, {});
+  assert.equal(await progress.getByRole('status').innerText(), 'Still unclaimed');
+  assert.deepEqual(await loadingSteps(progress), []);
+  await change({ stalledAt: null, remindedAt: null }, {});
   await resumeAt(1);
   await checkSteps(progress, ['18:59', '20:11'], '1h 27m');
   assert.equal(await page.evaluate(() => window.renotifyArgs), undefined);
@@ -103,6 +111,10 @@ try {
   assert.deepEqual(await loadingSteps(progress), [2]);
   assert.equal(await progress.getByRole('status').innerText(), 'Working');
   assert.equal(await manual.count(), 0);
+  await change({ stalledAt: now + 120000 }, {});
+  await agent.getByText(/hasn’t been restarted/).waitFor();
+  assert.deepEqual(await loadingSteps(progress), []);
+  await change({ stalledAt: null }, {});
   await resumeAt(3);
   await change({ headline: 'Checking the application requirements', updatedAt: now + 180000 }, {});
   assert.match(await progress.locator('.request-update').innerText(), /20:28.*requirements/);

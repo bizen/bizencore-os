@@ -43,14 +43,18 @@ const presentation = {
 } as const;
 
 export function runStatus(run: Run, dotAuto?: boolean | 'setup') {
+  if (run.state === 'running' && run.stalledAt) {
+    return { state: 'waiting', label: t('進捗の更新なし', 'No recent update') } as const;
+  }
   if (run.state === 'queued' && dotAuto !== undefined) {
+    if (run.stalledAt) return { state: 'waiting', label: t('再通知後も未受取', 'Still unclaimed') } as const;
     if (!run.requestId) return { state: 'failed', label: t('再依頼が必要', 'Resend required') } as const;
     if (dotAuto === 'setup') return { state: 'waiting', label: t('設定後に自動送信', 'Sends after setup') } as const;
     if (!dotAuto) return { state: 'waiting', label: t('Dotの自動受取を設定', 'Set up Dot delivery') } as const;
     if (!run.delivery) return { state: 'waiting', label: t('Dotに通知する', 'Notify Dot') } as const;
     if (run.delivery === 'failed') return { state: 'failed', label: t('通知失敗', 'Notification failed') } as const;
     if (run.delivery === 'pending') return { state: 'queued', label: t('通知中', 'Notifying') } as const;
-    return { state: 'sent', label: t('通知済み・受取待ち', 'Notified · Awaiting pickup') } as const;
+    return { state: 'sent', label: run.remindedAt ? t('再通知済み・受取待ち', 'Reminded · Awaiting pickup') : t('通知済み・受取待ち', 'Notified · Awaiting pickup') } as const;
   }
   return presentation[run.state];
 }
@@ -69,10 +73,10 @@ export function useTerminalAgent(account: string | null) {
     window.addEventListener(BEFORE_LANGUAGE_CHANGE, checkDrafts);
     return () => window.removeEventListener(BEFORE_LANGUAGE_CHANGE, checkDrafts);
   }, []);
-  const answerKey = (run: Run) => JSON.stringify([account, run.taskId, run.botId, run.attempt, run.headline]);
-  const answerFor = (run: Run) => run.state === 'question' ? answers.current.get(answerKey(run)) : undefined;
+  const answerKey = (run: Run) => JSON.stringify([account, run.taskId, run.botId, run.attempt, run.state, run.headline]);
+  const answerFor = (run: Run) => run.state === 'question' || run.state === 'result' ? answers.current.get(answerKey(run)) : undefined;
   function saveAnswer(run: Run, text: string) {
-    if (run.state !== 'question') return;
+    if (run.state !== 'question' && run.state !== 'result') return;
     if (text) answers.current.set(answerKey(run), text);
     else answers.current.delete(answerKey(run));
   }

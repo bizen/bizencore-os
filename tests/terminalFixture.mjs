@@ -55,6 +55,7 @@ const { outputFiles } = await build({
         return 'ok';
       };
       const mutate = async () => ({});
+      const push = args => window.pushBatch(args);
       mutate.withOptimisticUpdate = () => mutate;
       window.botActions = [];
       window.setDot = state => {
@@ -62,7 +63,7 @@ const { outputFiles } = await build({
         window.dispatchEvent(new Event('draftChanged'));
       };
       window.classifications = [];
-      export const useMutation = ref => getFunctionName(ref) === 'agent:classifyLists' ? async args => {
+      export const useMutation = ref => getFunctionName(ref) === 'sync:push' ? push : getFunctionName(ref) === 'agent:classifyLists' ? async args => {
         window.classifications.push(args);
         window.classification = { state: 'queued', botName: args.botId, count: 0 };
         window.dispatchEvent(new Event('draftChanged'));
@@ -118,6 +119,7 @@ const { outputFiles } = await build({
         const dot = useSyncExternalStore(subscribe, () => window.dot);
         if (args === 'skip') return;
         switch (getFunctionName(query)) {
+          case 'sync:pull': return window.syncRows;
           case 'agent:list': return { classification, dotPending: dot?.expiresAt ? dot : null,
             bots: data ? [dot ?? { id: 'dot', name: 'ChatGPT Dots' }, { id: 'orca', name: 'OrcaBot' }] : dot?.viaMcp ? [dot] : [], runs: JSON.parse(data || '[]') };
           case 'agent:handoffs': return window.handoffOptions;
@@ -143,6 +145,7 @@ const css = (await readFile('src/index.css', 'utf8')).replace("@import './compon
   .replace("@import './components/task/subtasks.css';", await readFile('src/components/task/subtasks.css', 'utf8'))
   .replace("@import './components/task/resource.css';", await readFile('src/components/task/resource.css', 'utf8'))
   .replace("@import './components/task/result.css';", await readFile('src/components/task/result.css', 'utf8'))
+  .replace("@import './components/task/me-actions.css';", await readFile('src/components/task/me-actions.css', 'utf8'))
   .replace("@import './components/task/intent.css';", await readFile('src/components/task/intent.css', 'utf8'));
 export const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style>
   <div id="root"></div><script>${outputFiles[0].text.replaceAll('</script', '<\\/script')}</script>`;

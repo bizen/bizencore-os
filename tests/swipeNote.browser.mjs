@@ -31,12 +31,30 @@ try {
     const cdp = await page.context().newCDPSession(page);
     const drag = async (distances, end = 'touchEnd') => {
       const rect = await row.boundingBox();
+      const start = rect.x + (distances[0] < 0 ? rect.width - 56 : 56);
       const touch = (type, dx) => cdp.send('Input.dispatchTouchEvent', { type,
-        touchPoints: dx === undefined ? [] : [{ x: rect.x + 56 + dx, y: rect.y + 28 }] });
+        touchPoints: dx === undefined ? [] : [{ x: start + dx, y: rect.y + 28 }] });
       await touch('touchStart', 0);
       for (const d of distances) await touch('touchMove', d);
+      if (distances.at(-1) > rect.width / 2) {
+        const front = await row.locator('.todo-front').boundingBox();
+        const trash = await row.locator('.todo-delete').boundingBox();
+        assert.ok(trash.x >= front.x, 'deep right swipe never exposes the delete panel');
+      }
       await touch(end);
     };
+    const check = row.locator('.todo-check');
+    await check.tap();
+    assert.equal(await check.getAttribute('aria-pressed'), 'true');
+    await check.tap();
+    assert.equal(await check.getAttribute('aria-pressed'), 'false');
+    assert.equal(await page.evaluate(() => pulses.length), en ? 0 : 1);
+    await page.evaluate(() => { window.pulses = []; });
+    await drag([-16, -50, -66]);
+    assert.equal(await page.evaluate(() => pulses.length), 0);
+    await drag([-16, -50, -86, -100], 'touchCancel');
+    assert.equal(await page.evaluate(() => pulses.length), en ? 0 : 1);
+    assert.equal(await row.count(), 1);
     const deep = [16, 50, 90, 132, 170, 202];
     await drag(deep, 'touchCancel');
     await drag([...deep, 120, 32]);
@@ -86,6 +104,12 @@ try {
     assert.equal((await actions()).length, 3);
     assert.deepEqual((await actions())[2].command, { kind: 'start', botId: 'orca', autoPlan: true });
     assert.equal(await panel.count(), 0);
+    await page.evaluate(() => window.updateDrafts(JSON.parse(localStorage.drafts).map(run => ({
+      ...run, state: 'running', stalledAt: Date.now(),
+    }))));
+    await row.getByText(en ? 'No recent update' : '進捗の更新なし').tap();
+    await panel.waitFor();
+    assert.equal((await actions()).length, 3, 'opening a quiet request must not resubmit it');
     assert.deepEqual(errors, []);
     await page.close();
   }

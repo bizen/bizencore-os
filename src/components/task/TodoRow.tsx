@@ -1,7 +1,7 @@
 import { language, t } from '../../lib/i18n';
 import { taskDeadlineLabel } from '../../lib/taskDates';
 import { Check, ChevronRight, CircleDot, FileText, ListTree, MessageCircleQuestion, Pencil, Send, Trash2 } from 'lucide-react';
-import { memo, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type RefObject } from 'react';
+import { memo, useLayoutEffect, useRef, type PointerEvent, type RefObject } from 'react';
 import { taskProgressDocument } from '../../lib/attachments';
 import type { TaskActivity } from '../../lib/taskActivity';
 import { formatEstimate } from '../../lib/taskEstimate';
@@ -67,11 +67,20 @@ const touchThresholds = { agent: 60, delete: 72 };
 const thresholds = { agent: 88, delete: 108 };
 type Pull = {
   id: number; x: number; y: number;
-  action?: keyof typeof thresholds;
-  armed?: keyof typeof thresholds | 'note';
-  noteAt?: number;
+  swipe?: {
+    action: keyof typeof thresholds;
+    front: HTMLElement;
+    reveal: HTMLElement;
+    noteAt?: number;
+    armed?: keyof typeof thresholds | 'note';
+  };
 };
-const rest = { '--pull': '0px' } as CSSProperties;
+
+function pulse(duration: number) {
+  if (navigator.vibrate && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    navigator.vibrate(duration);
+  }
+}
 
 const Row = memo(function Row(props: RowContent & { actions: RefObject<RowActions>; canNote: boolean; collapsible: boolean; selecting: boolean }) {
   const { item, actions, collapsible, activity, result, run, submitting, submitError } = props;
@@ -85,13 +94,14 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   const reply = hasResult || question;
   const canPull = !props.selecting && (!item.done || hasResult);
   const cancel = () => {
-    const gesture = pull.current;
+    const swipe = pull.current?.swipe;
     pull.current = null;
-    if (!gesture?.action || !row.current) return;
+    if (!swipe || !row.current) return;
     delete row.current.dataset.pulling;
     delete row.current.dataset.ready;
     delete row.current.dataset.note;
-    row.current.style.setProperty('--pull', '0px');
+    swipe.front.style.removeProperty('transform');
+    swipe.reveal.style.removeProperty('transform');
   };
   useLayoutEffect(() => {
     cancel();
@@ -102,7 +112,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     // WebKit can cancel a horizontal pointer stream on a few pixels of vertical drift.
     // React's passive touch handlers cannot prevent that native scroll takeover.
     const keepSwipe = (event: TouchEvent) => {
-      if (pull.current?.action && event.touches.length === 1 && event.cancelable) event.preventDefault();
+      if (pull.current?.swipe && event.touches.length === 1 && event.cancelable) event.preventDefault();
     };
     node.addEventListener('touchmove', keepSwipe, { passive: false });
     return () => node.removeEventListener('touchmove', keepSwipe);
@@ -112,46 +122,54 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     if (!gesture || event.pointerId !== gesture.id) return;
     const dx = event.clientX - gesture.x;
     const dy = Math.abs(event.clientY - gesture.y);
-    if (!gesture.action) {
+    if (!gesture.swipe) {
       if (Math.hypot(dx, dy) < 7) return;
       dragged.current = true;
       if (dy > Math.abs(dx) * 1.25) return cancel();
       if (Math.abs(dx) <= dy * 1.25) return;
       if (dx > 0 && !canPull) return cancel();
-      gesture.action = dx < 0 ? 'delete' : 'agent';
-      if (dx > 0 && props.canNote) gesture.noteAt = Math.min(198, Math.max(144, event.currentTarget.clientWidth * .53));
-      row.current!.dataset.pulling = gesture.action;
+      const track = event.currentTarget;
+      const action = dx < 0 ? 'delete' : 'agent';
+      gesture.swipe = {
+        action,
+        front: track.querySelector<HTMLElement>('.todo-front')!,
+        reveal: track.querySelector<HTMLElement>(dx < 0 ? '.todo-delete' : '.todo-reveal')!,
+        noteAt: dx > 0 && props.canNote ? Math.min(198, Math.max(144, track.clientWidth * .53)) : undefined,
+      };
+      row.current!.dataset.pulling = action;
     }
+    const swipe = gesture.swipe;
+    const { action, noteAt } = swipe;
     // A reversal cancels the gesture instead of switching to the opposite action.
-    const sign = gesture.action === 'delete' ? -1 : 1;
+    const sign = action === 'delete' ? -1 : 1;
     const distance = sign * dx;
     if (distance < 0 || dy > Math.max(24, distance)) return cancel();
     const touch = event.pointerType === 'touch';
-    const threshold = (touch ? touchThresholds : thresholds)[gesture.action];
+    const threshold = (touch ? touchThresholds : thresholds)[action];
     // A slight drift back while lifting the thumb should not undo an armed swipe.
-    const slack = touch && gesture.armed ? 10 : 0;
+    const slack = touch && swipe.armed ? 10 : 0;
     const ready = distance >= threshold - slack && distance > dy * 1.25;
-    const deep = gesture.noteAt && distance >= gesture.noteAt - (gesture.armed === 'note' ? 24 : 0);
-    const armed = !ready ? undefined : deep ? 'note' : gesture.action;
+    const deep = noteAt && distance >= noteAt - (swipe.armed === 'note' ? 24 : 0);
+    const armed = !ready ? undefined : deep ? 'note' : action;
     if (event.type === 'pointerup') {
       // Never turn a visible note cue into a send on the final pointer sample.
-      if (gesture.armed === 'note' && armed === 'agent') return;
+      if (swipe.armed === 'note' && armed === 'agent') return;
       return armed;
     }
 
-    const resistance = gesture.noteAt ?? thresholds[gesture.action];
+    const resistance = noteAt ?? thresholds[action];
     const overshoot = Math.max(0, distance - resistance);
     const offset = Math.min(distance, resistance) + overshoot / (1 + overshoot / resistance);
-    row.current!.style.setProperty('--pull', sign * offset + 'px');
+    // Keep per-sample writes local. An inherited custom property restyles the entire row.
+    swipe.front.style.transform = `translateX(${sign * offset}px)`;
+    swipe.reveal.style.transform = `translateX(calc(${-50 * sign}% + ${sign * offset / 2}px))`;
     const data = row.current!.dataset;
     if (data.ready !== String(ready)) data.ready = String(ready);
-    if (armed !== gesture.armed) {
-      gesture.armed = armed;
+    if (armed !== swipe.armed) {
+      swipe.armed = armed;
       if (armed === 'note') data.note = 'true';
       else delete data.note;
-      if (touch && gesture.noteAt && armed && matchMedia('(prefers-reduced-motion: no-preference)').matches) {
-        navigator.vibrate?.(armed === 'note' ? 12 : 7);
-      }
+      if (touch && armed) pulse(armed === 'note' ? 12 : 7);
     }
   };
   const interrupted = (event: PointerEvent<HTMLDivElement>) => {
@@ -161,7 +179,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
     const meta = subtitle(props);
     const selected = !!props.selected;
     return <li className="todo-row" data-row-id={item.id} data-compact={!meta || undefined}
-      data-selecting data-selected={selected || undefined} ref={row} style={rest}>
+      data-selecting data-selected={selected || undefined} ref={row}>
       <div className="todo-track">
         <button type="button" className="todo-select" role="checkbox" aria-checked={selected} aria-label={title}
           onClick={() => actions.current.onSelect?.(item.id)}>
@@ -209,7 +227,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
   const open = () => actions.current.onAgent(origin());
 
   return <li className="todo-row" data-compact={!preview && !showSubtitle || undefined} data-row-id={item.id} data-state={state} data-level={props.depth || undefined}
-    ref={row} style={rest}>
+    ref={row}>
     <div className="todo-track"
       onClickCapture={event => {
         if (dragged.current && event.detail !== 0) event.stopPropagation();
@@ -227,7 +245,7 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
       onPointerUp={event => {
         const gesture = pull.current;
         if (!gesture || gesture.id !== event.pointerId) return;
-        const action = gesture.action && track(event);
+        const action = gesture.swipe && track(event);
         cancel();
         if (!action) return;
         if (action === 'note') return actions.current.onNote?.();
@@ -252,12 +270,16 @@ const Row = memo(function Row(props: RowContent & { actions: RefObject<RowAction
       <div className="todo-front">
         <button type="button" className="todo-check" aria-label={toggleLabel}
           aria-haspopup={needsInput || blocked ? 'dialog' : undefined} aria-pressed={needsInput || blocked ? undefined : item.done}
-          onClick={needsInput ? open : blocked ? () => actions.current.onInspect(origin()) : () => actions.current.onToggle()}>
+          onClick={needsInput ? open : blocked ? () => actions.current.onInspect(origin()) : event => {
+            if (!item.done && 'pointerType' in event.nativeEvent && event.nativeEvent.pointerType === 'touch') pulse(9);
+            actions.current.onToggle();
+          }}>
           <span className="todo-ring">{item.done && <Check size={16} strokeWidth={3.2} />}</span>
         </button>
         <button type="button" className="todo-text" aria-haspopup="dialog" aria-label={replyLabel} onClick={event => {
           if (actions.current.onQuestion) actions.current.onQuestion();
-          else if (reply || planned || (item.done && accepted) || (run?.state === 'queued' && props.dotAuto !== undefined)) open();
+          else if (reply || planned || (item.done && accepted) ||
+            (run?.state === 'queued' && props.dotAuto !== undefined) || (run?.state === 'running' && run.stalledAt)) open();
           else actions.current.onInspect(event.currentTarget);
         }}>
           {props.progress ? <span className="step-heading">

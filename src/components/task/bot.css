@@ -184,3 +184,17 @@
 .todo .request-controls .agent-primary { flex: 1; padding: 6px; border-radius: 22px; }
 .request-controls svg { flex-shrink: 0; }
 .request-length { text-align: right; font-variant-numeric: tabular-nums; }
+.todo .agent-draft .related-toggle, .shared-result summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--todo-muted);
+  font-size: 14px;
+  cursor: pointer;
+}
+.related-toggle svg { margin-left: auto; }
+.shared-result { margin-left: 28px; }
+.shared-result summary::-webkit-details-marker { display: none; }
+.shared-result summary::after { content: "›"; margin-left: 8px; font-size: 20px; }
+.shared-result[open] summary::after { transform: rotate(90deg); }
+.shared-result p { overflow-wrap: anywhere; white-space: pre-wrap; margin: 0 0 12px; }

@@ -44,6 +44,7 @@ export function RequestProgress({ run, times, dotAuto }: {
   const notified = run.delivery === 'sent';
   const status = runStatus(run, dotAuto);
   const title = failed ? t('依頼が停止しました', 'Request stopped')
+    : status.state === 'sent' && run.remindedAt ? t('再通知済み・受取待ち', 'Reminded · Awaiting pickup')
     : status.state === 'sent' ? t('Dotの受取待ち', 'Waiting for Dot')
     : run.state === 'question' ? t('質問が届きました', 'Question received')
     : run.state === 'result' ? t('成果を受信', 'Result received')
